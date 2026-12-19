@@ -346,21 +346,235 @@ const ANALYTES=[
 const SYMPTOMS=[{k:'fatigue',n:'עייפות'},{k:'dizzy',n:'סחרחורת'},{k:'breath',n:'קוצר נשימה'},{k:'palp',n:'דפיקות לב'}];
 const RED_SYMPTOMS=[{k:'chest',n:'לחץ או כאב בחזה'},{k:'faint',n:'עילפון'},{k:'rest_breath',n:'קוצר נשימה במנוחה'}];
 
+/* ===================================================================
+   THE PLAN
+   What we are aiming at, what currently blocks it, and the daily
+   numbers that follow from the person's own lab values.
+   Every target carries the value that produced it, so it can be argued with.
+   =================================================================== */
+
+const GOALS={
+  labs:'שיפור מדדי הדם',
+  core:'חיזוק שרירי ליבה',
+  balanced:'תזונה מאוזנת',
+  weight:'ירידה במשקל ובאחוזי שומן'
+};
+
+const CONDITIONS={
+  hypothyroid:'תת-פעילות בלוטת התריס',
+  masld:'כבד שומני מטבולי',
+  hyperchol:'כולסטרול גבוה'
+};
+
+const PLAN_DEFAULT={
+  goals:['labs','core','balanced'],
+  started:null,
+  reviewEvery:28,
+  lastReview:null,
+  constraints:[],
+  training:{block:1, week:0, lastSession:null, unlockedOn:null},
+  baselineKg:null
+};
+
+/* A constraint is something that overrides the plan while it is in force.
+   It has an end, which is what makes it different from the plan itself. */
+function activeConstraints(){ return (S.plan.constraints||[]).filter(c=>!c.endedOn); }
+function constraintBy(id){ return activeConstraints().find(c=>c.id===id)||null; }
+function hrCeiling(){
+  const c=activeConstraints().map(c=>c.hrCeiling).filter(v=>v!=null);
+  return c.length?Math.min(...c):null;
+}
+function exertionBlocked(){ return activeConstraints().some(c=>c.noExertion); }
+
+/* ---------- the person's own numbers ---------- */
+function lastLab(k){
+  const p=[...(S.labs||[])].sort((a,b)=>a.date<b.date?1:-1).find(p=>p.vals&&p.vals[k]!=null);
+  return p?{v:p.vals[k], date:p.date}:null;
+}
+function latestMetric(k,within){
+  const ds=Object.keys(S.days).sort().reverse().slice(0,within||120);
+  for(const d of ds){ const v=S.days[d]?.metrics?.[k]; if(v!=null) return {v,date:d}; }
+  return null;
+}
+const bodyKg=()=>latestMetric('weight')?.v ?? null;
+const bodyFatPct=()=>latestMetric('fat')?.v ?? null;
+
+/* Energy: measured BMR when the watch gives one, otherwise Mifflin-St Jeor
+   on lean mass when body fat is known, otherwise nothing. Never a guess
+   dressed up as a measurement. */
+function energyTarget(){
+  const kg=bodyKg(), fat=bodyFatPct(), bmr=latestMetric('bmr')?.v;
+  let rest=null, src='';
+  if(bmr){ rest=bmr; src='חילוף חומרים בסיסי שנמדד בשעון'; }
+  else if(kg!=null && fat!=null){ rest=370+21.6*(kg*(1-fat/100)); src='נוסחת Katch-McArdle לפי משקל ואחוז שומן מה-BIA'; }
+  else if(kg!=null){ rest=10*kg+625; src='הערכה גסה לפי משקל בלבד, בלי גובה'; }
+  if(rest==null) return null;
+  const pal = exertionBlocked()?1.3:1.45;          // resting at home vs an ordinary working week
+  const maint=Math.round(rest*pal);
+  const cut = S.plan.goals.includes('weight') || needsWeightLoss();
+  return {maintain:maint, target:cut?Math.round(maint-450):maint, rest:Math.round(rest), src, cut};
+}
+
+function needsWeightLoss(){
+  const alt=lastLab('alt'), fat=bodyFatPct();
+  if((S.profile.conditions||[]).includes('masld')) return true;
+  if(alt && alt.v>40) return true;
+  if(fat!=null && fat>25) return true;
+  return false;
+}
+
+/* ---------- the rules ----------
+   Thresholds below follow the 2025-2030 Dietary Guidelines for Americans,
+   the National Lipid Association's dyslipidemia nutrition guidance, and the
+   EASL-EASD-EASO MASLD guideline. Each rule names the value that triggered it. */
+function deriveTargets(){
+  const out={items:[], flags:[], energy:energyTarget()};
+  const kcal=out.energy?out.energy.target:2000;
+  const est=!out.energy;
+  const ldl=lastLab('ldl'), tg=lastLab('tg'), hdl=lastLab('hdl'), alt=lastLab('alt'),
+        a1c=lastLab('a1c'), tsh=lastLab('tsh'), crp=lastLab('crp');
+  const cond=S.profile.conditions||[];
+  const add=(k,label,value,unit,why,tight)=>out.items.push({k,label,value,unit,why,tight:!!tight});
+
+  /* saturated fat */
+  if(ldl && ldl.v>=100){
+    add('satfat','שומן רווי',Math.round(kcal*0.07/9),'גרם',
+      `ה-LDL שלך ${ldl.v} מ-${heShort(ldl.date)}. מעל 100 מהדקים מעשרה אחוז מהקלוריות לשבעה.`,true);
+  } else {
+    add('satfat','שומן רווי',Math.round(kcal*0.10/9),'גרם',
+      ldl?`ה-LDL שלך ${ldl.v}, בטווח. התקרה הכללית של עשרה אחוז מהקלוריות.`
+         :'תקרה כללית של עשרה אחוז מהקלוריות. הזן LDL ואחדד.');
+  }
+
+  /* fibre, and the soluble part that actually moves LDL */
+  add('fiber','סיבים',30,'גרם','שלושים גרם ליום. מתחת לזה גם הכולסטרול וגם הכבד נפגעים.');
+  if(ldl && ldl.v>=100)
+    add('solfib','מתוכם סיבים מסיסים',10,'גרם',
+      `שיבולת שועל, שעורה, קטניות, תפוח. עשרה גרם ביום מורידים LDL בכמה אחוזים בפני עצמם.`,true);
+  else
+    add('solfib','מתוכם סיבים מסיסים',5,'גרם','חמישה גרם ליום כבסיס.');
+
+  /* added sugar */
+  if(tg && tg.v>=150)
+    add('sugar','סוכר מוסף',Math.round(kcal*0.05/4),'גרם',
+      `הטריגליצרידים שלך ${tg.v} מ-${heShort(tg.date)}. סוכר מוסף הוא הדבר שמזיז אותם הכי מהר.`,true);
+  else
+    add('sugar','סוכר מוסף',Math.min(50,Math.round(kcal*0.10/4)),'גרם','פחות מעשרה אחוז מהקלוריות, ולא יותר מעשרה גרם בארוחה.');
+
+  /* sodium */
+  add('sodium','נתרן',2300,'מ"ג','פחות מ-2300 מ"ג ליום.');
+
+  /* protein: enough to keep muscle while the weight comes down */
+  const kg=bodyKg();
+  if(kg!=null){
+    const per = (S.plan.goals.includes('core')||needsWeightLoss())?1.4:1.0;
+    add('protein','חלבון',Math.round(kg*per),'גרם',
+      `${per} גרם לכל קילו משקל גוף (${kg} ק"ג). ${per>1?'זה מה ששומר על מסת שריר בזמן גירעון קלורי ואימוני התנגדות.':'צריכה רגילה.'}`);
+  } else {
+    out.flags.push('אין משקל עדכני, אז אין יעד חלבון. השעון אמור להביא אותו מה-BIA.');
+  }
+
+  /* weight, staged by what the liver needs */
+  if(needsWeightLoss() && kg!=null){
+    const base=S.plan.baselineKg||kg;
+    out.weight={
+      baseline:base, now:kg,
+      steps:[{pct:5,kg:+(base*0.95).toFixed(1),what:'הפחתת שומן בכבד'},
+             {pct:7,kg:+(base*0.93).toFixed(1),what:'הפחתת דלקת בכבד'},
+             {pct:10,kg:+(base*0.90).toFixed(1),what:'נסיגה של פיברוזיס'}],
+      why:'ההנחיה האירופית ל-MASLD: חמישה אחוז משפרים הצטברות שומן, שבעה עד עשרה מפחיתים דלקת, מעל עשרה מחזירים פיברוזיס אחורה.'
+    };
+  }
+
+  /* movement */
+  if(exertionBlocked()){
+    out.activity={blocked:true, why:'אילוץ פעיל חוסם מאמץ. שום יעד תנועה לא נקבע עד שתעדכן שהוא הוסר.'};
+  } else {
+    out.activity={minPerWeek:150, sessions:2,
+      why:'150 דקות אירובי מתון בשבוע, ועוד שני אימוני התנגדות. זה המינון שמופיע גם בהנחיות הכבד וגם בלב.',
+      ceiling:hrCeiling()};
+  }
+
+  /* things a rule should not decide alone */
+  if(tsh && (tsh.v<0.4||tsh.v>4.0))
+    out.flags.push(`TSH ${tsh.v} מחוץ לטווח. מינון היותירוקס הוא החלטה של הרופא, לא של התוכנית.`);
+  if(alt && alt.v>3*40)
+    out.flags.push(`ALT ${alt.v}, גבוה פי שלושה מהגבול. זה לא משהו שתזונה לבדה מטפלת בו.`);
+  if(hdl && hdl.v<40)
+    out.flags.push(`HDL ${hdl.v}, נמוך. תנועה מעלה אותו יותר מכל שינוי תזונתי.`);
+  if(a1c && a1c.v>=5.7)
+    out.flags.push(`HbA1c ${a1c.v}, בטווח טרום-סוכרתי. שווה להעלות מול הרופא.`);
+  if(crp && crp.v>5)
+    out.flags.push(`CRP ${crp.v}. אם זה נמדד בזמן האירוע הלבבי זה צפוי, אחרת שווה בדיקה חוזרת.`);
+  if(!S.labs.length)
+    out.flags.push('אין בדיקות דם במערכת, אז כל היעדים כאן הם ברירת מחדל כללית. הזנת הפאנל האחרון שלך היא הדבר היחיד שהופך אותם לשלך.');
+  if(est)
+    out.flags.push('אין משקל, אז הקלוריות מוערכות לפי 2000. היעדים יתעדכנו כשהשעון יביא משקל.');
+
+  return out;
+}
+
+/* what is still open today, against the targets */
+function dayIntake(d){
+  const x=day(d), t={sf:0,sg:0,fib:0,na:0,pro:0,kcal:0};
+  Object.entries(x.meals||{}).forEach(([slot,st])=>{
+    if(st!=='ate') return;
+    const f=(x.chosen&&x.chosen[slot])?allFoods().find(f=>f.id===x.chosen[slot]):null;
+    if(!f) return;
+    t.sf+=f.sf||0; t.sg+=f.sg||0; t.fib+=f.fib||0; t.na+=f.na||0; t.pro+=f.pro||0; t.kcal+=f.kcal||0;
+  });
+  return t;
+}
+function remaining(d){
+  const tg=deriveTargets(), got=dayIntake(d), byK={};
+  tg.items.forEach(i=>byK[i.k]=i.value);
+  return {
+    satfat:(byK.satfat??20)-got.sf,
+    fiber:(byK.fiber??30)-got.fib,
+    solfib:(byK.solfib??5)-(got.fib*0.3),
+    sugar:(byK.sugar??40)-got.sg,
+    sodium:(byK.sodium??2300)-got.na,
+    protein:(byK.protein??90)-got.pro,
+    targets:tg
+  };
+}
+
 /* ---------- state ---------- */
 const DEFAULT={
-  profile:{birthYear:null, wakeDefault:'06:45', emergency:''},
+  profile:{birthYear:null, wakeDefault:'06:45', emergency:'', conditions:['hypothyroid','masld','hyperchol']},
   directive:{kind:'rest', text:'מנוחה מוחלטת, ללא פעילות', hrCeiling:null, maxMin:0,
              setOn:iso(new Date()), source:'הוראת הרופא', review:''},
   goalsText:'חיזוק שרירי ליבה ושיפור המדדים בבדיקות הדם',
   avoid:['אשכוליות ומיץ אשכוליות'],
   targets:{},
-  days:{}, labs:[], demo:false, theme:'auto',
+  days:{}, labs:[], demo:false, theme:'auto', plan:null,
   foods:[], foodOff:[], fav:[], menu:{}, timeline:false, pantry:{}, sync:{url:'',key:'',sheet:'',last:'',counts:null}
 };
 function allFoods(){ return FOOD.concat(S.foods||[]).filter(f=>!(S.foodOff||[]).includes(f.id)); }
 const SLOTS=[['breakfast','בוקר'],['bridge','גשר'],['lunch','צהריים'],['dinner','ערב']];
 const slotName=s=>(SLOTS.find(x=>x[0]===s)||[,s])[1];
 let S=load();
+migratePlan();
+/* The old build stored a single doctor's directive. The plan replaces it:
+   the directive becomes a constraint with an end, and the goal becomes the spine. */
+function migratePlan(){
+  if(!S.plan){
+    S.plan=JSON.parse(JSON.stringify(PLAN_DEFAULT));
+    S.plan.started=iso(new Date());
+    const d=S.directive;
+    if(d && d.kind==='rest'){
+      S.plan.constraints=[{id:'cardiac', n:'התאוששות לבבית',
+        hrCeiling:d.hrCeiling??70, noExertion:true,
+        setOn:d.setOn||iso(new Date()), source:d.source||'הוראת הרופא',
+        text:d.text||'מנוחה, ללא פעילות', endedOn:null}];
+    }
+    S.plan.baselineKg=bodyKg();
+    save();
+  }
+  S.plan=Object.assign({},PLAN_DEFAULT,S.plan);
+  S.plan.training=Object.assign({},PLAN_DEFAULT.training,S.plan.training||{});
+  if(S.plan.baselineKg==null && bodyKg()!=null){ S.plan.baselineKg=bodyKg(); save(); }
+}
 function load(){ try{const r=localStorage.getItem(KEY); if(r){const p=JSON.parse(r); return Object.assign({},DEFAULT,p);} }catch(e){} return JSON.parse(JSON.stringify(DEFAULT)); }
 function save(){ try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){} }
 
