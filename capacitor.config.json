@@ -1,0 +1,6 @@
+{
+  "appId": "co.shayltd.healthmentor",
+  "appName": "מנטור בריאות",
+  "webDir": "www",
+  "android": { "allowMixedContent": false }
+}

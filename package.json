@@ -1,0 +1,29 @@
+{
+  "name": "health-mentor",
+  "version": "1.0.0",
+  "description": "אפליקציית ווב פרטית בעברית, Offline-First PWA, ללא שרת וללא עלות.",
+  "main": "sw.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shayltd/health-mentor.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/shayltd/health-mentor/issues"
+  },
+  "homepage": "https://github.com/shayltd/health-mentor#readme",
+  "devDependencies": {
+    "@capacitor/cli": "^7.6.11"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/core": "^7.6.11",
+    "@capgo/capacitor-health": "^7.2.15"
+  },
+  "private": true
+}

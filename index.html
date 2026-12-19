@@ -351,7 +351,7 @@ const DEFAULT={
   avoid:['אשכוליות ומיץ אשכוליות'],
   targets:{},
   days:{}, labs:[], demo:false, theme:'auto',
-  foods:[], foodOff:[], fav:[], menu:{}, timeline:false, pantry:{}, sync:{url:'',key:'',last:''}
+  foods:[], foodOff:[], fav:[], menu:{}, timeline:false, pantry:{}, sync:{url:'',key:'',sheet:'',last:'',counts:null}
 };
 function allFoods(){ return FOOD.concat(S.foods||[]).filter(f=>!(S.foodOff||[]).includes(f.id)); }
 const SLOTS=[['breakfast','בוקר'],['bridge','גשר'],['lunch','צהריים'],['dinner','ערב']];
@@ -931,17 +931,17 @@ function sheetSettings(){
    <div class="hint">אשכוליות כבר ברשימה בגלל הקולכיצין.</div>
    <div class="btns" style="margin-top:14px"><button class="btn p-green" data-act="saveSettings" style="flex:1">שמור</button></div>
    <div class="lbl">חיבור השעון</div>
-   <div class="hint" style="margin-top:0">האפליקציה Health Data Export מ-Play Store מושכת מ-Health Connect וכותבת לגיליון Google. כאן מדביקים את הקישור לגיליון שפורסם כ-CSV.</div>
-   <div class="lbl">קישור לגיליון</div><input type="text" id="qS" value="${S.sync.sheet||''}" placeholder="https://docs.google.com/.../pub?output=csv" style="direction:ltr">
-   <div class="btns"><button class="btn p-blue" data-act="saveSheet" style="flex:1">שמור</button>
-     <button class="btn" data-act="sheetSync" style="flex:1">משוך עכשיו</button></div>
-   <div class="hint">${S.sync.last?'סונכרן לאחרונה '+S.sync.last:'עוד לא סונכרן'}</div>
+   ${NATIVE?`
+   <div class="hint" style="margin-top:0">האפליקציה קוראת ישירות מ-Health Connect בכל פתיחה. אין צורך בגיליון ובאפליקציית ייצוא.</div>
+   <div class="btns"><button class="btn p-blue" data-act="nativeSync" style="flex:1">קרא מהשעון עכשיו</button></div>
+   <div class="hint">${S.sync.last?'סונכרן לאחרונה '+S.sync.last:'עוד לא סונכרן'}${S.sync.counts?'. דגימות שנקראו: דופק '+S.sync.counts.hr+', שינה '+S.sync.counts.sleep+', צעדים '+S.sync.counts.steps+', משקל '+S.sync.counts.weight+', שומן '+S.sync.counts.fat:''}</div>
+   `:`
+   <div class="hint" style="margin-top:0">זו גרסת הדפדפן ואין לה גישה ל-Health Connect. גרסת האנדרואיד קוראת לבד.</div>
+   <div class="lbl">קישור לגיליון, לגרסת הדפדפן בלבד</div><input type="text" id="qS" value="${S.sync.sheet||''}" placeholder="https://docs.google.com/.../pub?output=csv" style="direction:ltr">
+   <div class="btns"><button class="btn" data-act="saveSheet" style="flex:1">שמור</button>
+     <button class="btn" data-act="sheetSync" style="flex:1">משוך</button></div>
    <div class="btns" style="margin-top:8px"><button class="btn" data-act="pasteWatch" style="flex:1">הדבקה ידנית</button></div>
-   <div class="lbl">שרת משלך, לא חובה</div>
-   <input type="text" id="qU" value="${S.sync.url}" placeholder="https://xxxx.supabase.co" style="direction:ltr">
-   <input type="text" id="qK" value="${S.sync.key}" placeholder="anon key" style="direction:ltr;margin-top:8px">
-   <div class="btns"><button class="btn" data-act="saveSync" style="flex:1">שמור</button>
-     <button class="btn" data-act="syncNow" style="flex:1">סנכרן</button></div>
+   `}
    <div class="btns" style="margin-top:14px"><button class="btn" data-act="export" style="flex:1">ייצוא</button>
      <button class="btn" data-act="importAll" style="flex:1">שחזור מגיבוי</button></div>`);
 }
@@ -1082,6 +1082,91 @@ function sheetPickMenu(dd,sl){
 }
 
 
+
+
+/* ---------- Health Connect, native Android ---------- */
+const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+const HCP = () => (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Health) || null;
+const READ_TYPES = ['heartRate','sleep','steps','weight','bodyFat','distance'];
+const dayOf = iso => String(iso).slice(0,10);
+
+function pctile(arr,p){
+  if(!arr.length) return null;
+  const a=[...arr].sort((x,y)=>x-y);
+  return a[Math.min(a.length-1,Math.max(0,Math.round((a.length-1)*p)))];
+}
+/* resting HR = the low plateau of the night, not one dip */
+function restingFrom(samples,from,to){
+  const v=samples.filter(s=>{const t=+new Date(s.startDate);return t>=from&&t<=to;}).map(s=>s.value);
+  if(v.length<10) return null;
+  const cut=pctile(v,0.10), low=v.filter(x=>x<=cut);
+  return Math.round(low.reduce((a,b)=>a+b,0)/low.length);
+}
+
+async function nativeSync(days){
+  const H=HCP(); if(!H) return null;
+  days=days||30;
+  const endI=new Date().toISOString(), startI=new Date(Date.now()-days*864e5).toISOString();
+  const grab=async t=>{ try{
+    const r=await H.readSamples({dataType:t,startDate:startI,endDate:endI,limit:20000,ascending:true});
+    return (r&&r.samples)||[]; }catch(e){ return []; } };
+  const [hr,sleep,steps,weight,fat]=await Promise.all(
+    ['heartRate','sleep','steps','weight','bodyFat'].map(grab));
+  let touched=0;
+
+  const stepSum={};
+  steps.forEach(s=>{const d=dayOf(s.startDate); stepSum[d]=(stepSum[d]||0)+s.value;});
+  Object.keys(stepSum).forEach(d=>{ day(d).metrics.steps=Math.round(stepSum[d]); touched++; });
+
+  weight.forEach(s=>{ day(dayOf(s.startDate)).metrics.weight=+Number(s.value).toFixed(1); touched++; });
+  fat.forEach(s=>{ const v=s.value<=1?s.value*100:s.value;
+    day(dayOf(s.startDate)).metrics.fat=+Number(v).toFixed(1); touched++; });
+
+  const nights={};
+  sleep.forEach(s=>{
+    const d=dayOf(s.endDate), a=+new Date(s.startDate), b=+new Date(s.endDate);
+    let mins=(b-a)/60000;
+    if(s.stages&&s.stages.length){
+      const asleep=s.stages.filter(g=>g.stage!=='awake'&&g.stage!=='inBed');
+      if(asleep.length) mins=asleep.reduce((t,g)=>t+g.durationMinutes,0);
+    } else if(s.sleepState==='awake'||s.sleepState==='inBed'){ return; }
+    if(!nights[d]) nights[d]={mins:0,from:a,to:b};
+    nights[d].mins+=mins;
+    nights[d].from=Math.min(nights[d].from,a);
+    nights[d].to=Math.max(nights[d].to,b);
+  });
+  Object.keys(nights).forEach(d=>{
+    const n=nights[d], x=day(d), w=new Date(n.to);
+    x.metrics.sleep=+(n.mins/60).toFixed(1);
+    x.wake=pad(w.getHours())+':'+pad(w.getMinutes());
+    touched++;
+  });
+
+  const seen=new Set(Object.keys(nights));
+  hr.forEach(s=>seen.add(dayOf(s.startDate)));
+  seen.forEach(d=>{
+    let r=nights[d]?restingFrom(hr,nights[d].from,nights[d].to):null;
+    if(r==null) r=restingFrom(hr,+new Date(d+'T00:00:00'),+new Date(d+'T07:00:00'));
+    if(r!=null){ day(d).metrics.rhr=r; touched++; }
+  });
+
+  S.sync.last=new Date().toLocaleString('he-IL',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'});
+  S.sync.counts={hr:hr.length,sleep:sleep.length,steps:steps.length,weight:weight.length,fat:fat.length};
+  save();
+  return touched;
+}
+async function nativeAuthAndSync(){
+  const H=HCP(); if(!H){ toast('זמין רק בגרסת האנדרואיד'); return; }
+  try{
+    const av=await H.isAvailable();
+    if(!av.available){ toast('Health Connect לא זמין במכשיר'); return; }
+    await H.requestAuthorization({read:READ_TYPES,requestHistoryAccess:true});
+  }catch(e){}
+  toast('קורא מ-Health Connect...');
+  let n=0; try{ n=await nativeSync(30); }catch(e){ toast('הקריאה נכשלה'); return; }
+  render();
+  toast(n?'עודכן מהשעון':'לא נמצאו נתונים');
+}
 
 /* ---------- Google Sheet CSV ---------- */
 function sheetId(u){ const m=String(u).match(/\/d\/(?:e\/)?([A-Za-z0-9_-]{20,})/); return m?m[1]:null; }
@@ -1268,6 +1353,7 @@ function act(ds,el){
         hrCeiling:$('#dh').value?+$('#dh').value:null,maxMin:$('#dm').value?+$('#dm').value:0,
         setOn:today(),source:'הוראת הרופא',review:$('#dr').value||''};
       closeSheet(); save(); render(); toast('ההנחיה עודכנה'); break;}
+    case 'nativeSync': nativeAuthAndSync(); break;
     case 'saveSheet': S.sync.sheet=$('#qS').value.trim(); save(); toast('נשמר'); break;
     case 'sheetSync': if($('#qS')) S.sync.sheet=$('#qS').value.trim(); save(); sheetSync(); break;
     case 'saveSync': S.sync.url=$('#qU').value.trim(); S.sync.key=$('#qK').value.trim();
@@ -1445,9 +1531,10 @@ function loadDemo(){
 function clearDemo(){ S=JSON.parse(JSON.stringify(DEFAULT)); save(); render(); toast('נמחק'); }
 
 if('serviceWorker' in navigator) window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
-if(S.sync.sheet) setTimeout(sheetSync,800);
+if(NATIVE) setTimeout(nativeAuthAndSync,600);
+else if(S.sync.sheet) setTimeout(sheetSync,800);
 render();
-setInterval(()=>{ if(S.sync.sheet) sheetSync(); },3600000);
+setInterval(()=>{ if(NATIVE) nativeSync(7).then(()=>render()).catch(()=>{}); else if(S.sync.sheet) sheetSync(); },3600000);
 setInterval(()=>{ if(view==='today') render(); },60000);
 </script>
 </body>

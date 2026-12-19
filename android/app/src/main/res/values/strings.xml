@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">מנטור בריאות</string>
+    <string name="title_activity_main">מנטור בריאות</string>
+    <string name="package_name">co.shayltd.healthmentor</string>
+    <string name="custom_url_scheme">co.shayltd.healthmentor</string>
+    <string name="health_connect_privacy_policy_url">https://shayltd.github.io/health-mentor/privacy.html</string>
+</resources>
