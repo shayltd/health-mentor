@@ -933,7 +933,9 @@ function sheetSettings(){
    <div class="lbl">חיבור השעון</div>
    ${NATIVE?`
    <div class="hint" style="margin-top:0">האפליקציה קוראת ישירות מ-Health Connect בכל פתיחה. אין צורך בגיליון ובאפליקציית ייצוא.</div>
-   <div class="btns"><button class="btn p-blue" data-act="nativeSync" style="flex:1">קרא מהשעון עכשיו</button></div>
+   <div class="btns"><button class="btn p-blue" data-act="nativeSync" style="flex:1">קרא מהשעון עכשיו</button>
+     <button class="btn" data-act="nativeAuth" style="flex:1">בקש הרשאות</button></div>
+   <div class="btns" style="margin-top:8px"><button class="btn" data-act="diag" style="flex:1">בדיקת חיבור</button></div>
    <div class="hint">${S.sync.last?'סונכרן לאחרונה '+S.sync.last:'עוד לא סונכרן'}${S.sync.counts?'. דגימות שנקראו: דופק '+S.sync.counts.hr+', שינה '+S.sync.counts.sleep+', צעדים '+S.sync.counts.steps+', משקל '+S.sync.counts.weight+', שומן '+S.sync.counts.fat:''}</div>
    `:`
    <div class="hint" style="margin-top:0">זו גרסת הדפדפן ואין לה גישה ל-Health Connect. גרסת האנדרואיד קוראת לבד.</div>
@@ -1107,9 +1109,11 @@ async function nativeSync(days){
   const H=HCP(); if(!H) return null;
   days=days||30;
   const endI=new Date().toISOString(), startI=new Date(Date.now()-days*864e5).toISOString();
+  S.diag=S.diag||{};
   const grab=async t=>{ try{
     const r=await H.readSamples({dataType:t,startDate:startI,endDate:endI,limit:20000,ascending:true});
-    return (r&&r.samples)||[]; }catch(e){ return []; } };
+    const a=(r&&r.samples)||[]; S.diag[t]=a.length+' דגימות'; return a;
+  }catch(e){ S.diag[t]='שגיאה: '+(e&&(e.message||e.errorMessage)||e); return []; } };
   const [hr,sleep,steps,weight,fat]=await Promise.all(
     ['heartRate','sleep','steps','weight','bodyFat'].map(grab));
   let touched=0;
@@ -1155,17 +1159,32 @@ async function nativeSync(days){
   save();
   return touched;
 }
-async function nativeAuthAndSync(){
-  const H=HCP(); if(!H){ toast('זמין רק בגרסת האנדרואיד'); return; }
+async function nativeAuthAndSync(force){
+  const H=HCP();
+  S.diag={platform: NATIVE?'אפליקציה':'דפדפן', plugin: H?'נטען':'חסר'};
+  if(!H){ save(); toast('זמין רק בגרסת האנדרואיד'); return; }
   try{
     const av=await H.isAvailable();
-    if(!av.available){ toast('Health Connect לא זמין במכשיר'); return; }
-    await H.requestAuthorization({read:READ_TYPES,requestHistoryAccess:true});
-  }catch(e){}
+    S.diag.available=av.available?'כן':('לא: '+(av.reason||'')); 
+    if(!av.available){ save(); render(); toast('Health Connect לא זמין'); return; }
+  }catch(e){ S.diag.available='שגיאה: '+(e&&e.message||e); }
+  try{
+    let st=await H.checkAuthorization({read:READ_TYPES});
+    const missing=READ_TYPES.filter(t=>!(st.readAuthorized||[]).includes(t));
+    if(force || missing.length){
+      st=await H.requestAuthorization({read:READ_TYPES,requestHistoryAccess:true});
+    }
+    S.diag.authorized=(st.readAuthorized||[]).join(', ')||'אין';
+    S.diag.denied=(st.readDenied||[]).join(', ')||'אין';
+    S.diag.history=st.historyAccessAuthorized===true?'כן':(st.historyAccessAvailable===false?'לא נתמך':'לא');
+  }catch(e){ S.diag.authorized='שגיאה: '+(e&&(e.message||e.errorMessage)||e); }
+  save();
   toast('קורא מ-Health Connect...');
-  let n=0; try{ n=await nativeSync(30); }catch(e){ toast('הקריאה נכשלה'); return; }
+  let n=0;
+  try{ n=await nativeSync(30); }
+  catch(e){ S.diag.sync='שגיאה: '+(e&&(e.message||e.errorMessage)||e); save(); render(); toast('הקריאה נכשלה'); return; }
   render();
-  toast(n?'עודכן מהשעון':'לא נמצאו נתונים');
+  toast(n?n+' ערכים עודכנו':'אין נתונים זמינים');
 }
 
 /* ---------- Google Sheet CSV ---------- */
@@ -1353,7 +1372,15 @@ function act(ds,el){
         hrCeiling:$('#dh').value?+$('#dh').value:null,maxMin:$('#dm').value?+$('#dm').value:0,
         setOn:today(),source:'הוראת הרופא',review:$('#dr').value||''};
       closeSheet(); save(); render(); toast('ההנחיה עודכנה'); break;}
-    case 'nativeSync': nativeAuthAndSync(); break;
+    case 'nativeSync': nativeAuthAndSync(false); break;
+    case 'nativeAuth': nativeAuthAndSync(true); break;
+    case 'diag':{
+      const d=S.diag||{};
+      const rows=Object.keys(d).map(k=>`<div class="list-row"><div class="k">${k}</div><div class="v2" style="text-align:left;direction:ltr">${String(d[k])}</div></div>`).join('');
+      openSheet(`<h3>בדיקת חיבור</h3><div class="sub">מה קרה בקריאה האחרונה מ-Health Connect</div>
+        ${rows||'<div class="empty">עוד לא רצה קריאה</div>'}
+        <div class="btns" style="margin-top:14px"><button class="btn p-blue" data-act="nativeAuth" style="flex:1">בקש הרשאות והרץ שוב</button></div>`);
+      break;}
     case 'saveSheet': S.sync.sheet=$('#qS').value.trim(); save(); toast('נשמר'); break;
     case 'sheetSync': if($('#qS')) S.sync.sheet=$('#qS').value.trim(); save(); sheetSync(); break;
     case 'saveSync': S.sync.url=$('#qU').value.trim(); S.sync.key=$('#qK').value.trim();
@@ -1531,7 +1558,7 @@ function loadDemo(){
 function clearDemo(){ S=JSON.parse(JSON.stringify(DEFAULT)); save(); render(); toast('נמחק'); }
 
 if('serviceWorker' in navigator) window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
-if(NATIVE) setTimeout(nativeAuthAndSync,600);
+if(NATIVE) setTimeout(()=>nativeAuthAndSync(false),600);
 else if(S.sync.sheet) setTimeout(sheetSync,800);
 render();
 setInterval(()=>{ if(NATIVE) nativeSync(7).then(()=>render()).catch(()=>{}); else if(S.sync.sheet) sheetSync(); },3600000);
