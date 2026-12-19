@@ -1165,8 +1165,7 @@ async function nativeAuthAndSync(force){
   if(!H){ save(); toast('זמין רק בגרסת האנדרואיד'); return; }
   try{
     const av=await H.isAvailable();
-    S.diag.available=av.available?'כן':('לא: '+(av.reason||'')); 
-    if(!av.available){ save(); render(); toast('Health Connect לא זמין'); return; }
+    S.diag.available=av.available?'כן':('לא: '+(av.reason||''));
   }catch(e){ S.diag.available='שגיאה: '+(e&&e.message||e); }
   try{
     let st=await H.checkAuthorization({read:READ_TYPES});
