@@ -534,6 +534,93 @@ function deriveTargets(){
   return out;
 }
 
+/* ===================================================================
+   TRAINING
+   Core strength in four-week blocks. A block is only advanced when the
+   data says it may be: sessions actually done, no red symptoms, and a
+   resting heart rate that is not drifting up. Blocked entirely while a
+   constraint forbids exertion, and released on its own when it is lifted.
+   =================================================================== */
+const TRAIN_BLOCKS=[
+ {n:1, name:'יסודות', aim:'להפעיל את שרירי הליבה העמוקים ולחזור לתנועה בבטחה',
+  ex:[{n:'נשימה סרעפתית בשכיבה', dose:'2 סטים × 8 נשימות', note:'יד על הבטן, הבטן עולה בשאיפה'},
+      {n:'גשר ירכיים', dose:'2 סטים × 10', note:'לדחוף מהעקבים, בלי לקשת את הגב'},
+      {n:'Bird dog', dose:'2 סטים × 8 לכל צד', note:'לאט, בלי לסובב את האגן'},
+      {n:'Dead bug מקוצר', dose:'2 סטים × 8 לכל צד', note:'הגב התחתון צמוד לרצפה כל הזמן'},
+      {n:'פלאנק על הברכיים', dose:'2 סטים × 20 שניות', note:'לנשום, לא לעצור נשימה'}],
+  aerobic:'הליכה רציפה, להתחיל מ-15 דקות ולהוסיף 5 דקות בכל שבוע'},
+ {n:2, name:'בנייה', aim:'להאריך זמן תחת מתח ולהוסיף יציבות על רגל אחת',
+  ex:[{n:'פלאנק מלא', dose:'3 סטים × 30 שניות', note:'קו ישר מהעקב לראש'},
+      {n:'פלאנק צד על הברכיים', dose:'3 סטים × 20 שניות לכל צד', note:'האגן גבוה'},
+      {n:'גשר ירך על רגל אחת', dose:'3 סטים × 8 לכל צד', note:'האגן לא נופל לצד'},
+      {n:'Dead bug מלא', dose:'3 סטים × 10 לכל צד', note:'יד ורגל נגדיות יחד'},
+      {n:'Pallof press עם גומייה', dose:'3 סטים × 10 לכל צד', note:'הגוף לא מסתובב, זו כל המטרה'}],
+  aerobic:'הליכה נמרצת 30 דקות, שלוש פעמים בשבוע'},
+ {n:3, name:'יציבות בתנועה', aim:'להתנגד לסיבוב ולשאת עומס בלי לאבד יציבה',
+  ex:[{n:'פלאנק עם נגיעה בכתף', dose:'3 סטים × 10 לכל צד', note:'האגן לא זז בכלל'},
+      {n:'Side plank מלא', dose:'3 סטים × 25 שניות לכל צד', note:''},
+      {n:'Hollow hold', dose:'3 סטים × 20 שניות', note:'הגב התחתון צמוד'},
+      {n:'Suitcase carry', dose:'3 סטים × 20 מטר לכל צד', note:'משקל ביד אחת, הכתפיים מאוזנות'},
+      {n:'Reverse crunch', dose:'3 סטים × 12', note:'לגלגל את האגן, לא למשוך ברגליים'}],
+  aerobic:'40 דקות הליכה או אופניים, שלוש עד ארבע פעמים בשבוע'}
+];
+const SESSIONS_PER_WEEK=3;
+
+function curBlock(){ return TRAIN_BLOCKS[Math.min(S.plan.training.block,TRAIN_BLOCKS.length)-1]; }
+
+/* sessions logged in the seven days ending on d */
+function sessionsThisWeek(d){
+  let n=0; for(let i=0;i<7;i++){ const x=S.days[dayAdd(d,-i)]; if(x&&x.move==='done') n++; }
+  return n;
+}
+function redSymptomsSince(from){
+  return Object.entries(S.days).some(([d,x])=>d>=from &&
+    (x.symptoms||[]).some(sy=>RED_SYMPTOMS.some(r=>r.k===sy.k)));
+}
+/* resting heart rate drifting up is the clearest sign of too much, too soon */
+function rhrTrend(d){
+  const w=[],p=[];
+  for(let i=0;i<7;i++){ const v=S.days[dayAdd(d,-i)]?.metrics?.rhr; if(v!=null) w.push(v); }
+  for(let i=7;i<21;i++){ const v=S.days[dayAdd(d,-i)]?.metrics?.rhr; if(v!=null) p.push(v); }
+  if(w.length<3||p.length<3) return null;
+  const m=a=>a.reduce((x,y)=>x+y,0)/a.length;
+  return +(m(w)-m(p)).toFixed(1);
+}
+
+/* May the plan move to the next block? Every answer names its evidence. */
+function blockGate(d){
+  const t=S.plan.training, start=t.startedOn||S.plan.started||d;
+  const weeks=Math.floor((new Date(d)-new Date(start))/6048e5);
+  const reasons=[], blocks=[];
+  if(weeks<4) blocks.push(`הבלוק רץ ${weeks} שבועות מתוך ארבעה.`);
+  let done=0; Object.entries(S.days).forEach(([dd,x])=>{ if(dd>=start && x.move==='done') done++; });
+  if(weeks>=4 && done<9) blocks.push(`בוצעו ${done} אימונים מתוך 12 מתוכננים בבלוק.`);
+  if(redSymptomsSince(start)) blocks.push('נרשם סימן אזהרה בבלוק הזה. אין מעבר שלב בלי בדיקה אצל הרופא.');
+  const tr=rhrTrend(d);
+  if(tr!=null && tr>4) blocks.push(`דופק המנוחה עלה ב-${tr} פעימות מול השבועיים הקודמים. זה סימן לעומס, לא להתקדמות.`);
+  if(tr!=null && tr<=4) reasons.push(`דופק המנוחה יציב (${tr>0?'+':''}${tr}).`);
+  if(weeks>=4 && done>=9) reasons.push(`${done} אימונים בוצעו.`);
+  return {ok:blocks.length===0 && weeks>=4, blocks, reasons, weeks, done};
+}
+
+/* What the plan asks of today, and why. */
+function trainingToday(d){
+  const c=activeConstraints().find(c=>c.noExertion);
+  if(c) return {state:'blocked', title:'אין פעילות היום',
+    why:`${c.n}, מ-${heShort(c.setOn)}. לא אציע תנועה עד שתסמן שהאילוץ הוסר.`, constraint:c};
+  if(!S.plan.training.unlockedOn){ S.plan.training.unlockedOn=d; S.plan.training.startedOn=d; save(); }
+  const b=curBlock(), x=day(d), nw=sessionsThisWeek(d);
+  const ceil=hrCeiling();
+  if(x.move==='done') return {state:'done', title:'האימון בוצע', why:`זה ${nw} מתוך ${SESSIONS_PER_WEEK} השבוע.`, block:b};
+  const yest=S.days[dayAdd(d,-1)]?.move==='done';
+  if(nw>=SESSIONS_PER_WEEK) return {state:'rest', title:'מנוחה מתוכננת',
+    why:`כבר השלמת ${nw} אימונים השבוע. יום ללא אימון כוח הוא חלק מהתוכנית, לא פספוס.`, block:b};
+  if(yest && nw>0) return {state:'rest', title:'יום התאוששות',
+    why:'אימנת אתמול. שרירי הליבה מתחזקים במנוחה שבין האימונים.', block:b};
+  return {state:'go', title:`בלוק ${b.n} · ${b.name}`, why:b.aim, block:b,
+    left:SESSIONS_PER_WEEK-nw, ceiling:ceil, aerobic:b.aerobic};
+}
+
 /* Can the food bank actually reach today's targets? A plan that quietly
    undershoots every day is worse than no plan, so the engine audits itself. */
 function feasibility(){
@@ -1021,17 +1108,29 @@ function vToday(){
     </div>
   </section>`;
 
-  const rest=S.directive.kind==='rest';
+  const tr=trainingToday(d);
   h+=`<section class="card z-move">
-    <div class="zone-tag">${ic('standing')}אימון · ${rest?'מנוחה':'תנועה מותאמת'}</div>
-    <div class="anchor-title">${rest?'אין פעילות היום':S.directive.text}</div>
-    <div class="anchor-sub">${rest?'לפי ההנחיה מ'+heShort(S.directive.setOn)+'. לא אציע תנועה עד שתעדכן אותי.':
-      [S.directive.hrCeiling?'עד '+S.directive.hrCeiling+' bpm':'',S.directive.maxMin?S.directive.maxMin+' דקות':''].filter(Boolean).join(' · ')}</div>
-    ${rest?'':`<div class="actions-row">
-      <button class="btn btn-terra" data-act="move" data-v="done">בוצע</button>
-      <button class="btn btn-soft" data-act="move" data-v="short" style="margin-top:0;width:auto">דחה / קצר</button></div>`}
-    <button class="btn btn-soft" data-act="newDirective">עדכון הנחיה מהרופא</button>
-  </section>`;
+    <div class="zone-tag">${ic('standing')}אימון · ${
+      tr.state==='blocked'?'מנוחה':tr.state==='go'?`נותרו ${tr.left} השבוע`:tr.state==='done'?'בוצע':'התאוששות'}</div>
+    <div class="anchor-title">${tr.title}</div>
+    <div class="anchor-sub">${tr.why}</div>`;
+
+  if(tr.state==='go'){
+    h+=`<div style="margin-top:14px">${tr.block.ex.map(e=>`
+      <div class="metric-row" style="padding:9px 0;border-bottom:1px solid var(--z3-line)">
+        <span style="font-size:14.5px;line-height:1.35">${e.n}${e.note?`<div style="font-size:12.5px;color:var(--ink-2);margin-top:2px">${e.note}</div>`:''}</span>
+        <span style="font-size:13px;font-weight:600;color:var(--z3-ink);white-space:nowrap">${e.dose}</span>
+      </div>`).join('')}</div>
+      <div class="anchor-sub" style="margin-top:12px">${ic('footprints')} ${tr.aerobic}</div>
+      ${tr.ceiling?`<div class="anchor-sub" style="font-weight:600;color:var(--z3-ink)">לא לעבור <span class="ltr">${tr.ceiling}</span> פעימות. אם הדופק עולה, לעצור ולנוח.</div>`:''}
+      <div class="actions-row">
+        <button class="btn btn-terra" data-act="move" data-v="done">סיימתי</button>
+        <button class="btn btn-soft" data-act="move" data-v="short" style="margin-top:0;width:auto">לא היום</button>
+      </div>`;
+  }
+  if(tr.state==='blocked')
+    h+=`<button class="btn btn-soft" data-act="liftConstraint" data-id="${tr.constraint.id}">הרופא אישר, האילוץ הוסר</button>`;
+  h+=`</section>`;
 
   /* collapsible day line */
   h+=`<div class="card" style="padding:0">
@@ -1742,6 +1841,29 @@ function act(ds,el){
       closeSheet(); save(); render(); toast('נשמר'); break;}
     case 'editWake': sheetWake(); break;
     case 'saveWake': x.wake=$('#wk').value; closeSheet(); save(); render(); toast('היום חושב מחדש'); break;
+    case 'liftConstraint':{
+      const c=activeConstraints().find(c=>c.id===t.dataset.id); if(!c) break;
+      openSheet(`<h3>${c.n} הסתיים?</h3>
+        <div class="sub">האילוץ נרשם ב-${heShort(c.setOn)} על ידי ${c.source}. הסרתו פותחת את תוכנית האימון מיד.</div>
+        <div class="lbl">האם הרופא השאיר תקרת דופק?</div>
+        <input type="number" id="lc" value="${c.hrCeiling??''}" placeholder="למשל 70, או השאר ריק אם אין">
+        <div class="hint">אחרי אירוע לבבי נהוג שהחזרה לפעילות מדורגת ושתקרת דופק נשארת בתוקף עוד תקופה. אם נשארה, היא תמשיך להגביל את התוכנית בלי לחסום אותה.</div>
+        <div class="btns">
+          <button class="btn btn-sage" data-act="liftYes" data-id="${c.id}" style="flex:1">הרופא אישר פעילות</button>
+          <button class="btn btn-soft" data-act="close" style="flex:1">עוד לא</button>
+        </div>`);
+      break;}
+    case 'liftYes':{
+      const c=activeConstraints().find(c=>c.id===t.dataset.id); if(!c) break;
+      const keep=$('#lc')&&$('#lc').value?+$('#lc').value:null;
+      c.endedOn=today();
+      if(keep) S.plan.constraints.push({id:'hr', n:'תקרת דופק', hrCeiling:keep, noExertion:false,
+        setOn:today(), source:'אישור רופא', text:`עד ${keep} פעימות`, endedOn:null});
+      S.plan.training.unlockedOn=today(); S.plan.training.startedOn=today(); S.plan.training.block=1;
+      S.directive={kind:'active',text:'חזרה לפעילות מדורגת',hrCeiling:keep,maxMin:0,setOn:today(),source:'אישור רופא',review:''};
+      save(); closeSheet(); render();
+      toast(keep?`תוכנית האימון נפתחה, עם תקרה של ${keep}`:'תוכנית האימון נפתחה');
+      break;}
     case 'newDirective': sheetDirective(); break;
     case 'saveDirective':{
       const k=document.querySelector('#dk .chip.on')?.dataset.k||'rest';
