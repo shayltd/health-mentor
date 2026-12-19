@@ -305,26 +305,40 @@ const SEP_MIN=45;
 
 /* ---------- food bank ---------- */
 const FOOD=[
- {id:'f1', slot:'breakfast', n:'שיבולת שועל עם משקה שקדים, אגוזי מלך וקינמון', p:'5 דק׳', loc:'בית', why:'סיבים מסיסים משיבולת שועל, מהדברים הבודדים שבאמת מורידים LDL', sf:1.2,sg:0,fib:4.1,na:15},
- {id:'f2', slot:'breakfast', n:'טוסט לחם מלא עם אבוקדו וביצה קשה', p:'8 דק׳', loc:'בית', why:'שומן בלתי רווי מהאבוקדו, בלי סוכר נוסף', sf:3.1,sg:0,fib:2.4,na:280},
- {id:'f3', slot:'breakfast', n:'חביתת ירק עם לחם מלא וטחינה', p:'10 דק׳', loc:'בית', why:'חלבון ושומן בלתי רווי, בלי להעמיס אחרי התרופה', sf:3.4,sg:0,fib:2.8,na:310},
- {id:'f4', slot:'breakfast', n:'יוגורט 3% עם שיבולת שועל ופירות יער', p:'3 דק׳', loc:'בית', why:'הסידן ביוגורט מפריע לספיגת התריס, לכן רק אחרי החלון', sf:2.6,sg:0,fib:2.2,na:70},
- {id:'f5', slot:'breakfast', n:'שקשוקה קלה עם לחם מלא', p:'בישול', loc:'בית', why:'ירקות ושמן זית, בלי שומן רווי מן החי', sf:2.8,sg:0,fib:3.3,na:420},
- {id:'f6', slot:'bridge', n:'חופן שקדים, בערך 20', p:'מיידי', loc:'דרכים', why:'שומן בלתי רווי, מחזיק עד הערב בלי קפיצת סוכר', sf:1.1,sg:0,fib:3.0,na:1},
- {id:'f7', slot:'bridge', n:'תפוח עם כף טחינה גולמית', p:'2 דק׳', loc:'בית', why:'פרי שלם במקום מיץ, בלי פרוקטוז מרוכז', sf:1.3,sg:0,fib:3.6,na:8},
- {id:'f8', slot:'bridge', n:'גזר ומלפפון עם חומוס', p:'3 דק׳', loc:'בית', why:'סיבים ובלי סוכר, גשר קל לפני הערב', sf:0.9,sg:0,fib:4.0,na:230},
- {id:'f9', slot:'bridge', n:'יוגורט יווני 2% עם אגוזי מלך', p:'מיידי', loc:'בית', why:'חלבון שמחזיק, ואומגה 3 מהאגוזים', sf:1.8,sg:0,fib:1.1,na:55},
- {id:'f10',slot:'bridge', n:'פרוסת לחם מלא עם טחינה', p:'2 דק׳', loc:'דרכים', why:'מונע את הפער הארוך שמסתיים בהעמסה בערב', sf:1.5,sg:0,fib:3.2,na:220},
- {id:'f11',slot:'lunch', n:'חזה עוף בתנור עם קינואה וירקות צלויים', p:'בישול', loc:'בית', why:'חלבון רזה, פחמימה מלאה, בלי שומן רווי', sf:1.9,sg:0,fib:5.2,na:290},
- {id:'f12',slot:'lunch', n:'עדשים חומות עם אורז מלא וסלט', p:'בישול', loc:'בית', why:'קטניות הן סיבים מסיסים, עובדות ישירות על ה-LDL', sf:0.8,sg:0,fib:9.1,na:260},
- {id:'f13',slot:'lunch', n:'סלמון בתנור עם בטטה וברוקולי מבושל', p:'בישול', loc:'בית', why:'אומגה 3; הברוקולי מבושל בגלל התריס', sf:2.4,sg:0,fib:6.0,na:200},
- {id:'f14',slot:'lunch', n:'מרק קטניות סמיך עם לחם מלא', p:'בישול', loc:'בית', why:'שובע בלי שומן רווי, וסיבים מסיסים', sf:1.0,sg:0,fib:8.4,na:430},
- {id:'f15',slot:'lunch', n:'טונה במים עם קינואה, עגבנייה ושמן זית', p:'10 דק׳', loc:'דרכים', why:'מתאים ליום בחוץ, בלי מיונז ובלי טיגון', sf:1.4,sg:0,fib:4.3,na:380},
- {id:'f16',slot:'dinner', n:'סלט גדול עם גבינה בולגרית 5% וטחינה', p:'8 דק׳', loc:'בית', why:'ערב קל, הכבד לא עובד על ארוחה כבדה בלילה', sf:3.2,sg:0,fib:4.1,na:490},
- {id:'f17',slot:'dinner', n:'מרק ירקות עם עדשים', p:'בישול', loc:'בית', why:'קל לעיכול וסיבים, בלי להעמיס לפני שינה', sf:0.6,sg:0,fib:6.2,na:410},
- {id:'f18',slot:'dinner', n:'חביתה עם סלט וקרקר מלא', p:'8 דק׳', loc:'בית', why:'חלבון קל בערב, בלי פחמימה מזוקקת', sf:3.0,sg:0,fib:2.5,na:330},
- {id:'f19',slot:'dinner', n:'דג לבן אפוי עם ירקות מאודים', p:'בישול', loc:'בית', why:'חלבון רזה מאוד, ארוחת ערב קלה', sf:1.1,sg:0,fib:3.4,na:240},
- {id:'f20',slot:'dinner', n:'יוגורט עם ירקות חתוכים ולחם מלא', p:'3 דק׳', loc:'בית', why:'כשאין כוח לבשל, ועדיין בלי סוכר ובלי שומן רווי', sf:2.2,sg:0,fib:3.0,na:300}
+ {id:'f1', slot:'breakfast', n:'שיבולת שועל עם משקה שקדים, אגוזי מלך וקינמון', p:'5 דק׳', loc:'בית', why:'סיבים מסיסים משיבולת שועל, מהדברים הבודדים שבאמת מורידים LDL', sf:1.2,sg:0,fib:4.1,na:15,pro:11,kcal:380,sfib:2.0},
+ {id:'f2', slot:'breakfast', n:'טוסט לחם מלא עם אבוקדו וביצה קשה', p:'8 דק׳', loc:'בית', why:'שומן בלתי רווי מהאבוקדו, בלי סוכר נוסף', sf:3.1,sg:0,fib:2.4,na:280,pro:15,kcal:390,sfib:1.2},
+ {id:'f3', slot:'breakfast', n:'חביתת ירק עם לחם מלא וטחינה', p:'10 דק׳', loc:'בית', why:'חלבון ושומן בלתי רווי, בלי להעמיס אחרי התרופה', sf:3.4,sg:0,fib:2.8,na:310,pro:20,kcal:430,sfib:1.0},
+ {id:'f4', slot:'breakfast', n:'יוגורט 3% עם שיבולת שועל ופירות יער', p:'3 דק׳', loc:'בית', why:'הסידן ביוגורט מפריע לספיגת התריס, לכן רק אחרי החלון', sf:2.6,sg:0,fib:2.2,na:70,pro:14,kcal:320,sfib:1.6},
+ {id:'f5', slot:'breakfast', n:'שקשוקה קלה עם לחם מלא', p:'בישול', loc:'בית', why:'ירקות ושמן זית, בלי שומן רווי מן החי', sf:2.8,sg:0,fib:3.3,na:420,pro:18,kcal:410,sfib:1.1},
+ {id:'f6', slot:'bridge', n:'חופן שקדים, בערך 20', p:'מיידי', loc:'דרכים', why:'שומן בלתי רווי, מחזיק עד הערב בלי קפיצת סוכר', sf:1.1,sg:0,fib:3.0,na:1,pro:6,kcal:160,sfib:0.6},
+ {id:'f7', slot:'bridge', n:'תפוח עם כף טחינה גולמית', p:'2 דק׳', loc:'בית', why:'פרי שלם במקום מיץ, בלי פרוקטוז מרוכז', sf:1.3,sg:0,fib:3.6,na:8,pro:4,kcal:190,sfib:1.4},
+ {id:'f8', slot:'bridge', n:'גזר ומלפפון עם חומוס', p:'3 דק׳', loc:'בית', why:'סיבים ובלי סוכר, גשר קל לפני הערב', sf:0.9,sg:0,fib:4.0,na:230,pro:6,kcal:180,sfib:1.8},
+ {id:'f9', slot:'bridge', n:'יוגורט יווני 2% עם אגוזי מלך', p:'מיידי', loc:'בית', why:'חלבון שמחזיק, ואומגה 3 מהאגוזים', sf:1.8,sg:0,fib:1.1,na:55,pro:16,kcal:220,sfib:0.2},
+ {id:'f10',slot:'bridge', n:'פרוסת לחם מלא עם טחינה', p:'2 דק׳', loc:'דרכים', why:'מונע את הפער הארוך שמסתיים בהעמסה בערב', sf:1.5,sg:0,fib:3.2,na:220,pro:6,kcal:200,sfib:1.1},
+ {id:'f11',slot:'lunch', n:'חזה עוף בתנור עם קינואה וירקות צלויים', p:'בישול', loc:'בית', why:'חלבון רזה, פחמימה מלאה, בלי שומן רווי', sf:1.9,sg:0,fib:5.2,na:290,pro:42,kcal:520,sfib:1.6},
+ {id:'f12',slot:'lunch', n:'עדשים חומות עם אורז מלא וסלט', p:'בישול', loc:'בית', why:'קטניות הן סיבים מסיסים, עובדות ישירות על ה-LDL', sf:0.8,sg:0,fib:9.1,na:260,pro:22,kcal:540,sfib:3.4},
+ {id:'f13',slot:'lunch', n:'סלמון בתנור עם בטטה וברוקולי מבושל', p:'בישול', loc:'בית', why:'אומגה 3; הברוקולי מבושל בגלל התריס', sf:2.4,sg:0,fib:6.0,na:200,pro:38,kcal:560,sfib:2.2},
+ {id:'f14',slot:'lunch', n:'מרק קטניות סמיך עם לחם מלא', p:'בישול', loc:'בית', why:'שובע בלי שומן רווי, וסיבים מסיסים', sf:1.0,sg:0,fib:8.4,na:430,pro:21,kcal:480,sfib:3.1},
+ {id:'f15',slot:'lunch', n:'טונה במים עם קינואה, עגבנייה ושמן זית', p:'10 דק׳', loc:'דרכים', why:'מתאים ליום בחוץ, בלי מיונז ובלי טיגון', sf:1.4,sg:0,fib:4.3,na:380,pro:32,kcal:450,sfib:1.3},
+ {id:'f16',slot:'dinner', n:'סלט גדול עם גבינה בולגרית 5% וטחינה', p:'8 דק׳', loc:'בית', why:'ערב קל, הכבד לא עובד על ארוחה כבדה בלילה', sf:3.2,sg:0,fib:4.1,na:490,pro:18,kcal:380,sfib:1.5},
+ {id:'f17',slot:'dinner', n:'מרק ירקות עם עדשים', p:'בישול', loc:'בית', why:'קל לעיכול וסיבים, בלי להעמיס לפני שינה', sf:0.6,sg:0,fib:6.2,na:410,pro:15,kcal:300,sfib:2.6},
+ {id:'f18',slot:'dinner', n:'חביתה עם סלט וקרקר מלא', p:'8 דק׳', loc:'בית', why:'חלבון קל בערב, בלי פחמימה מזוקקת', sf:3.0,sg:0,fib:2.5,na:330,pro:19,kcal:350,sfib:0.9},
+ {id:'f19',slot:'dinner', n:'דג לבן אפוי עם ירקות מאודים', p:'בישול', loc:'בית', why:'חלבון רזה מאוד, ארוחת ערב קלה', sf:1.1,sg:0,fib:3.4,na:240,pro:34,kcal:320,sfib:1.2},
+ {id:'f21',slot:'breakfast', n:'דייסת שיבולת שועל עם צ\'יה, בננה ואגוזי מלך', p:'7 דק׳', loc:'בית', why:'שילוב שיבולת שועל וצ\'יה הוא אחד המקורות הצפופים ביותר לסיבים מסיסים', sf:1.6,sg:0,fib:9.4,na:20,pro:14,kcal:450,sfib:4.2},
+ {id:'f22',slot:'breakfast', n:'קוטג\' 3% עם סלט ירקות, זיתים ולחם מלא', p:'6 דק׳', loc:'בית', why:'חלבון גבוה בבוקר בלי להעמיס שומן רווי', sf:2.4,sg:0,fib:4.2,na:520,pro:27,kcal:400,sfib:1.1},
+ {id:'f23',slot:'breakfast', n:'שייק יוגורט יווני עם שיבולת שועל, פירות יער וחמאת שקדים', p:'4 דק׳', loc:'בית', why:'חלבון וסיבים מסיסים יחד, כשאין זמן לבשל', sf:2.1,sg:0,fib:6.3,na:85,pro:28,kcal:430,sfib:2.4},
+ {id:'f24',slot:'bridge', n:'גרגירי חומוס חמים עם לימון וזעתר', p:'3 דק׳', loc:'בית', why:'קטניות שלמות, סיבים מסיסים וחלבון צמחי', sf:0.7,sg:0,fib:7.2,na:180,pro:11,kcal:250,sfib:2.6},
+ {id:'f25',slot:'bridge', n:'אדממה מאודה', p:'5 דק׳', loc:'בית', why:'חלבון מלא מהצומח כמעט בלי שומן רווי', sf:0.5,sg:0,fib:5.2,na:65,pro:13,kcal:190,sfib:1.0},
+ {id:'f26',slot:'bridge', n:'לבנה 5% עם מלפפון וזעתר על לחם מלא', p:'3 דק׳', loc:'בית', why:'משביע בלי סוכר, עם חלבון ממשי', sf:2.9,sg:0,fib:3.1,na:390,pro:12,kcal:270,sfib:1.0},
+ {id:'f27',slot:'lunch', n:'מג\'דרה עם עדשים שחורות, בצל מקורמל וסלט', p:'בישול', loc:'בית', why:'הארוחה עם הכי הרבה סיבים מסיסים בבנק, ישירות על ה-LDL', sf:1.1,sg:0,fib:12.3,na:270,pro:24,kcal:560,sfib:4.6},
+ {id:'f28',slot:'lunch', n:'חזה הודו בגריל עם פריקה וסלט כרוב', p:'בישול', loc:'בית', why:'הרבה חלבון רזה עם דגן מלא עתיר סיבים', sf:1.5,sg:0,fib:7.4,na:310,pro:45,kcal:570,sfib:1.9},
+ {id:'f29',slot:'lunch', n:'קציצות דג עם קוסקוס מלא וירקות מבושלים', p:'בישול', loc:'בית', why:'דג במקום בשר אדום, עם דגן מלא', sf:1.7,sg:0,fib:6.1,na:420,pro:36,kcal:540,sfib:1.5},
+ {id:'f30',slot:'lunch', n:'טופו מוקפץ עם ירקות ואורז מלא', p:'בישול', loc:'בית', why:'חלבון צמחי בלי שומן רווי כמעט בכלל', sf:1.2,sg:0,fib:6.8,na:450,pro:28,kcal:510,sfib:1.7},
+ {id:'f31',slot:'dinner', n:'סלט טונה גדול עם שעועית לבנה, בצל סגול ושמן זית', p:'8 דק׳', loc:'בית', why:'שעועית לבנה מוסיפה סיבים מסיסים לארוחת ערב קלה', sf:1.3,sg:0,fib:8.6,na:430,pro:34,kcal:420,sfib:3.0},
+ {id:'f32',slot:'dinner', n:'מינסטרונה עם שעועית וכוסמת', p:'בישול', loc:'בית', why:'ארוחה חמה עתירת סיבים בלי שומן רווי', sf:0.8,sg:0,fib:9.0,na:460,pro:17,kcal:380,sfib:2.9},
+ {id:'f33',slot:'dinner', n:'פסטה מחיטה מלאה עם עדשים ברוטב עגבניות', p:'בישול', loc:'בית', why:'דגן מלא וקטניות יחד, חלבון וסיבים באותה צלחת', sf:1.0,sg:0,fib:10.2,na:390,pro:24,kcal:520,sfib:3.2},
+ {id:'f34',slot:'dinner', n:'חזה עוף קר עם סלט עדשים וגזר', p:'10 דק׳', loc:'בית', why:'חלבון רזה עם קטניות, טוב גם כשלא מתחשק לבשל', sf:1.4,sg:0,fib:7.1,na:280,pro:38,kcal:430,sfib:2.3},
+ {id:'f20',slot:'dinner', n:'יוגורט עם ירקות חתוכים ולחם מלא', p:'3 דק׳', loc:'בית', why:'כשאין כוח לבשל, ועדיין בלי סוכר ובלי שומן רווי', sf:2.2,sg:0,fib:3.0,na:300,pro:16,kcal:330,sfib:1.2}
 ];
 const CAPS={sf_day:15, sg_day:25, fib_day:12, na_day:2000};
 
@@ -465,11 +479,17 @@ function deriveTargets(){
   add('sodium','נתרן',2300,'מ"ג','פחות מ-2300 מ"ג ליום.');
 
   /* protein: enough to keep muscle while the weight comes down */
-  const kg=bodyKg();
+  const kg=bodyKg(), fatp=bodyFatPct();
   if(kg!=null){
-    const per = (S.plan.goals.includes('core')||needsWeightLoss())?1.4:1.0;
-    add('protein','חלבון',Math.round(kg*per),'גרם',
-      `${per} גרם לכל קילו משקל גוף (${kg} ק"ג). ${per>1?'זה מה ששומר על מסת שריר בזמן גירעון קלורי ואימוני התנגדות.':'צריכה רגילה.'}`);
+    const hard=S.plan.goals.includes('core')||needsWeightLoss();
+    if(fatp!=null){
+      const lean=kg*(1-fatp/100), per=hard?1.6:1.2;
+      add('protein','חלבון',Math.round(lean*per),'גרם',
+        `${per} גרם לכל קילו מסת גוף רזה (${lean.toFixed(1)} ק"ג מתוך ${kg}, לפי ${fatp}% שומן ב-BIA). חישוב על מסה רזה ולא על משקל כולל, אחרת היעד מנופח.`);
+    } else {
+      add('protein','חלבון',Math.round(kg*(hard?1.2:1.0)),'גרם',
+        `לפי משקל כולל ${kg} ק"ג. כשיהיה אחוז שומן מה-BIA אחשב על מסה רזה וזה יהיה מדויק יותר.`);
+    }
   } else {
     out.flags.push('אין משקל עדכני, אז אין יעד חלבון. השעון אמור להביא אותו מה-BIA.');
   }
@@ -512,6 +532,49 @@ function deriveTargets(){
     out.flags.push('אין משקל, אז הקלוריות מוערכות לפי 2000. היעדים יתעדכנו כשהשעון יביא משקל.');
 
   return out;
+}
+
+/* Can the food bank actually reach today's targets? A plan that quietly
+   undershoots every day is worse than no plan, so the engine audits itself. */
+function feasibility(){
+  const t=deriveTargets(), tg={}; t.items.forEach(i=>tg[i.k]=i.value);
+  const slots=['breakfast','bridge','lunch','dinner'];
+  const best={fib:0,sfib:0,pro:0,kcal:0}, lean={sf:0,na:0,kcal:0};
+  let emptySlot=null;
+  slots.forEach(sl=>{
+    const pool=poolFor(sl);
+    if(!pool.length){ emptySlot=emptySlot||sl; return; }
+    best.fib +=Math.max(...pool.map(f=>f.fib ||0));
+    best.sfib+=Math.max(...pool.map(f=>f.sfib||0));
+    best.pro +=Math.max(...pool.map(f=>f.pro ||0));
+    best.kcal+=Math.max(...pool.map(f=>f.kcal||0));
+    lean.sf  +=Math.min(...pool.map(f=>f.sf  ||0));
+    lean.na  +=Math.min(...pool.map(f=>f.na  ||0));
+    lean.kcal+=Math.min(...pool.map(f=>f.kcal||0));
+  });
+  const gaps=[];
+  if(emptySlot) gaps.push({k:'slot', msg:`אין אף ארוחה בבנק ל${slotName(emptySlot)}.`});
+  if(tg.fiber   && best.fib  < tg.fiber)
+    gaps.push({k:'fiber',   msg:`גם בבחירה הטובה ביותר הבנק מגיע ל-${best.fib.toFixed(1)} גרם סיבים מתוך ${tg.fiber}.`});
+  if(tg.solfib  && best.sfib < tg.solfib)
+    gaps.push({k:'solfib',  msg:`סיבים מסיסים: מקסימום ${best.sfib.toFixed(1)} גרם מתוך ${tg.solfib} שצריך.`});
+  if(tg.protein && best.pro  < tg.protein)
+    gaps.push({k:'protein', msg:`חלבון: מקסימום ${best.pro} גרם מתוך ${tg.protein}. חסרות מנות עתירות חלבון בבנק, או מנות גדולות יותר.`});
+  if(t.energy && best.kcal < t.energy.target*0.85)
+    gaps.push({k:'kcal',    msg:`קלוריות: מקסימום ${best.kcal} מתוך יעד ${t.energy.target}. אכילה נמוכה מדי בגירעון מאבדת שריר.`});
+  if(t.energy && lean.kcal > t.energy.target)
+    gaps.push({k:'kcal_hi', msg:`גם המנות הקטנות בבנק מצטברות ל-${lean.kcal} קלוריות, מעל היעד ${t.energy.target}.`});
+  return {gaps, best, lean, targets:tg};
+}
+
+/* Anything the rules met but could not settle gets written down rather than
+   silently dropped. In a month this list says whether a judgement layer is needed. */
+function logUnresolved(key,msg){
+  S.plan.unresolved=S.plan.unresolved||[];
+  const hit=S.plan.unresolved.find(u=>u.key===key);
+  if(hit){ hit.seen=(hit.seen||1)+1; hit.last=today(); hit.msg=msg; }
+  else S.plan.unresolved.push({key,msg,first:today(),last:today(),seen:1});
+  save();
 }
 
 /* what is still open today, against the targets */
@@ -602,17 +665,82 @@ function anchors(d){
     {id:'meds_eve',  kind:'meds', slot:'evening',  t:w+700,    title:'תרופות ערב', sub:'קולכיצין, איבופן'}
   ];
 }
+/* Which share of the day each slot is meant to carry. */
+const SLOT_SHARE={breakfast:.25, bridge:.10, lunch:.40, dinner:.25};
+
+/* Choose the meal that best closes today's remaining gaps, not the next one
+   on a list. Returns the food with the reason it was chosen. */
 function pickFood(d,slot){
   const x=day(d);
   const byId=id=>allFoods().find(f=>f.id===id);
-  if(x.meals[slot+'_pick']) return byId(x.meals[slot+'_pick'])||poolFor(slot)[0];
-  if(S.menu[d]&&S.menu[d][slot]) return byId(S.menu[d][slot])||poolFor(slot)[0];
-  const pool=poolFor(slot); if(!pool.length) return {id:'none',n:'אין ארוחה מתאימה בבנק',why:'הוסף ארוחות בתפריט',slot};
-  const favs=pool.filter(f=>(S.fav||[]).includes(f.id));
-  const use=favs.length?favs:pool;
-  const seed=Math.abs((d.replace(/-/g,'')|0)+slot.length);
-  return use[seed%use.length];
+  if(x.meals[slot+'_pick']) return withReason(byId(x.meals[slot+'_pick'])||poolFor(slot)[0],null);
+  if(S.menu[d]&&S.menu[d][slot]) return withReason(byId(S.menu[d][slot])||poolFor(slot)[0],null);
+  const pool=poolFor(slot);
+  if(!pool.length) return {id:'none',n:'אין ארוחה מתאימה בבנק',why:'הוסף ארוחות בתפריט',slot,reason:null};
+
+  const rem=remaining(d), share=SLOT_SHARE[slot]||.25;
+  const tgt={}; rem.targets.items.forEach(i=>tgt[i.k]=i.value);
+  const want={ sf:Math.max(0,rem.satfat)*share, fib:Math.max(0,rem.fiber)*share,
+               sfib:Math.max(0,rem.solfib)*share, na:Math.max(0,rem.sodium)*share,
+               sg:Math.max(0,rem.sugar)*share, pro:Math.max(0,rem.protein)*share };
+  /* How urgent each gap is: the share of the day's target still unmet.
+     Late in the day an unmet protein gap should outweigh a fibre top-up. */
+  const need=k=>{ const t=tgt[k]; return t?Math.max(0,Math.min(1.4,(k==='fiber'?rem.fiber:k==='solfib'?rem.solfib:rem.protein)/t)):1; };
+  const nFib=need('fiber'), nSfib=need('solfib'), nPro=need('protein');
+
+  /* variety: today's own choices count too, and so do shared ingredients */
+  const eatenToday=Object.values(day(d).chosen||{});
+  const ago=recentFoods(d,7);
+  eatenToday.forEach(id=>ago[id]=0);
+  const ingToday=new Set(eatenToday.flatMap(id=>(typeof RECIPE!=='undefined'&&RECIPE[id])||[]));
+  const kcalLeft=rem.targets.energy?Math.max(0,rem.targets.energy.target-dayIntake(d).kcal):0;
+  const wantKcal=kcalLeft*share;
+
+  let best=null;
+  for(const f of pool){
+    let score=0; const reasons=[];
+    if(want.fib>0){ const g=Math.min(f.fib||0,want.fib)/want.fib; score+=g*20*nFib;
+      if(g>.55 && (f.fib||0)>=4) reasons.push(`${f.fib} גרם סיבים, וחסרים לך ${Math.round(rem.fiber)} להיום`); }
+    if(want.sfib>0){ const g=Math.min(f.sfib||0,want.sfib)/want.sfib; score+=g*24*nSfib;
+      if(g>.6 && (f.sfib||0)>=1.5) reasons.push(`${f.sfib} גרם סיבים מסיסים, החלק שבאמת מוריד LDL`); }
+    if(want.pro>0){ const g=Math.min(f.pro||0,want.pro)/want.pro; score+=g*34*nPro;
+      if(g>.7 && (f.pro||0)>=20) reasons.push(`${f.pro} גרם חלבון, ונשארו לך ${Math.round(rem.protein)}`); }
+    if((f.sf||0)>want.sf){ const over=f.sf-want.sf; score-=over*9;
+      if(over>2.5) reasons.push('גבוה יחסית בשומן רווי לארוחה הזאת'); }
+    if((f.na||0)>want.na) score-=((f.na-want.na)/100)*3.5;
+    if((f.sg||0)>want.sg) score-=(f.sg-want.sg)*4;
+
+    // eating enough matters as much as eating well: a chronic shortfall costs muscle
+    if(wantKcal>0 && f.kcal){
+      const miss=Math.abs(f.kcal-wantKcal)/wantKcal;
+      score+=Math.max(-10,(1-miss)*16);
+      if(f.kcal<wantKcal*0.6) reasons.push('קטנה יחסית למה שנשאר להיום');
+    }
+    const a=ago[f.id];
+    if(a!=null) score -= a<=1?36 : a<=3?24 : a<=6?13 : 0;
+    // the same main ingredient twice in one day reads as no plan at all
+    const ing=(typeof RECIPE!=='undefined'&&RECIPE[f.id])||[];
+    const shared=ing.filter(i=>ingToday.has(i)).length;
+    if(shared) score-=shared*11;
+
+    if(typeof haveIt==='function' && haveIt(f)) score+=6;
+    if((S.fav||[]).includes(f.id)) score+=5;
+    if(!best||score>best.score) best={f,score,reasons};
+  }
+  return withReason(best.f, best.reasons.slice(0,2).join(' · ') || null);
 }
+function withReason(f,reason){ return f?Object.assign({},f,{reason}):f; }
+
+/* which foods were eaten, and how many days ago */
+function recentFoods(d,n){
+  const m={};
+  for(let i=1;i<=n;i++){
+    const x=S.days[dayAdd(d,-i)]; if(!x||!x.chosen) continue;
+    Object.values(x.chosen).forEach(id=>{ if(m[id]==null) m[id]=i; });
+  }
+  return m;
+}
+
 function poolFor(slot){
   return allFoods().filter(f=>f.slot===slot && !(S.avoid||[]).some(a=>a&&f.n.includes(a.trim().split(' ')[0])));
 }
@@ -1187,6 +1315,13 @@ function sheetSettings(){
 /* ---------- ingredients ---------- */
 const CATS=[['veg','ירקות ופירות'],['prot','בשר, דגים וביצים'],['dairy','מוצרי חלב'],['bake','לחם ומאפה'],['dry','יבשים, שימורים ותבלינים']];
 const ING={
+ chia:{n:'זרעי צ\'יה',c:'dry',p:1}, banana:{n:'בננות',c:'veg',p:0}, cottage:{n:'גבינת קוטג\' 3%',c:'dairy',p:0},
+ olives:{n:'זיתים',c:'dry',p:1}, almondbutter:{n:'חמאת שקדים',c:'dry',p:1}, chickpea:{n:'גרגירי חומוס',c:'dry',p:1},
+ zaatar:{n:'זעתר',c:'dry',p:1}, edamame:{n:'אדממה קפואה',c:'veg',p:1}, labneh:{n:'לבנה 5%',c:'dairy',p:0},
+ blentil:{n:'עדשים שחורות',c:'dry',p:1}, freekeh:{n:'פריקה',c:'dry',p:1}, turkey:{n:'חזה הודו',c:'prot',p:0},
+ cabbage:{n:'כרוב',c:'veg',p:0}, fishcake:{n:'דג טחון לקציצות',c:'prot',p:0}, couscous:{n:'קוסקוס מלא',c:'dry',p:1},
+ tofu:{n:'טופו',c:'prot',p:0}, wbeans:{n:'שעועית לבנה',c:'dry',p:1}, redonion:{n:'בצל סגול',c:'veg',p:0},
+ buckwheat:{n:'כוסמת',c:'dry',p:1}, wpasta:{n:'פסטה מחיטה מלאה',c:'dry',p:1}, lemon:{n:'לימון',c:'veg',p:0},
  oats:{n:'שיבולת שועל',c:'dry',p:1}, almondmilk:{n:'משקה שקדים',c:'dairy',p:1}, walnut:{n:'אגוזי מלך',c:'dry',p:1},
  cinnamon:{n:'קינמון',c:'dry',p:1}, bread:{n:'לחם מחיטה מלאה',c:'bake',p:0}, avocado:{n:'אבוקדו',c:'veg',p:0},
  eggs:{n:'ביצים',c:'prot',p:0}, tahini:{n:'טחינה גולמית',c:'dry',p:1}, mixveg:{n:'ירקות לחביתה',c:'veg',p:0},
@@ -1203,6 +1338,13 @@ const ING={
  crackers:{n:'קרקרים מלאים',c:'bake',p:1}, whitefish:{n:'דג לבן',c:'prot',p:0}, steamveg:{n:'ירקות לאידוי',c:'veg',p:0}
 };
 const RECIPE={
+ f21:['oats','chia','banana','walnut'], f22:['cottage','mixveg','olives','bread'],
+ f23:['gyogurt','oats','berries','almondbutter'], f24:['chickpea','lemon','zaatar'],
+ f25:['edamame'], f26:['labneh','cucumber','zaatar','bread'],
+ f27:['blentil','onion','rice','mixveg'], f28:['turkey','freekeh','cabbage'],
+ f29:['fishcake','couscous','mixveg'], f30:['tofu','mixveg','rice'],
+ f31:['tuna','wbeans','redonion','oliveoil'], f32:['wbeans','buckwheat','mixveg'],
+ f33:['wpasta','lentil','tomato'], f34:['chicken','lentil','carrot'],
  f1:['oats','almondmilk','walnut','cinnamon'], f2:['bread','avocado','eggs'], f3:['eggs','mixveg','bread','tahini'],
  f4:['yogurt','oats','berries'], f5:['eggs','tomato','pepper','onion','bread'],
  f6:['almond'], f7:['apple','tahini'], f8:['carrot','cucumber','hummus'], f9:['gyogurt','walnut'], f10:['bread','tahini'],
