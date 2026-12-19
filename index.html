@@ -411,6 +411,11 @@ function latestMetric(k,within){
   return null;
 }
 const bodyKg=()=>latestMetric('weight')?.v ?? null;
+function earliestWeight(){
+  const ds=Object.keys(S.days).sort();
+  for(const d of ds){ const v=S.days[d]?.metrics?.weight; if(v!=null) return v; }
+  return null;
+}
 const bodyFatPct=()=>latestMetric('fat')?.v ?? null;
 
 /* Energy: measured BMR when the watch gives one, otherwise Mifflin-St Jeor
@@ -532,6 +537,155 @@ function deriveTargets(){
     out.flags.push('אין משקל, אז הקלוריות מוערכות לפי 2000. היעדים יתעדכנו כשהשעון יביא משקל.');
 
   return out;
+}
+
+/* ===================================================================
+   THE WEEKLY REVIEW
+   Produces decisions, not charts. Each decision names the evidence that
+   forced it and, where it can, applies itself.
+   =================================================================== */
+function weekStats(d,offset){
+  const o=offset||0, v={fib:[],pro:[],sf:[],na:[],kcal:[],water:[],rhr:[],sleep:[],steps:[]};
+  const skips={}, served={}, sessions=[];
+  for(let i=o*7;i<o*7+7;i++){
+    const dd=dayAdd(d,-i), x=S.days[dd]; if(!x) continue;
+    const g=dayIntake(dd);
+    if(g.kcal){ v.fib.push(g.fib); v.pro.push(g.pro); v.sf.push(g.sf); v.na.push(g.na); v.kcal.push(g.kcal); }
+    if(x.water!=null) v.water.push(x.water);
+    ['rhr','sleep','steps'].forEach(k=>{ const m=x.metrics?.[k]; if(m!=null) v[k].push(m); });
+    Object.entries(x.meals||{}).forEach(([sl,st])=>{
+      if(sl.endsWith('_pick')) return;
+      served[sl]=(served[sl]||0)+1;
+      if(st==='skipped') skips[sl]=(skips[sl]||0)+1;
+    });
+    if(x.move==='done') sessions.push(dd);
+  }
+  const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
+  const out={n:{}, skips, served, sessions:sessions.length};
+  Object.entries(v).forEach(([k,a])=>out.n[k]=avg(a));
+  return out;
+}
+
+function weeklyReview(d){
+  const now=weekStats(d,0), prev=weekStats(d,1);
+  const t=deriveTargets(), tg={}; t.items.forEach(i=>tg[i.k]=i.value);
+  const fz=feasibility();
+  const D=[];
+  const push=(title,why,act)=>D.push({title,why,act:act||null});
+
+  if(!now.n.kcal && !now.sessions && !now.n.rhr)
+    return {decisions:[{title:'אין עדיין מספיק שבוע',why:'צריך כמה ימים של נתונים לפני שיש על מה להחליט.',act:null}], now, prev};
+
+  /* nutrition gaps that persist */
+  const chk=(key,label,avgv,target,dir)=>{
+    if(avgv==null||!target) return;
+    const pct=Math.round(avgv/target*100);
+    if(dir==='up' && pct<80){
+      const cant=fz.gaps.find(g=>g.k===key);
+      if(cant) push(`${label}: הבנק לא מספיק`,
+        `ממוצע ${Math.round(avgv)} מתוך ${target} (${pct}%). ${cant.msg} הגדלת מנה או ארוחה נוספת ביום יפתרו את זה, שינוי בבחירה לא.`,
+        null);
+      else push(`מעלה את המשקל של ${label} בבחירת האוכל`,
+        `ממוצע ${Math.round(avgv)} מתוך ${target} (${pct}%) בשבוע האחרון. מהיום ההצעות יעדיפו מנות עשירות ב${label}.`,
+        {k:'boost',n:key});
+    }
+    if(dir==='down' && pct>105)
+      push(`${label} מעל התקרה`, `ממוצע ${Math.round(avgv)} מול תקרה ${target}. ההצעות ייעשו מחמירות יותר.`, {k:'boost',n:key});
+  };
+  chk('fiber','סיבים',now.n.fib,tg.fiber,'up');
+  chk('protein','חלבון',now.n.pro,tg.protein,'up');
+  chk('satfat','שומן רווי',now.n.sf,tg.satfat,'down');
+  chk('sodium','נתרן',now.n.na,tg.sodium,'down');
+  if(t.energy && now.n.kcal && now.n.kcal < t.energy.target*0.8)
+    push('אתה אוכל פחות מדי',
+      `ממוצע ${Math.round(now.n.kcal)} קלוריות מול יעד ${t.energy.target}. גירעון עמוק מדי מוריד מסת שריר, לא רק שומן.`);
+
+  /* a meal slot that keeps getting skipped is the wrong meal, not a failure */
+  Object.entries(now.skips).forEach(([sl,n])=>{
+    if(n>=4) push(`מחליף את ה${slotName(sl)}`,
+      `דילגת ${n} מתוך ${now.served[sl]||7} פעמים השבוע. ארוחה שלא נאכלת היא הצעה שגויה, לא כישלון שלך. ההצעות ל${slotName(sl)} ישתנו.`,
+      {k:'reslot',n:sl});
+  });
+
+  /* weight against the milestone it is aiming at */
+  if(t.weight){
+    const kg=bodyKg(), base=t.weight.baseline, first=t.weight.steps[0];
+    const lost=+(base-kg).toFixed(1), rate=weeklyWeightRate(d);
+    if(rate!=null && rate>0.05){
+      const wk=Math.max(1,Math.ceil((kg-first.kg)/rate));
+      push(`בקצב הזה תגיע ל-${first.kg} ק"ג בעוד ${wk} שבועות`,
+        `${lost>0?`ירדת ${lost} ק"ג מ-${base}, ב`:'ה'}קצב ${rate.toFixed(2)} ק"ג לשבוע. ${first.kg} הוא סף חמישה אחוז, שבו מתחילה ירידה בשומן הכבד.`);
+    } else if(rate!=null && rate<-0.05){
+      push('המשקל עולה', `${kg} ק"ג, בעלייה של ${Math.abs(rate).toFixed(2)} ק"ג לשבוע. שווה לבדוק גדלי מנות לפני כל דבר אחר.`);
+    } else if(rate!=null){
+      push('המשקל לא זז', `${kg} ק"ג, יציב בארבעת השבועות האחרונים. אם הקלוריות נשמרות, הסיבה השכיחה היא הערכת גודל מנה ולא המטבוליזם.`);
+    }
+  }
+
+  /* training */
+  if(!exertionBlocked()){
+    const g=blockGate(d);
+    if(now.sessions<SESSIONS_PER_WEEK){
+      const n=now.sessions, word=n===0?'אף אימון':n===1?'אימון אחד':`${n} אימונים`;
+      push(`${word} מתוך ${SESSIONS_PER_WEEK} השבוע`,
+        n===0?'שבוע בלי אימון. אם זה חוזר שבוע שני, עדיף להוריד את היעד לשניים ולעמוד בו מאשר לפספס שלושה.'
+        :n===1?'אחד מתוך שלושה. האימונים קצרים בכוונה, בערך עשר דקות, כדי שייכנסו גם ליום עמוס.'
+        :'קרוב. עוד אחד וסגרת את השבוע.');
+    }
+    else if(g.ok) push(`אפשר לעבור לבלוק ${S.plan.training.block+1}`, g.reasons.join(' '), {k:'advance'});
+    else if(g.blocks.length) push('נשאר בבלוק הנוכחי', g.blocks.join(' '));
+  }
+
+  /* resting heart rate */
+  const tr=rhrTrend(d);
+  if(tr!=null && tr>4) push('דופק המנוחה עולה',
+    `+${tr} פעימות מול השבועיים הקודמים. זה בדרך כלל עומס, שינה או מחלה מתחילה. אם זה נמשך שבוע, שווה להזכיר לרופא.`);
+  else if(tr!=null && tr<-2) push('דופק המנוחה יורד',
+    `${tr} פעימות מול השבועיים הקודמים. זו בדיוק המגמה שמחפשים.`);
+
+  /* sleep and water, briefly */
+  if(now.n.sleep!=null && now.n.sleep<6.5)
+    push('שינה קצרה', `ממוצע ${now.n.sleep.toFixed(1)} שעות. מתחת לשבע, הרעב והסוכר בדם מגיבים חזק יותר מכל שינוי תזונתי.`);
+  if(now.n.water!=null && now.n.water<1200)
+    push('מים', `ממוצע ${(now.n.water/1000).toFixed(1)} ליטר ליום מול יעד של 1.5. בתת-פעילות של התריס ועצירות נלווית זה מורגש.`);
+
+  /* labs */
+  const last=[...(S.labs||[])].sort((a,b)=>a.date<b.date?1:-1)[0];
+  if(last){
+    const days=Math.round((new Date(d)-new Date(last.date))/864e5);
+    if(days>=84) push('הגיע הזמן לבדיקת דם',
+      `הפאנל האחרון מ-${heShort(last.date)}, לפני ${Math.round(days/30)} חודשים. בלי ערכים חדשים התוכנית עובדת על נתונים ישנים.`);
+  }
+  if(!D.length) push('שבוע תקין', 'שום דבר לא חרג מספיק כדי לשנות את התוכנית. זו תשובה טובה.');
+  return {decisions:D, now, prev};
+}
+
+function weeklyWeightRate(d){
+  const pts=[];
+  for(let i=0;i<28;i++){ const v=S.days[dayAdd(d,-i)]?.metrics?.weight; if(v!=null) pts.push({i,v}); }
+  if(pts.length<4) return null;
+  const n=pts.length, sx=pts.reduce((a,p)=>a+p.i,0), sy=pts.reduce((a,p)=>a+p.v,0),
+        sxy=pts.reduce((a,p)=>a+p.i*p.v,0), sxx=pts.reduce((a,p)=>a+p.i*p.i,0);
+  const slope=(n*sxy-sx*sy)/(n*sxx-sx*sx);   // kg per day, older index = larger i
+  return +(slope*7).toFixed(3);
+}
+
+/* a decision the review made, applied */
+function applyDecision(act){
+  if(!act) return;
+  S.plan.boost=S.plan.boost||{}; S.plan.demote=S.plan.demote||[];
+  if(act.k==='boost') S.plan.boost[act.n]=Math.min(2.2,(S.plan.boost[act.n]||1)+0.35);
+  if(act.k==='reslot'){
+    for(let i=1;i<=7;i++){
+      const x=S.days[dayAdd(today(),-i)];
+      if(x && x.meals && x.meals[act.n]==='skipped' && x.chosen && x.chosen[act.n])
+        if(!S.plan.demote.includes(x.chosen[act.n])) S.plan.demote.push(x.chosen[act.n]);
+    }
+  }
+  if(act.k==='advance'){ S.plan.training.block=Math.min(TRAIN_BLOCKS.length,S.plan.training.block+1);
+    S.plan.training.startedOn=today(); }
+  S.plan.lastReview=today();
+  save();
 }
 
 /* ===================================================================
@@ -722,6 +876,8 @@ function migratePlan(){
     save();
   }
   S.plan=Object.assign({},PLAN_DEFAULT,S.plan);
+  const first=earliestWeight();
+  if(first!=null && (S.plan.baselineKg==null || first>S.plan.baselineKg)) S.plan.baselineKg=first;
   S.plan.training=Object.assign({},PLAN_DEFAULT.training,S.plan.training||{});
   if(S.plan.baselineKg==null && bodyKg()!=null){ S.plan.baselineKg=bodyKg(); save(); }
 }
@@ -773,7 +929,8 @@ function pickFood(d,slot){
   /* How urgent each gap is: the share of the day's target still unmet.
      Late in the day an unmet protein gap should outweigh a fibre top-up. */
   const need=k=>{ const t=tgt[k]; return t?Math.max(0,Math.min(1.4,(k==='fiber'?rem.fiber:k==='solfib'?rem.solfib:rem.protein)/t)):1; };
-  const nFib=need('fiber'), nSfib=need('solfib'), nPro=need('protein');
+  const bo=S.plan.boost||{};
+  const nFib=need('fiber')*(bo.fiber||1), nSfib=need('solfib')*(bo.solfib||1), nPro=need('protein')*(bo.protein||1);
 
   /* variety: today's own choices count too, and so do shared ingredients */
   const eatenToday=Object.values(day(d).chosen||{});
@@ -810,6 +967,7 @@ function pickFood(d,slot){
     const shared=ing.filter(i=>ingToday.has(i)).length;
     if(shared) score-=shared*11;
 
+    if((S.plan.demote||[]).includes(f.id)) score-=26;
     if(typeof haveIt==='function' && haveIt(f)) score+=6;
     if((S.fav||[]).includes(f.id)) score+=5;
     if(!best||score>best.score) best={f,score,reasons};
@@ -1176,6 +1334,21 @@ function vWeek(){
   let h=`<div class="pager"><button data-act="wk" data-v="1">›</button>
     <div class="t">${heShort(ds[0])} עד ${heShort(ds[6])}</div>
     <button data-act="wk" data-v="-1" ${weekOff===0?'style="opacity:.3"':''}>‹</button></div>`;
+
+  if(weekOff===0){
+    const rv=weeklyReview(today());
+    h+=`<section class="card z-food" style="margin-bottom:14px">
+      <div class="zone-tag">${ic('utensils')}מה התוכנית מחליטה השבוע</div>
+      ${rv.decisions.map((x,i)=>`
+        <div style="padding:12px 0;border-bottom:1px solid var(--z2-line)">
+          <div style="font-size:15.5px;font-weight:700;line-height:1.3">${x.title}</div>
+          <div class="anchor-sub" style="margin-top:3px">${x.why}</div>
+          ${x.act?`<button class="btn btn-sage" data-act="applyDec" data-i="${i}"
+             style="height:38px;margin-top:10px;padding:0 16px;font-size:13.5px">החל</button>`:''}
+        </div>`).join('')}
+      <div class="hint">כל החלטה כאן נגזרה מהנתונים שלך בשבוע האחרון. אפשר להתווכח איתן, לכן כתוב מה הוליד כל אחת.</div>
+    </section>`;
+  }
   h+=`<div class="zone z-measure"><div class="z-head">דופק מנוחה מול הטווח האישי</div>
     <div class="inner">${chRHR(rhr)}
     <div class="grid3" style="margin-top:10px">
@@ -1823,8 +1996,17 @@ function act(ds,el){
       if(!was) toast('סומן',()=>{delete x.meds[ds.id];});
       break;}
     case 'meal':{
-      const prev=x.meals[ds.slot]; x.meals[ds.slot]=ds.v; save(); render();
+      const prev=x.meals[ds.slot];
+      // remember what was offered, so a skip teaches the plan something
+      const mslot=SLOTS.some(sl=>sl[0]===ds.slot)?ds.slot:'bridge';
+      const offered=pickFood(d,mslot);
+      if(offered&&offered.id!=='none'){ x.chosen=x.chosen||{}; x.chosen[ds.slot]=offered.id; }
+      x.meals[ds.slot]=ds.v; save(); render();
       toast(ds.v==='ate'?'נרשם שאכלת':'נרשם שדילגת',()=>{ if(prev) x.meals[ds.slot]=prev; else delete x.meals[ds.slot]; });
+      break;}
+    case 'applyDec':{
+      const rv=weeklyReview(today()), dec=rv.decisions[+ds.i];
+      if(dec&&dec.act){ applyDecision(dec.act); render(); toast('ההחלטה הוחלה על התוכנית'); }
       break;}
     case 'change': sheetChange(ds.slot,ds.mslot); break;
     case 'pick': x.meals[ds.slot.replace(/_pick$/,'')+'_pick']=ds.f; closeSheet(); save(); render(); toast('הוחלף'); break;
