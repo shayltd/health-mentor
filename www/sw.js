@@ -1,4 +1,4 @@
-const V = 'hm-v1';
+const V = 'hm-v3';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -17,28 +17,21 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-
-  // never cache the watch sync, it must always be fresh
-  if (url.hostname.endsWith('google.com')) return;
-
-  if (req.mode === 'navigate') {
+  if (url.origin !== location.origin) return;
+  const isPage = req.mode === 'navigate' || url.pathname.endsWith('/') || url.pathname.endsWith('index.html');
+  if (isPage) {
+    // network first: a fresh build must win over the cached copy
     e.respondWith(
       fetch(req).then(r => {
         const copy = r.clone();
         caches.open(V).then(c => c.put('./index.html', copy));
         return r;
-      }).catch(() => caches.match('./index.html'))
+      }).catch(() => caches.match('./index.html').then(r => r || Response.error()))
     );
     return;
   }
-
-  e.respondWith(
-    caches.match(req).then(hit => hit || fetch(req).then(r => {
-      if (r.ok && (url.origin === location.origin || url.hostname.endsWith('gstatic.com') || url.hostname.endsWith('googleapis.com'))) {
-        const copy = r.clone();
-        caches.open(V).then(c => c.put(req, copy));
-      }
-      return r;
-    }).catch(() => hit))
-  );
+  e.respondWith(caches.match(req).then(r => r || fetch(req).then(res => {
+    if (res.ok) { const copy = res.clone(); caches.open(V).then(c => c.put(req, copy)); }
+    return res;
+  }).catch(() => Response.error())));
 });

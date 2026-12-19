@@ -943,6 +943,7 @@ function sheetTargets(){
 }
 function sheetSettings(){
   openSheet(`<h3>הגדרות</h3><div class="sub">זו פגישת הייעוץ. מה שתכתוב כאן קובע איך נבנה היום</div>
+   <div class="hint">גרסה <span class="ltr">${BUILD}</span>${NATIVE?' · אפליקציה':' · דפדפן'}</div>
    <div class="lbl">מה אני רוצה מהתוכנית</div><textarea id="sG">${S.goalsText}</textarea>
    <div class="lbl">שנת לידה, לחישוב FIB-4</div><input type="number" id="sB" value="${S.profile.birthYear??''}" placeholder="1985">
    <div class="lbl">שעת יקיצה רגילה</div><input type="time" id="sW" value="${S.profile.wakeDefault}">
@@ -1107,6 +1108,7 @@ function sheetPickMenu(dd,sl){
 
 
 /* ---------- Health Connect, native Android ---------- */
+const BUILD='2026-12-19_1905';
 const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
 const HCP = () => (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Health) || null;
 const READ_TYPES = ['heartRate','sleep','steps','weight','bodyFat','distance'];
@@ -1576,7 +1578,26 @@ function loadDemo(){
 }
 function clearDemo(){ S=JSON.parse(JSON.stringify(DEFAULT)); save(); render(); toast('נמחק'); }
 
-if('serviceWorker' in navigator) window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+/* In the native app the files are bundled in the APK, so a service worker only
+   serves a stale copy after an update. Register it on the web only, and purge
+   any worker a previous build left behind. */
+if('serviceWorker' in navigator){
+  if(NATIVE){
+    (async()=>{
+      try{
+        const regs=await navigator.serviceWorker.getRegistrations();
+        const keys=(window.caches?await caches.keys():[]);
+        if(regs.length||keys.length){
+          await Promise.all(regs.map(r=>r.unregister()));
+          await Promise.all(keys.map(k=>caches.delete(k)));
+          if(!sessionStorage.getItem('swPurged')){ sessionStorage.setItem('swPurged','1'); location.reload(); }
+        }
+      }catch(e){}
+    })();
+  } else {
+    window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+  }
+}
 if(NATIVE) setTimeout(()=>nativeAuthAndSync(false),600);
 else if(S.sync.sheet) setTimeout(sheetSync,800);
 render();
