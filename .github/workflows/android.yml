@@ -37,6 +37,22 @@ jobs:
       - name: Accept Android SDK licences
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
 
+      - name: Stamp the build into the page
+        run: |
+          STAMP="$(date -u +%Y-%m-%d_%H%M) b${{ github.run_number }}"
+          for f in index.html www/index.html; do
+            sed -i "s|const BUILD='[^']*'|const BUILD='$STAMP'|" "$f"
+          done
+          grep -o "const BUILD='[^']*'" index.html
+
+      # The design floor this app is held to, from Together AI's hallmark skill.
+      # Reports only: a finding never blocks the APK.
+      - name: Design audit
+        continue-on-error: true
+        run: |
+          git clone --depth 1 -q https://github.com/Nutlope/hallmark.git /tmp/hallmark
+          node /tmp/hallmark/skills/hallmark/scripts/sloplint.mjs index.html --scope app || true
+
       - name: Sync Capacitor
         run: npx cap sync android
 
