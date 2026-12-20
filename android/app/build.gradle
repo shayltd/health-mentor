@@ -7,8 +7,10 @@ android {
         applicationId "co.shayltd.healthmentor"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        // climbs with every CI build; without it Android sees the same version
+        // forever and has no reason to treat a new APK as an update
+        versionCode (System.getenv("BUILD_NUMBER") ?: "1").toInteger()
+        versionName (System.getenv("BUILD_NAME") ?: "1.0")
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

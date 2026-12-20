@@ -2377,7 +2377,7 @@ function sheetPickMenu(dd,sl){
 
 
 /* ---------- Health Connect, native Android ---------- */
-const BUILD='2026-12-20_1237';
+const BUILD='2026-12-20_1317';
 const REPO='shayltd/health-mentor';
 const APK_URL=`https://github.com/${REPO}/releases/download/latest/health-mentor.apk`;
 
@@ -2411,11 +2411,34 @@ async function checkUpdate(silent){
     }
     say(`<b>יש גרסה חדשה מ-${d}</b><div style="margin-top:8px">
       <button class="btn btn-sage" data-act="getUpd" style="width:100%">הורד והתקן</button></div>
-      <div class="hint">אנדרואיד יבקש אישור להתקנה. הנתונים שלך נשמרים.</div>`);
+      <div class="hint">האפליקציה מורידה בעצמה ופותחת את מסך ההתקנה. אנדרואיד יבקש אישור אחד, והנתונים שלך נשמרים.</div>`);
     if(!silent) toast('נמצאה גרסה חדשה');
   }catch(e){ say('הבדיקה נכשלה. ייתכן שאין רשת.'); }
 }
-function openApk(){
+/* Inside the app the update is fetched by the app itself and handed straight to
+   Android's installer, so there is no browser, no Downloads folder and no
+   choosing between nine files. Android's own confirmation screen still appears,
+   and outside the Play Store that one cannot be skipped. In a plain browser
+   there is no plugin, so the link is opened as before. */
+async function openApk(){
+  const el=document.getElementById('updLine');
+  const say=h=>{ if(el) el.innerHTML=h; };
+  const U=(window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.Updater)||null;
+  if(U){
+    say('מוריד את העדכון…');
+    try{
+      await U.installFrom({url:APK_URL});
+      say('ההורדה הסתיימה. אשר את ההתקנה במסך שנפתח.');
+      return;
+    }catch(e){
+      say(`ההורדה נכשלה (${e&&e.message?e.message:'שגיאה'}).
+        <div style="margin-top:8px"><button class="btn" data-act="getUpdWeb" style="width:100%">פתח בדפדפן במקום</button></div>`);
+      return;
+    }
+  }
+  openApkInBrowser();
+}
+function openApkInBrowser(){
   try{
     const a=document.createElement('a');
     a.href=APK_URL; a.target='_system'; a.rel='noopener';
@@ -2865,6 +2888,7 @@ function act(ds,el){
     case 'dataK': dataK=ds.v; zoneData(); break;
     case 'doorTab': doorTab[ds.z]=ds.v; ({food:zoneFood,move:zoneMove,data:zoneData})[ds.z](); break;
     case 'menuBank': sheetMenu('bank'); break;
+    case 'getUpdWeb': openApkInBrowser(); break;
     case 'reweek': weekPlan(true); sheetMenu('week'); toast('השבוע נבנה מחדש'); break;
     case 'bank': sheetMenu('bank'); break;
     case 'menuTab': sheetMenu(ds.v); break;
