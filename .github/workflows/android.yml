@@ -14,6 +14,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Use one fixed debug key for every build. Without this Gradle makes a new
+      # key on each runner, every APK gets a different signature, and Android
+      # refuses to install the update over the app already on the phone.
+      - name: Use the repository's debug signing key
+        run: |
+          mkdir -p ~/.android
+          cp debug.keystore ~/.android/debug.keystore
+
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
