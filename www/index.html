@@ -1306,7 +1306,7 @@ function vToday(){
       <div class="hr-caption">${gcap}</div>
     </div>
 
-    <div class="card z-measure side-metrics" data-act="editMetrics">
+    <div class="card z-measure side-metrics" data-act="zone" data-z="data">
       <div>
         <div class="metric-row">
           <span class="metric-label">${ic('moon')}שינה</span>
@@ -1319,7 +1319,7 @@ function vToday(){
         </div>
         <div class="steps-bar"><span style="width:${Math.min(100,Math.round((m.steps||0)/60))}%"></span></div>
       </div>
-      <div class="hr-caption">${S.sync.last?'עודכן '+S.sync.last:'הקש להזנה ידנית'}</div>
+      <div class="hr-caption">${S.sync.last?'עודכן '+S.sync.last:'אין סנכרון'}</div>
     </div>
   </section>`;
 
@@ -1341,7 +1341,9 @@ function vToday(){
   const when=cur.t-now>60?fmtT(cur.t):cur.t-now>5?'בעוד '+(cur.t-now)+' דק׳':'עכשיו';
 
   h+=`<section class="card z-food">
-    <div class="zone-tag">${ic(cur.kind==='meds'?'pill':'utensils')}${cur.kind==='meds'?'תרופות':'אוכל ומים'} · ${when}</div>`;
+    <button class="zone-tag" data-act="zone" data-z="food" style="width:100%;justify-content:space-between">
+      <span style="display:inline-flex;align-items:center;gap:6px">${ic(cur.kind==='meds'?'pill':'utensils')}${cur.kind==='meds'?'תרופות':'אוכל ומים'} · ${when}</span>
+      <span style="font-size:17px;opacity:.5">‹</span></button>`;
 
   if(inWindow){
     h+=`<div class="anchor-title">חלון ההפרדה</div>
@@ -1388,8 +1390,8 @@ function vToday(){
 
   const tr=trainingToday(d);
   h+=`<section class="card z-move">
-    <div class="zone-tag">${ic('standing')}אימון · ${
-      tr.state==='blocked'?'מנוחה':tr.state==='go'?`נותרו ${tr.left} השבוע`:tr.state==='done'?'בוצע':'התאוששות'}</div>
+    <button class="zone-tag" data-act="zone" data-z="move" style="width:100%;justify-content:space-between"><span style="display:inline-flex;align-items:center;gap:6px">${ic('standing')}אימון · ${
+      tr.state==='blocked'?'מנוחה':tr.state==='go'?`נותרו ${tr.left} השבוע`:tr.state==='done'?'בוצע':'התאוששות'}</span><span style="font-size:17px;opacity:.5">‹</span></button>
     <div class="anchor-title">${tr.title}</div>
     <div class="anchor-sub">${tr.why}</div>`;
 
@@ -1740,6 +1742,154 @@ function sheetMeds(){
     <select id="mdS" style="margin-top:10px">${MED_SLOTS.map(x=>`<option value="${x[0]}">${x[1]}</option>`).join('')}</select>
     <div class="btns"><button class="btn btn-sage" data-act="addMed" style="flex:1">הוסף</button></div>`);
 }
+/* ===================================================================
+   THE THREE ZONES AS DOORS
+   Each zone header opens that domain in full: what this week holds, what can
+   be changed, and the questions the engine can already answer about it.
+   =================================================================== */
+function why(items){
+  return `<div class="sec">למה</div>${items.map(q=>
+    `<div class="list-row" style="display:block;padding:10px 0">
+       <div class="k" style="font-size:14.5px;font-weight:600">${q.q}</div>
+       <div class="v2" style="margin-top:3px;line-height:1.5">${q.a}</div></div>`).join('')}`;
+}
+
+function zoneFood(){
+  const d=today(), x=day(d), rem=remaining(d), t=rem.targets, fz=feasibility();
+  const cur=currentAnchor(d);
+  const slot=cur.kind==='meal'?cur.slot:'lunch';
+  const pool=poolFor(slot).slice(0,6);
+  const chosen=cur.kind==='meal'?pickFood(d,cur.slot):null;
+  const g=(v,u)=>`<span class="ltr">${v<0?0:Math.round(v)}</span> ${u}`;
+  openSheet(`<h3>אוכל ומים</h3>
+    <div class="sub">מה נשאר להיום, ומה אפשר להחליף</div>
+
+    <div class="sec">נשאר להיום</div>
+    <div class="grid3">
+      <div class="stat"><div class="v">${g(rem.fiber,'')}</div><div class="l">סיבים</div></div>
+      <div class="stat"><div class="v">${g(rem.protein,'')}</div><div class="l">חלבון</div></div>
+      <div class="stat"><div class="v">${g(rem.satfat,'')}</div><div class="l">שומן רווי</div></div>
+    </div>
+
+    ${chosen?`<div class="sec">החלפות ל${slotName(slot)}</div>
+      ${pool.map(f=>{
+        const dF=(f.fib||0)-(chosen.fib||0), dP=(f.pro||0)-(chosen.pro||0);
+        const cur0=f.id===chosen.id;
+        return `<div class="list-row">
+          <div style="flex:1"><div class="k">${f.n}${cur0?' <span class="v2">· מוצע עכשיו</span>':''}</div>
+          <div class="v2">${f.fib} גרם סיבים · ${f.pro} חלבון${f.p?' · '+f.p:''}</div></div>
+          ${cur0?'':`<button class="chip" data-act="swapTo" data-id="${f.id}" data-slot="${slot}" style="white-space:nowrap">
+            ${dF>0?'+':''}${dF.toFixed(0)} סיבים</button>`}
+        </div>`;}).join('')}`:''}
+
+    <div class="sec">יעדי היום, ומאיפה הם</div>
+    ${t.items.map(i=>`<div class="list-row" style="display:block;padding:10px 0">
+      <div class="k">${i.label}: <span class="ltr">${i.value}</span> ${i.unit}</div>
+      <div class="v2" style="margin-top:2px;line-height:1.5">${i.why}</div></div>`).join('')}
+
+    ${fz.gaps.length?`<div class="sec">מה הבנק לא מסוגל לתת</div>
+      ${fz.gaps.map(x=>`<div class="insight">${x.msg}</div>`).join('')}
+      <div class="hint">זו אמירה על בנק הארוחות, לא עליך.</div>`:''}
+
+    ${why([
+      {q:'למה הוצעה דווקא המנה הזאת',a:chosen?(chosen.reason||chosen.why||'נבחרה לפי מה שנשאר בתקציב היום.'):'אין כרגע ארוחה פעילה.'},
+      {q:'למה אין יוגורט או גבינה בבוקר',a:'סידן חוסם את ספיגת תרופת התריס לכארבע שעות, וארוחת הבוקר יושבת 45 דקות אחריה. מנות עתירות סידן מסוננות מהבוקר ועוברות לשאר היום.'},
+      {q:'מים',a:`היעד ${(WATER_ML/1000).toFixed(1)} ליטר. היום שתית <span class="ltr">${(x.water/1000).toFixed(1)}</span>.`}
+    ])}
+
+    <div class="btns" style="margin-top:16px">
+      <button class="btn btn-soft" data-act="menu" style="flex:1">בנק הארוחות</button>
+      <button class="btn btn-soft" data-act="shop" style="flex:1">קניות</button>
+    </div>`);
+}
+
+function zoneMove(){
+  const d=today(), tr=trainingToday(d), g=blockGate(d), c=activeConstraints();
+  const st=curBlock();
+  let steps=[],maxStep=0;
+  for(let i=13;i>=0;i--){ const v=S.days[dayAdd(d,-i)]?.metrics?.steps; steps.push(v); if(v>maxStep) maxStep=v; }
+  const bars=steps.map((v,i)=>{
+    const x=452-24-(i*(404/13)), h=v?Math.max(2,(v/Math.max(maxStep,1))*70):0;
+    return v==null?`<circle cx="${x.toFixed(0)}" cy="92" r="2" fill="var(--ink-3)"/>`
+      :`<line x1="${x.toFixed(0)}" y1="92" x2="${x.toFixed(0)}" y2="${(92-h).toFixed(0)}" stroke="var(--z3-ink)" stroke-width="3" stroke-linecap="round"/>`;
+  }).join('');
+  const sym=[];
+  for(let i=13;i>=0;i--){ const y=S.days[dayAdd(d,-i)]; if(y&&(y.symptoms||[]).length)
+    sym.push(`<circle cx="${(452-24-((13-i)*(404/13))).toFixed(0)}" cy="100" r="3" fill="var(--red)"/>`); }
+
+  openSheet(`<h3>תנועה</h3>
+    <div class="sub">${tr.state==='blocked'?'תיק החזרה לפעילות, נבנה מעצמו':'השלב הנוכחי ומה שחוסם את הבא'}</div>
+
+    <div class="sec">ההנחיה בתוקף</div>
+    ${c.length?c.map(x=>`<div class="list-row"><div><div class="k">${x.n}</div>
+      <div class="v2">מ-${heShort(x.setOn)} · ${x.source||''}${x.hrCeiling?' · תקרה '+x.hrCeiling:''}</div></div></div>`).join('')
+      :'<div class="sub">אין אילוץ פעיל.</div>'}
+
+    <div class="sec">14 הימים האחרונים</div>
+    <svg class="ch" viewBox="0 0 452 112" role="img" aria-label="צעדים ביומיים האחרונים עם סימני תסמינים">
+      <line x1="24" y1="92" x2="428" y2="92" stroke="var(--line)"/>${bars}${sym.join('')}
+    </svg>
+    <div class="hint">צעדים לפי יום, הישן מימין. נקודה אדומה היא יום שנרשם בו תסמין. אין יעד וזה בכוונה: זו רשומה לקרדיולוג, לא מטרה.</div>
+
+    ${st?`<div class="sec">${tr.state==='blocked'?'מה מחכה כשההגבלה תוסר':'שלב '+st.n+' · '+st.name}</div>
+      ${st.ex.map(e=>`<div class="list-row"><div class="k">${e.n}</div><div class="v2">${e.dose}</div></div>`).join('')}`
+      :'<div class="sec">אין שלב שמתאים לתקרה הנוכחית</div>'}
+
+    ${why([
+      {q:'מה מותר לי היום',a:tr.why},
+      {q:'מה חוסם מעבר שלב',a:g.blocks.length?g.blocks.join(' '):'שום דבר. '+(g.reasons.join(' ')||'')+' ההחלטה להעלות עומס היא שלך ושל הרופא.'},
+      {q:'מה להראות לרופא בביקורת',a:'את גרף הצעדים כאן, את התסמינים שנרשמו, ואת דופק המנוחה מאזור המדידה.'}
+    ])}
+
+    <div class="btns" style="margin-top:16px">
+      <button class="btn btn-soft" data-act="newDirective" style="flex:1">עדכון הנחיה</button>
+    </div>`);
+}
+
+function zoneData(){
+  const d=today(), m=day(d).metrics, base=baselineRHR(), t=deriveTargets();
+  const labs=[...(S.labs||[])].sort((a,b)=>a.date<b.date?1:-1);
+  const last=labs[0], prev=labs[1];
+  const row=(k,n,u)=>{
+    if(!last||last.vals[k]==null) return '';
+    const v=last.vals[k], p=prev&&prev.vals[k]!=null?prev.vals[k]:null;
+    const moved=t.items.filter(i=>i.why&&i.why.includes(String(v)));
+    return `<div class="list-row" style="display:block;padding:11px 0">
+      <div class="row"><div class="k">${n}</div><div class="k ltr">${v} ${u||''}</div></div>
+      ${p!=null?`<div class="v2">קודם ${p}, ${v>p?'עלה':v<p?'ירד':'ללא שינוי'} ב-${(d=>d<10?d.toFixed(1).replace(/\.0$/,''):d.toFixed(0))(Math.abs(v-p))}</div>`:''}
+      ${moved.length?`<div class="v2" style="color:var(--z2-ink);margin-top:3px">הזיז את: ${moved.map(i=>i.label).join(', ')}</div>`:''}
+    </div>`;
+  };
+  openSheet(`<h3>מדידות ובדיקות</h3>
+    <div class="sub">מאיפה המספרים, ומה הם שינו בתוכנית</div>
+
+    <div class="sec">היום</div>
+    <div class="grid3">
+      <div class="stat"><div class="v">${m.rhr!=null?`<span class="ltr">${m.rhr}</span>`:'<span class="nodata">אין</span>'}</div><div class="l">דופק מנוחה</div></div>
+      <div class="stat"><div class="v">${m.sleep!=null?`<span class="ltr">${m.sleep.toFixed(1)}</span>`:'<span class="nodata">אין</span>'}</div><div class="l">שינה</div></div>
+      <div class="stat"><div class="v">${m.weight!=null?`<span class="ltr">${m.weight}</span>`:'<span class="nodata">אין</span>'}</div><div class="l">משקל</div></div>
+    </div>
+    <div class="hint">${base!=null?`הטווח האישי שלך נבנה מ-21 יום, הבסיס כרגע <span class="ltr">${Math.round(base)}</span>.`:'הטווח האישי ייבנה אחרי 21 ימי מדידה.'}</div>
+
+    <div class="sec">בדיקות דם${last?' · '+heShort(last.date):''}</div>
+    ${last?['ldl','tg','hdl','alt','ast','tsh','a1c','cre'].map(k=>{
+      const a=(typeof ANALYTES!=='undefined'&&ANALYTES.find(x=>x.k===k));
+      return row(k,a?a.n:k,a?a.u:'');}).join('')
+      :'<div class="empty">אין עדיין פאנל.<br>בלי ערכים כל היעדים הם ברירת מחדל כללית ולא שלך.</div>'}
+
+    ${t.flags.length?`<div class="sec">מה שווה להעלות מול הרופא</div>
+      ${t.flags.map(f=>`<div class="insight">${f}</div>`).join('')}`:''}
+
+    ${(S.plan.unresolved||[]).length?`<div class="sec">מה שהחוקים לא ידעו להכריע</div>
+      ${(S.plan.unresolved||[]).slice(0,6).map(u=>`<div class="insight">${u.msg}${u.seen>1?` <span class="v2">(${u.seen} פעמים)</span>`:''}</div>`).join('')}
+      <div class="hint">הרשימה הזאת היא מה שיגיד לנו בעוד חודש אם צריך שכבת שיקול דעת אמיתית.</div>`:''}
+
+    <div class="btns" style="margin-top:16px">
+      <button class="btn btn-soft" data-act="addLab" style="flex:1">הזן בדיקה</button>
+      <button class="btn btn-soft" data-act="editMetrics" style="flex:1">הזן ידנית</button>
+    </div>`);
+}
+
 function sheetMetrics(){
   const x=day(today());
   openSheet(`<h3>נתוני הבוקר</h3><div class="sub">עד שהסנכרון מהשעון יחובר, אפשר להזין ידנית</div>
@@ -1989,7 +2139,7 @@ function sheetPickMenu(dd,sl){
 
 
 /* ---------- Health Connect, native Android ---------- */
-const BUILD='2026-12-20_0927';
+const BUILD='2026-12-20_0929';
 const REPO='shayltd/health-mentor';
 const APK_URL=`https://github.com/${REPO}/releases/download/latest/health-mentor.apk`;
 
@@ -2333,6 +2483,12 @@ function act(ds,el){
         break;
       }
       if(ds.rpe) x.rpe=+ds.rpe; x.move=ds.v; save(); render(); toast('נרשם'); break;}
+    case 'zone':
+      if(ds.z==='food') zoneFood(); else if(ds.z==='move') zoneMove(); else zoneData();
+      break;
+    case 'swapTo':{
+      x.meals[ds.slot+'_pick']=ds.id; save(); closeSheet(); render(); toast('הוחלף');
+      break;}
     case 'goVisit': view='visit'; render(); window.scrollTo(0,0); break;
     case 'visitGo': visitState().step=1; save(); render(); break;
     case 'visitSkip': visitState().step++; save(); render(); window.scrollTo(0,0); break;
