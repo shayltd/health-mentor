@@ -1687,8 +1687,13 @@ function sheetTargets(){
 }
 function sheetSettings(){
   openSheet(`<h3>הגדרות</h3><div class="sub">זו פגישת הייעוץ. מה שתכתוב כאן קובע איך נבנה היום</div>
+   <div class="inner" style="margin-top:14px">
+     <div class="row"><div class="ttl" style="font-size:15px">גרסה <span class="ltr">${BUILD}</span></div>
+       <button class="btn sm" data-act="checkUpd">בדוק עדכון</button></div>
+     <div class="hint" id="updLine">${NATIVE?'':'בדפדפן אין צורך בעדכון, הדף תמיד עדכני.'}</div>
+   </div>
    <button class="btn btn-soft" data-act="meds" style="width:100%;margin-top:14px">התרופות שלי (${MEDS.length})</button>
-   <div class="hint">גרסה <span class="ltr">${BUILD}</span>${NATIVE?' · אפליקציה':' · דפדפן'}</div>
+
    <div class="lbl">מה אני רוצה מהתוכנית</div><textarea id="sG">${S.goalsText}</textarea>
    <div class="lbl">שנת לידה, לחישוב FIB-4</div><input type="number" id="sB" value="${S.profile.birthYear??''}" placeholder="1985">
    <div class="lbl">שעת יקיצה רגילה</div><input type="time" id="sW" value="${S.profile.wakeDefault}">
@@ -1868,6 +1873,51 @@ function sheetPickMenu(dd,sl){
 
 /* ---------- Health Connect, native Android ---------- */
 const BUILD='2026-12-19_1905';
+const REPO='shayltd/health-mentor';
+const APK_URL=`https://github.com/${REPO}/releases/download/latest/health-mentor.apk`;
+
+/* Checks the published build against this one. The app cannot install an APK
+   by itself without extra Android permissions, so it hands the link to the
+   system, which then shows the usual install prompt. */
+function buildDate(){
+  const m=/^(\d{4})-(\d{2})-(\d{2})_(\d{2})(\d{2})$/.exec(BUILD);
+  return m?new Date(Date.UTC(+m[1],+m[2]-1,+m[3],+m[4],+m[5])):null;
+}
+async function checkUpdate(silent){
+  const el=document.getElementById('updLine');
+  const say=h=>{ if(el) el.innerHTML=h; };
+  say('בודק…');
+  try{
+    const r=await fetch(`https://api.github.com/repos/${REPO}/releases/tags/latest`,{cache:'no-store'});
+    if(r.status===404||r.status===401){
+      say('לא הצלחתי לבדוק. אם הפכת את המאגר לפרטי, הבדיקה האוטומטית לא עובדת יותר.');
+      return;
+    }
+    if(!r.ok) throw new Error(r.status);
+    const j=await r.json();
+    const a=(j.assets||[]).find(x=>/\.apk$/i.test(x.name));
+    if(!a){ say('לא נמצאה גרסה להורדה.'); return; }
+    const pub=new Date(a.updated_at), mine=buildDate();
+    const d=pub.toLocaleDateString('he-IL')+' '+pub.toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});
+    if(mine && pub.getTime()<=mine.getTime()+6e4){
+      say(`אתה על הגרסה האחרונה (${BUILD}).`);
+      if(!silent) toast('אין עדכון');
+      return;
+    }
+    say(`<b>יש גרסה חדשה מ-${d}</b><div style="margin-top:8px">
+      <button class="btn btn-sage" data-act="getUpd" style="width:100%">הורד והתקן</button></div>
+      <div class="hint">אנדרואיד יבקש אישור להתקנה. הנתונים שלך נשמרים.</div>`);
+    if(!silent) toast('נמצאה גרסה חדשה');
+  }catch(e){ say('הבדיקה נכשלה. ייתכן שאין רשת.'); }
+}
+function openApk(){
+  try{
+    const a=document.createElement('a');
+    a.href=APK_URL; a.target='_system'; a.rel='noopener';
+    document.body.appendChild(a); a.click(); a.remove();
+  }catch(e){}
+  setTimeout(()=>{ try{ window.open(APK_URL,'_system')||window.open(APK_URL,'_blank'); }catch(e){} },300);
+}
 const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
 const HCP = () => (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Health) || null;
 const READ_TYPES = ['heartRate','sleep','steps','weight','bodyFat','distance'];
@@ -2158,6 +2208,8 @@ function act(ds,el){
         break;
       }
       if(ds.rpe) x.rpe=+ds.rpe; x.move=ds.v; save(); render(); toast('נרשם'); break;}
+    case 'checkUpd': checkUpdate(false); break;
+    case 'getUpd': openApk(); break;
     case 'meds': sheetMeds(); break;
     case 'addMed':{
       const n=$('#mdN').value.trim(); if(!n) break;
