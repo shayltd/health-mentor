@@ -2443,15 +2443,19 @@ function sheetPickMenu(dd,sl){
 
 /* ---------- Health Connect, native Android ---------- */
 const BUILD='2026-12-20_1317';
+const BUILD_N=0;   /* the CI run number, written in at build time; 0 means a build made by hand */
 const REPO='shayltd/health-mentor';
 const APK_URL=`https://github.com/${REPO}/releases/download/latest/health-mentor.apk`;
 
 /* Checks the published build against this one. The app cannot install an APK
    by itself without extra Android permissions, so it hands the link to the
    system, which then shows the usual install prompt. */
-function buildDate(){
-  const m=/^(\d{4})-(\d{2})-(\d{2})_(\d{2})(\d{2})$/.exec(BUILD);
-  return m?new Date(Date.UTC(+m[1],+m[2]-1,+m[3],+m[4],+m[5])):null;
+/* Build numbers, not clocks. The old check compared the release's publish time
+   against a stamp written by hand in local time but read as UTC, so the app
+   believed it was two hours newer than it was and refused every update. */
+function releaseBuild(j){
+  const m=/build:\s*(\d+)/.exec(String(j&&j.body||''));
+  return m?+m[1]:null;
 }
 async function checkUpdate(silent){
   const el=document.getElementById('updLine');
@@ -2467,14 +2471,17 @@ async function checkUpdate(silent){
     const j=await r.json();
     const a=(j.assets||[]).find(x=>/\.apk$/i.test(x.name));
     if(!a){ say('לא נמצאה גרסה להורדה.'); return; }
-    const pub=new Date(a.updated_at), mine=buildDate();
+    const pub=new Date(a.updated_at);
     const d=pub.toLocaleDateString('he-IL')+' '+pub.toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});
-    if(mine && pub.getTime()<=mine.getTime()+9e5){
-      say(`אתה על הגרסה האחרונה (${BUILD}).`);
+    const theirs=releaseBuild(j);
+    if(theirs!=null && BUILD_N>0 && theirs<=BUILD_N){
+      say(`אתה על הגרסה האחרונה (<span class="ltr">${BUILD}</span>).`);
       if(!silent) toast('אין עדכון');
       return;
     }
-    say(`<b>יש גרסה חדשה מ-${d}</b><div style="margin-top:8px">
+    const head=(theirs!=null&&BUILD_N>0)?`<b>יש גרסה חדשה, בנייה ${theirs} מול ${BUILD_N} אצלך</b>`
+      :`<b>יש גרסה מ-${d}</b><div class="hint" style="margin-top:4px">לא הצלחתי להשוות מספרי בנייה, אז אני מציע אותה בכל מקרה.</div>`;
+    say(`${head}<div style="margin-top:8px">
       <button class="btn btn-sage" data-act="getUpd" style="width:100%">הורד והתקן</button></div>
       <div class="hint">האפליקציה מורידה בעצמה ופותחת את מסך ההתקנה. אנדרואיד יבקש אישור אחד, והנתונים שלך נשמרים.</div>`);
     if(!silent) toast('נמצאה גרסה חדשה');

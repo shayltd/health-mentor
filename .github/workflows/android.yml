@@ -39,11 +39,13 @@ jobs:
 
       - name: Stamp the build into the page
         run: |
-          STAMP="$(date -u +%Y-%m-%d_%H%M) b${{ github.run_number }}"
+          STAMP="b${{ github.run_number }} · $(date -u '+%d.%m.%Y %H:%M') UTC"
           for f in index.html www/index.html; do
             sed -i "s|const BUILD='[^']*'|const BUILD='$STAMP'|" "$f"
+            sed -i "s|const BUILD_N=[0-9]*|const BUILD_N=${{ github.run_number }}|" "$f"
           done
           grep -o "const BUILD='[^']*'" index.html
+          grep -o "const BUILD_N=[0-9]*" index.html
 
       # The design floor this app is held to, from Together AI's hallmark skill.
       # Reports only: a finding never blocks the APK.
@@ -79,6 +81,7 @@ jobs:
         with:
           tag_name: latest
           name: מנטור בריאות, גרסה אחרונה
+          body: "build: ${{ github.run_number }}"
           files: out/health-mentor.apk
           prerelease: false
           make_latest: true
