@@ -187,6 +187,7 @@ input:focus,textarea:focus{border-color:var(--z1-ink)}
   opacity:0;pointer-events:none;transition:transform .25s,opacity .25s}
 .toast.on{transform:translateY(0);opacity:1;pointer-events:auto}
 .toast button{color:var(--bg);font-weight:700;text-decoration:underline;font-size:14px;flex:none}
+.door-tabs{position:sticky;top:0;z-index:2;background:var(--surface)}
 .seg,.seg2{display:flex;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-s);
   padding:4px;gap:4px;margin-bottom:14px}
 .seg button,.seg2 button{flex:1;min-height:38px;border-radius:10px;font-size:13.5px;font-weight:600;color:var(--ink-2)}
@@ -281,7 +282,9 @@ const ICONS={
  pill:'<path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z"/><path d="m8.5 8.5 7 7"/>',
  check:'<path d="M4 12l5 5L20 6"/>'
 };
-const ic=(n,sz)=>`<svg viewBox="0 0 24 24" ${sz?`width="${sz}" height="${sz}"`:''} fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>`;
+/* An icon with no size given used to emit an svg with no width or height,
+   which inside a flex row stretches to the full width of the card. */
+const ic=(n,sz=18)=>`<svg viewBox="0 0 24 24" width="${sz}" height="${sz}" style="flex:none" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>`;
 
 const KEY='hrm.v1';
 const pad=n=>String(n).padStart(2,'0');
@@ -1446,7 +1449,10 @@ function vToday(){
       <div class="hr-caption">${gcap}</div>
     </div>
 
-    <div class="card z-measure side-metrics" data-act="zone" data-z="data">
+    <button class="card z-measure side-metrics" data-act="zone" data-z="data"
+      style="width:100%;text-align:right">
+      <div class="z-head" style="justify-content:space-between;width:100%">
+        <span style="display:inline-flex;align-items:center;gap:8px">${ic('heart',16)}מדידות ובדיקות</span><span>‹</span></div>
       <div>
         <div class="metric-row">
           <span class="metric-label">${ic('moon')}שינה</span>
@@ -1460,7 +1466,7 @@ function vToday(){
         <div class="steps-bar"><span style="width:${Math.min(100,Math.round((m.steps||0)/60))}%"></span></div>
       </div>
       <div class="hr-caption">${S.sync.last?'עודכן '+S.sync.last:'אין סנכרון'}</div>
-    </div>
+    </button>
   </section>`;
 
 
@@ -1881,6 +1887,24 @@ function why(items){
        <div class="v2" style="margin-top:3px;line-height:1.5">${q.a}</div></div>`).join('')}`;
 }
 
+/* Every door is divided the same way, by what you came to do:
+   act now, look, change, understand. The tabs mean four short screens
+   instead of one long scroll, and the primary control of each band sits
+   at its top rather than buried at the bottom. */
+const DOOR_BANDS=[['now','עכשיו'],['see','לראות'],['change','לשנות'],['why','למה']];
+let doorTab={food:'now',move:'now',data:'now'};
+function door(z,title,sub,bands){
+  const t=bands[doorTab[z]]?doorTab[z]:'now';
+  openSheet(`<h3>${title}</h3><div class="sub">${sub}</div>
+    <div class="seg door-tabs">${DOOR_BANDS.map(([k,n])=>
+      `<button data-act="doorTab" data-z="${z}" data-v="${k}"
+        class="${t===k?'on':''}"${bands[k]?'':' disabled style="opacity:.35"'}>${n}</button>`).join('')}</div>
+    <div>${bands[t]||''}</div>`);
+}
+function doorAct(items){
+  return `<div class="btns" style="margin:0 0 4px">${items.map(([act,label,extra])=>
+    `<button class="btn btn-soft" data-act="${act}"${extra||''} style="flex:1">${label}</button>`).join('')}</div>`;
+}
 function zoneFood(){
   const d=today(), x=day(d), rem=remaining(d), t=rem.targets, fz=feasibility();
   const cur=currentAnchor(d);
@@ -1888,8 +1912,19 @@ function zoneFood(){
   const pool=poolFor(slot).slice(0,6);
   const chosen=cur.kind==='meal'?pickFood(d,cur.slot):null;
   const g=(v,u)=>`<span class="ltr">${v<0?0:Math.round(v)}</span> ${u}`;
-  openSheet(`<h3>אוכל ומים</h3>
-    <div class="sub">מה נשאר להיום, ומה אפשר להחליף</div>
+  const st=x.meals[slot];
+
+  const now=`
+    ${chosen?`<div class="card" style="margin-bottom:12px">
+      <div class="v2">${slotName(slot)}</div>
+      <div class="k" style="font-size:16px;margin-top:3px">${chosen.n}</div>
+      ${chosen.reason?`<div class="v2" style="margin-top:5px;line-height:1.5">${chosen.reason}</div>`:''}
+      <div class="btns" style="margin-top:12px">
+        <button class="btn ${st==='ate'?'btn-sage':'btn-soft'}" data-act="meal" data-slot="${slot}" data-v="ate" style="flex:1">אכלתי</button>
+        <button class="btn btn-soft" data-act="meal" data-slot="${slot}" data-v="other" style="flex:1">אכלתי אחרת</button>
+        <button class="btn btn-soft" data-act="meal" data-slot="${slot}" data-v="skipped" style="flex:1">דילגתי</button>
+      </div></div>`
+    :'<div class="empty">אין ארוחה פעילה כרגע.</div>'}
 
     <div class="sec">נשאר להיום</div>
     <div class="grid3">
@@ -1898,38 +1933,49 @@ function zoneFood(){
       <div class="stat"><div class="v">${g(rem.satfat,'')}</div><div class="l">שומן רווי</div></div>
     </div>
 
+    <div class="sec">מים · <span class="ltr">${(x.water/1000).toFixed(1)}</span> מתוך ${(WATER_ML/1000).toFixed(1)} ליטר</div>
+    <div class="bar"><i style="width:${Math.min(100,Math.round(x.water/WATER_ML*100))}%"></i></div>
+    ${doorAct([['water','חצי ליטר']])}`;
+
+  const see=`
+    ${doorAct([['menu','תפריט השבוע'],['shop','רשימת קניות']])}
+    <div class="sec">שבעת הימים הקרובים</div>
+    ${(()=>{let o='';for(let i=0;i<7;i++){
+      const dd=dayAdd(d,i), dow=HE_D[new Date(dd+'T12:00').getDay()];
+      o+=`<div class="list-row" style="display:block;padding:9px 0">
+        <div class="v2">${i===0?'היום':dow}</div>
+        <div class="k" style="font-size:13.5px;font-weight:600;margin-top:2px;line-height:1.5">${
+          SLOTS.map(([sl,nm])=>`${nm}: ${weekDish(dd,sl).n}`).join(' · ')}</div></div>`;}
+      return o;})()}`;
+
+  const change=`
+    ${doorAct([['menuBank','בנק הארוחות'],['reweek','בנה שבוע מחדש']])}
     ${chosen?`<div class="sec">החלפות ל${slotName(slot)}</div>
       ${pool.map(f=>{
-        const dF=(f.fib||0)-(chosen.fib||0), dP=(f.pro||0)-(chosen.pro||0);
+        const dF=(f.fib||0)-(chosen.fib||0);
         const cur0=f.id===chosen.id;
         return `<div class="list-row">
           <div style="flex:1"><div class="k">${f.n}${cur0?' <span class="v2">· מוצע עכשיו</span>':''}</div>
           <div class="v2">${f.fib} גרם סיבים · ${f.pro} חלבון${f.p?' · '+f.p:''}</div></div>
           ${cur0?'':`<button class="chip" data-act="swapTo" data-id="${f.id}" data-slot="${slot}" style="white-space:nowrap">
             ${dF>0?'+':''}${dF.toFixed(0)} סיבים</button>`}
-        </div>`;}).join('')}`:''}
+        </div>`;}).join('')}`:''}`;
 
+  const whyB=`
     <div class="sec">יעדי היום, ומאיפה הם</div>
     ${t.items.map(i=>`<div class="list-row" style="display:block;padding:10px 0">
       <div class="k">${i.label}: <span class="ltr">${i.value}</span> ${i.unit}</div>
       <div class="v2" style="margin-top:2px;line-height:1.5">${i.why}</div></div>`).join('')}
-
     ${fz.gaps.length?`<div class="sec">מה הבנק לא מסוגל לתת</div>
-      ${fz.gaps.map(x=>`<div class="insight">${x.msg}</div>`).join('')}
+      ${fz.gaps.map(y=>`<div class="insight">${y.msg}</div>`).join('')}
       <div class="hint">זו אמירה על בנק הארוחות, לא עליך.</div>`:''}
-
     ${why([
       {q:'למה הוצעה דווקא המנה הזאת',a:chosen?(chosen.reason||chosen.why||'נבחרה לפי מה שנשאר בתקציב היום.'):'אין כרגע ארוחה פעילה.'},
-      {q:'למה אין יוגורט או גבינה בבוקר',a:'סידן חוסם את ספיגת תרופת התריס לכארבע שעות, וארוחת הבוקר יושבת 45 דקות אחריה. מנות עתירות סידן מסוננות מהבוקר ועוברות לשאר היום.'},
-      {q:'מים',a:`היעד ${(WATER_ML/1000).toFixed(1)} ליטר. היום שתית <span class="ltr">${(x.water/1000).toFixed(1)}</span>.`}
-    ])}
+      {q:'למה אין יוגורט או גבינה בבוקר',a:'סידן חוסם את ספיגת תרופת התריס לכארבע שעות, וארוחת הבוקר יושבת 45 דקות אחריה. מנות עתירות סידן מסוננות מהבוקר ועוברות לשאר היום.'}
+    ])}`;
 
-    <div class="btns" style="margin-top:16px">
-      <button class="btn btn-soft" data-act="menu" style="flex:1">בנק הארוחות</button>
-      <button class="btn btn-soft" data-act="shop" style="flex:1">קניות</button>
-    </div>`);
+  door('food','אוכל ומים','מה עכשיו, מה מתוכנן, ומה אפשר לשנות',{now,see,change,why:whyB});
 }
-
 function zoneMove(){
   const d=today(), tr=trainingToday(d), g=blockGate(d), c=activeConstraints();
   const st=curBlock();
@@ -1944,35 +1990,47 @@ function zoneMove(){
   for(let i=13;i>=0;i--){ const y=S.days[dayAdd(d,-i)]; if(y&&(y.symptoms||[]).length)
     sym.push(`<circle cx="${(452-24-((13-i)*(404/13))).toFixed(0)}" cy="100" r="3" fill="var(--red)"/>`); }
 
-  openSheet(`<h3>תנועה</h3>
-    <div class="sub">${tr.state==='blocked'?'תיק החזרה לפעילות, נבנה מעצמו':'השלב הנוכחי ומה שחוסם את הבא'}</div>
-
+  const now=`
+    <div class="card" style="margin-bottom:12px">
+      <div class="v2">מה מותר היום</div>
+      <div class="k" style="font-size:16px;margin-top:3px">${
+        tr.state==='stopped'?'אין אימון היום':tr.state==='blocked'?'מנוחה לפי הנחיה':tr.state==='rest'?'יום מנוחה':(st?'שלב '+st.n+' · '+st.name:'אין שלב מתאים')}</div>
+      <div class="v2" style="margin-top:5px;line-height:1.5">${tr.why}</div>
+    </div>
+    ${st&&tr.state!=='stopped'&&tr.state!=='blocked'?`<div class="sec">התרגילים של היום</div>
+      ${st.ex.map(e=>`<div class="list-row"><div class="k">${e.n}</div><div class="v2">${e.dose}</div></div>`).join('')}`:''}
     <div class="sec">ההנחיה בתוקף</div>
-    ${c.length?c.map(x=>`<div class="list-row"><div><div class="k">${x.n}</div>
-      <div class="v2">מ-${heShort(x.setOn)} · ${x.source||''}${x.hrCeiling?' · תקרה '+x.hrCeiling:''}</div></div></div>`).join('')
-      :'<div class="sub">אין אילוץ פעיל.</div>'}
+    ${c.length?c.map(y=>`<div class="list-row"><div><div class="k">${y.n}</div>
+      <div class="v2">מ-${heShort(y.setOn)} · ${y.source||''}${y.hrCeiling?' · תקרה '+y.hrCeiling:''}</div></div></div>`).join('')
+      :'<div class="sub">אין אילוץ פעיל.</div>'}`;
 
+  const see=`
     <div class="sec">14 הימים האחרונים</div>
-    <svg class="ch" viewBox="0 0 452 112" role="img" aria-label="צעדים ביומיים האחרונים עם סימני תסמינים">
+    <svg class="ch" viewBox="0 0 452 112" role="img" aria-label="צעדים בארבעה עשר הימים האחרונים עם סימני תסמינים">
       <line x1="24" y1="92" x2="428" y2="92" stroke="var(--line)"/>${bars}${sym.join('')}
     </svg>
     <div class="hint">צעדים לפי יום, הישן מימין. נקודה אדומה היא יום שנרשם בו תסמין. אין יעד וזה בכוונה: זו רשומה לקרדיולוג, לא מטרה.</div>
+    <div class="sec">סולם השלבים</div>
+    ${TRAIN_STAGES.map((sg,n)=>{
+      const here=st&&st.n===sg.n, past=st&&sg.n<st.n;
+      return `<div class="list-row" style="${past?'opacity:.5':''}">
+        <div style="flex:1"><div class="k">${here?'› ':''}שלב ${sg.n} · ${sg.name}</div>
+        <div class="v2">${sg.needCeiling?'דורש תקרה '+sg.needCeiling+' ומעלה':'בלי דרישת תקרה'}</div></div>
+        ${here?'<span class="chip">כאן</span>':''}</div>`;}).join('')}
+    <div class="hint">${g.blocks.length?g.blocks.join(' '):'שום דבר לא חוסם מעבר. ההחלטה להעלות עומס היא שלך ושל הרופא.'}</div>`;
 
-    ${st?`<div class="sec">${tr.state==='blocked'?'מה מחכה כשההגבלה תוסר':'שלב '+st.n+' · '+st.name}</div>
-      ${st.ex.map(e=>`<div class="list-row"><div class="k">${e.n}</div><div class="v2">${e.dose}</div></div>`).join('')}`
-      :'<div class="sec">אין שלב שמתאים לתקרה הנוכחית</div>'}
+  const change=`
+    ${doorAct([['newDirective','עדכון הנחיה מהרופא']])}
+    <div class="hint">מה שתכתוב כאן קובע את התקרה ואת השלב. זו הדרך היחידה לשחרר או להדק את האימון.</div>`;
 
-    ${why([
-      {q:'מה מותר לי היום',a:tr.why},
-      {q:'מה חוסם מעבר שלב',a:g.blocks.length?g.blocks.join(' '):'שום דבר. '+(g.reasons.join(' ')||'')+' ההחלטה להעלות עומס היא שלך ושל הרופא.'},
-      {q:'מה להראות לרופא בביקורת',a:'את גרף הצעדים כאן, את התסמינים שנרשמו, ואת דופק המנוחה מאזור המדידה.'}
-    ])}
+  const whyB=why([
+    {q:'מה מותר לי היום',a:tr.why},
+    {q:'מה חוסם מעבר שלב',a:g.blocks.length?g.blocks.join(' '):'שום דבר. '+(g.reasons.join(' ')||'')+' ההחלטה להעלות עומס היא שלך ושל הרופא.'},
+    {q:'מה להראות לרופא בביקורת',a:'את גרף הצעדים, את התסמינים שנרשמו, ואת דופק המנוחה מדלת הנתונים.'}
+  ]);
 
-    <div class="btns" style="margin-top:16px">
-      <button class="btn btn-soft" data-act="newDirective" style="flex:1">עדכון הנחיה</button>
-    </div>`);
+  door('move','תנועה','מה מותר, לאן מתקדמים, ומה משנה את זה',{now,see,change,why:whyB});
 }
-
 function zoneData(){
   const d=today(), m=day(d).metrics, base=baselineRHR(), t=deriveTargets();
   const labs=[...(S.labs||[])].sort((a,b)=>a.date<b.date?1:-1);
@@ -1980,54 +2038,62 @@ function zoneData(){
   const row=(k,n,u)=>{
     if(!last||last.vals[k]==null) return '';
     const v=last.vals[k], p=prev&&prev.vals[k]!=null?prev.vals[k]:null;
+    const goal=LAB_GOAL[k];
     const moved=t.items.filter(i=>i.why&&i.why.includes(String(v)));
     return `<div class="list-row" style="display:block;padding:11px 0">
       <div class="row"><div class="k">${n}</div><div class="k ltr">${v} ${u||''}</div></div>
-      ${p!=null?`<div class="v2">קודם ${p}, ${v>p?'עלה':v<p?'ירד':'ללא שינוי'} ב-${(d=>d<10?d.toFixed(1).replace(/\.0$/,''):d.toFixed(0))(Math.abs(v-p))}</div>`:''}
+      ${p!=null?`<div class="v2">קודם ${p}, ${v>p?'עלה':v<p?'ירד':'ללא שינוי'} ב-${(x=>x<10?x.toFixed(1).replace(/\.0$/,''):x.toFixed(0))(Math.abs(v-p))}</div>`:''}
+      ${goal!=null?`<div class="v2">יעד ${goal}</div>`:''}
       ${moved.length?`<div class="v2" style="color:var(--z2-ink);margin-top:3px">הזיז את: ${moved.map(i=>i.label).join(', ')}</div>`:''}
     </div>`;
   };
-  openSheet(`<h3>מדידות ובדיקות</h3>
-    <div class="sub">מאיפה המספרים, ומה הם שינו בתוכנית</div>
 
+  const now=`
+    ${doorAct([['editMetrics','הזן מדידה'],['addLab','הזן בדיקת דם']])}
     <div class="sec">היום</div>
     <div class="grid3">
-      <div class="stat"><div class="v">${m.rhr!=null?`<span class="ltr">${m.rhr}</span>`:'<span class="nodata">אין</span>'}</div><div class="l">דופק מנוחה</div></div>
-      <div class="stat"><div class="v">${m.sleep!=null?`<span class="ltr">${m.sleep.toFixed(1)}</span>`:'<span class="nodata">אין</span>'}</div><div class="l">שינה</div></div>
-      <div class="stat"><div class="v">${m.weight!=null?`<span class="ltr">${m.weight}</span>`:'<span class="nodata">אין</span>'}</div><div class="l">משקל</div></div>
+      <div class="stat"><div class="v">${m.rhr!=null?`<span class="ltr">${m.rhr}</span>`:'<span class="nodata">אין נתונים</span>'}</div><div class="l">דופק מנוחה</div></div>
+      <div class="stat"><div class="v">${m.sleep!=null?`<span class="ltr">${m.sleep.toFixed(1)}</span>`:'<span class="nodata">אין נתונים</span>'}</div><div class="l">שינה</div></div>
+      <div class="stat"><div class="v">${m.weight!=null?`<span class="ltr">${m.weight}</span>`:'<span class="nodata">אין נתונים</span>'}</div><div class="l">משקל</div></div>
     </div>
     <div class="hint">${base!=null?`הטווח האישי שלך נבנה מ-21 יום, הבסיס כרגע <span class="ltr">${Math.round(base)}</span>.`:'הטווח האישי ייבנה אחרי 21 ימי מדידה.'}</div>
-
     <div class="sec">בדיקות דם${last?' · '+heShort(last.date):''}</div>
     ${last?['ldl','tg','hdl','alt','ast','tsh','a1c','cre'].map(k=>{
       const a=(typeof ANALYTES!=='undefined'&&ANALYTES.find(x=>x.k===k));
       return row(k,a?a.n:k,a?a.u:'');}).join('')
-      :'<div class="empty">אין עדיין פאנל.<br>בלי ערכים כל היעדים הם ברירת מחדל כללית ולא שלך.</div>'}
+      :'<div class="empty">אין עדיין פאנל.<br>בלי ערכים כל היעדים הם ברירת מחדל כללית ולא שלך.</div>'}`;
 
+  const see=`
     <div class="sec">פרק · ${(ANALYTES.find(a=>a.k===dataK)||{}).n}</div>
     <div class="seg" style="margin-bottom:8px">${Object.keys(DRIVER).map(k=>{
       const a=ANALYTES.find(x=>x.k===k)||{n:k};
       return `<button data-act="dataK" data-v="${k}" class="${dataK===k?'on':''}">${a.n}</button>`;}).join('')}</div>
     ${chChapter(dataK)}
-    <div class="hint">הציר הוא המרווח בין שתי הבדיקות. למעלה שני הערכים מול היעד, והקו המקווקו ביניהם הוא מה שלא נמדד. באמצע רצועת הנוכחות: יום מלא הוא יום שתיעדת. למטה ${DRIVER_N[DRIVER[dataK]]} שנצבר מעל או מתחת ליעד היומי לאורך אותו פרק.${GOAL_WHY[dataK]?' '+GOAL_WHY[dataK]:''}</div>
-
+    <div class="hint">הציר הוא המרווח בין שתי הבדיקות. למעלה שני הערכים מול היעד, המקווקו ביניהם הוא מה שלא נמדד. באמצע רצועת הנוכחות. למטה ${DRIVER_N[DRIVER[dataK]]} שנצבר מעל או מתחת ליעד היומי באותו פרק.</div>
     <div class="sec">חלון הספיגה</div>
     ${chWindow()}
-    <div class="hint">מהרגע שסימנת את תרופת הבוקר ועד שסימנת שאכלת, מול ${SEP_MIN} הדקות שהתרופה צריכה. נקודה כהה מתחת לקו היא יום שהחלון נסגר מוקדם מדי. ערכי TSH בשוליים, כדי לראות אם יש קשר.</div>
+    <div class="hint">מתרופת הבוקר ועד הביס הראשון, מול ${SEP_MIN} הדקות. ערכי TSH בשוליים.</div>`;
 
+  const change=`
+    ${doorAct([['editMetrics','מדידה ידנית'],['addLab','פאנל חדש']])}
+    <div class="hint">מדידות מהשעון נמשכות לבד. ידני הוא למה שהשעון לא נותן, ולבדיקות דם.</div>
+    <div class="sec">קווי היעד</div>
+    ${Object.keys(GOAL_WHY).map(k=>{
+      const a=ANALYTES.find(x=>x.k===k)||{n:k,u:''};
+      return `<div class="list-row" style="display:block;padding:10px 0">
+        <div class="k">${a.n} · <span class="ltr">${LAB_GOAL[k]}</span> ${a.u||''}</div>
+        <div class="v2" style="margin-top:2px;line-height:1.5">${GOAL_WHY[k]}</div></div>`;}).join('')}`;
+
+  const whyB=`
     ${t.flags.length?`<div class="sec">מה שווה להעלות מול הרופא</div>
       ${t.flags.map(f=>`<div class="insight">${f}</div>`).join('')}`:''}
-
     ${(S.plan.unresolved||[]).length?`<div class="sec">מה שהחוקים לא ידעו להכריע</div>
       ${(S.plan.unresolved||[]).slice(0,6).map(u=>`<div class="insight">${u.msg}${u.seen>1?` <span class="v2">(${u.seen} פעמים)</span>`:''}</div>`).join('')}
       <div class="hint">הרשימה הזאת היא מה שיגיד לנו בעוד חודש אם צריך שכבת שיקול דעת אמיתית.</div>`:''}
+    ${!t.flags.length&&!(S.plan.unresolved||[]).length?'<div class="empty">אין כרגע מה להעלות. כשחוק ייתקל במשהו שהוא לא יודע להכריע, הוא ירשום אותו כאן.</div>':''}`;
 
-    <div class="btns" style="margin-top:16px">
-      <button class="btn btn-soft" data-act="addLab" style="flex:1">הזן בדיקה</button>
-      <button class="btn btn-soft" data-act="editMetrics" style="flex:1">הזן ידנית</button>
-    </div>`);
+  door('data','מדידות ובדיקות','מאיפה המספרים, ומה הם שינו בתוכנית',{now,see,change,why:whyB});
 }
-
 function sheetMetrics(){
   const x=day(today());
   openSheet(`<h3>נתוני הבוקר</h3><div class="sub">עד שהסנכרון מהשעון יחובר, אפשר להזין ידנית</div>
@@ -2311,7 +2377,7 @@ function sheetPickMenu(dd,sl){
 
 
 /* ---------- Health Connect, native Android ---------- */
-const BUILD='2026-12-20_1201';
+const BUILD='2026-12-20_1237';
 const REPO='shayltd/health-mentor';
 const APK_URL=`https://github.com/${REPO}/releases/download/latest/health-mentor.apk`;
 
@@ -2797,6 +2863,8 @@ function act(ds,el){
       break;}
     case 'menu': sheetMenu('week'); break;
     case 'dataK': dataK=ds.v; zoneData(); break;
+    case 'doorTab': doorTab[ds.z]=ds.v; ({food:zoneFood,move:zoneMove,data:zoneData})[ds.z](); break;
+    case 'menuBank': sheetMenu('bank'); break;
     case 'reweek': weekPlan(true); sheetMenu('week'); toast('השבוע נבנה מחדש'); break;
     case 'bank': sheetMenu('bank'); break;
     case 'menuTab': sheetMenu(ds.v); break;
