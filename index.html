@@ -926,7 +926,7 @@ const DEFAULT={
   avoid:['אשכוליות ומיץ אשכוליות'],
   targets:{},
   days:{}, labs:[], demo:false, theme:'auto', plan:null,
-  foods:[], foodOff:[], fav:[], menu:{}, timeline:false, pantry:{}, sync:{url:'',key:'',sheet:'',last:'',counts:null}
+  foods:[], foodOff:[], fav:[], menu:{}, weekPlan:null, timeline:false, pantry:{}, sync:{url:'',key:'',sheet:'',last:'',counts:null}
 };
 function allFoods(){ return FOOD.concat(S.foods||[]).filter(f=>!(S.foodOff||[]).includes(f.id)); }
 const SLOTS=[['breakfast','בוקר'],['bridge','גשר'],['lunch','צהריים'],['dinner','ערב']];
@@ -963,14 +963,14 @@ const today=()=>iso(new Date());
 /* Reading a future day must not create a record for it: the appointment counts
    logged days against days that exist, so merely opening the weekly menu used
    to make it look as though he had stopped logging. */
-const BLANK_DAY=()=>({wake:null,meds:{},meals:{},water:0,symptoms:[],notes:[],
+const BLANK_DAY=()=>({wake:null,meds:{},meals:{},mealAt:{},water:0,symptoms:[],notes:[],
   metrics:{rhr:null,sleep:null,steps:null,hrv:null,fat:null,weight:null},move:null});
 function peek(d){ return S.days[d]||BLANK_DAY(); }
 function day(d){
   if(d>today()) return peek(d);
   if(!S.days[d]) S.days[d]={wake:null,meds:{},meals:{},water:0,symptoms:[],notes:[],metrics:{rhr:null,sleep:null,steps:null},move:null};
   const x=S.days[d];
-  x.meds=x.meds||{}; x.meals=x.meals||{}; x.symptoms=x.symptoms||[]; x.notes=x.notes||[];
+  x.meds=x.meds||{}; x.meals=x.meals||{}; x.mealAt=x.mealAt||{}; x.symptoms=x.symptoms||[]; x.notes=x.notes||[];
   x.metrics=Object.assign({rhr:null,sleep:null,steps:null,hrv:null,fat:null,weight:null},x.metrics||{});
   return x;
 }
@@ -998,7 +998,7 @@ const MEAL_ANCHORS=['breakfast','bridge','lunch','bridge','dinner'];
 
 /* Choose the meal that best closes today's remaining gaps, not the next one
    on a list. Returns the food with the reason it was chosen. */
-function pickFood(d,slot){
+function pickFood(d,slot,extraAgo){
   const x=day(d);
   const byId=id=>allFoods().find(f=>f.id===id);
   if(x.meals[slot+'_pick']) return withReason(byId(x.meals[slot+'_pick'])||poolFor(slot)[0],null);
@@ -1021,6 +1021,10 @@ function pickFood(d,slot){
   const eatenToday=Object.values(day(d).chosen||{});
   const ago=recentFoods(d,7);
   eatenToday.forEach(id=>ago[id]=0);
+  /* When a whole week is planned at once the days ahead hold no intake, so every
+     day scores the same and the menu prints one dish seven times. The planner
+     passes what it has already placed, as a distance in days, so the week varies. */
+  if(extraAgo) for(const k in extraAgo) if(ago[k]==null||extraAgo[k]<ago[k]) ago[k]=extraAgo[k];
   const ingToday=new Set(eatenToday.flatMap(id=>(typeof RECIPE!=='undefined'&&RECIPE[id])||[]));
   const kcalLeft=rem.targets.energy?Math.max(0,rem.targets.energy.target-dayIntake(d).kcal):0;
   const wantKcal=kcalLeft*share;
@@ -1171,23 +1175,159 @@ function chRHR(rows,h=150){
    <text x="${L}" y="${h-5}" text-anchor="start" font-size="10.5" fill="var(--ink-3)">${heShort(rows[0].d)}</text>
   </svg>`;
 }
-function chBars(rows,h=120,color='var(--green)',unit=''){
-  const vals=rows.filter(r=>r.v!=null);
-  if(!vals.length) return emptyChart(h);
-  const max=Math.max(...vals.map(v=>v.v))*1.15||1;
-  const L=34,R=10,T=8,B=20,pw=CW-L-R,ph=h-T-B;
-  const n=rows.length, bw=Math.min(26,(pw/n)*.62);
-  const X=i=>L+pw-((i+0.5)/n)*pw;
-  let bars=rows.map((r,i)=>{
-    if(r.v==null) return `<text x="${X(i).toFixed(1)}" y="${T+ph-4}" text-anchor="middle" font-size="9.5" fill="var(--ink-3)">—</text>`;
-    const bh=(r.v/max)*ph;
-    return `<rect x="${(X(i)-bw/2).toFixed(1)}" y="${(T+ph-bh).toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="4" fill="${color}" opacity=".85"/>`;
+/* ---------- פרק ----------
+   The axis is the interval between two blood panels, because that is the only
+   window in which eating and a lab value are causally connected. Upper floor:
+   the two measured values against their target. Lower floor: the running sum of
+   the daily gap against the daily target across the same window, broken on days
+   with nothing logged. Samsung has the sensors; it does not have his panel, his
+   target or what he ate, so it cannot draw this. */
+/* Reference lines, not a prescription. Sources in the note each one carries.
+   LDL 100 is the primary-prevention goal for low to intermediate risk; the
+   high-risk goal is 70 and secondary prevention 55, so this line moves if a
+   cardiologist reclassifies him. ALT 33 is the ACG men's threshold, lower than
+   the 40 most labs still print. */
+const LAB_GOAL={ldl:100, tg:150, hdl:40, alt:33, ast:40, ggt:55, crp:1, tsh:4, a1c:5.7, cre:1.2};
+const GOAL_WHY={
+  ldl:'מתחת ל-100 הוא יעד המניעה הראשונית בסיכון נמוך עד בינוני. בסיכון גבוה היעד 70, ואחרי אירוע טרשתי 55.',
+  alt:'33 הוא הסף לגברים לפי ACG, נמוך מ-40 שרוב המעבדות עדיין מדפיסות.',
+  tg:'מתחת ל-150 הוא הטווח התקין המקובל.',
+  a1c:'מתחת ל-5.7% הוא הטווח התקין, מעליו טרום-סוכרת.',
+  tsh:'הטווח המקובל 0.4 עד 4. המספר כאן הוא הגבול העליון בלבד.'};
+const DRIVER={ldl:'satfat', tg:'sugar', a1c:'sugar', alt:'energy'};
+const DRIVER_N={satfat:'שומן רווי', sugar:'סוכר', energy:'קלוריות'};
+function chapterSpan(k){
+  const labs=(S.labs||[]).filter(p=>p.vals&&p.vals[k]!=null).sort((a,b)=>a.date<b.date?-1:1);
+  if(labs.length<2) return {need:labs.length};
+  return {from:labs[labs.length-2], to:labs[labs.length-1]};
+}
+function chapterSeries(k){
+  const sp=chapterSpan(k); if(sp.need!=null) return sp;
+  const drv=DRIVER[k];
+  const tg=deriveTargets(); const byK={}; tg.items.forEach(i=>byK[i.k]=i.value);
+  const tgt = drv==='energy' ? (tg.energy&&tg.energy.target) : byK[drv];
+  const rows=[]; let cum=0;
+  for(let d=sp.from.date; d<=sp.to.date; d=dayAdd(d,1)){
+    const x=S.days[d];
+    const logged=!!(x && Object.values(x.meals||{}).some(v=>v==='ate'));
+    if(logged && tgt){
+      const got=dayIntake(d);
+      const had = drv==='energy'?got.kcal : drv==='sugar'?got.sg : got.sf;
+      cum += (had - tgt);
+    }
+    rows.push({d, logged, cum: logged?cum:null});
+    if(d===sp.to.date) break;
+  }
+  return {from:sp.from, to:sp.to, rows, drv, tgt, days:rows.length,
+          logged:rows.filter(r=>r.logged).length, cum};
+}
+function chChapter(k){
+  const an=ANALYTES.find(a=>a.k===k)||{n:k,u:''};
+  const S1=chapterSeries(k);
+  if(S1.need!=null) return `<div class="empty">צריך שתי בדיקות עם ${an.n} כדי לצייר פרק.<br>
+    ${S1.need?'יש אחת. אחרי הבאה הפרק ייסגר מעצמו.':'עוד אין אף אחת.'}</div>`;
+  const L=24, R=CW-18, TOP=[20,86], STRIP=100, BOT=[118,196], H=212;
+  const n=S1.days-1||1;
+  const X=i=>R-(i/n)*(R-L);                       /* oldest on the right */
+  const v1=S1.from.vals[k], v2=S1.to.vals[k];
+  const goal=(typeof LAB_GOAL!=='undefined'&&LAB_GOAL[k])||null;
+  const vals=[v1,v2].concat(goal?[goal]:[]);
+  const lo=Math.min(...vals)*0.9, hi=Math.max(...vals)*1.1, sp=(hi-lo)||1;
+  const Y=v=>TOP[1]-((v-lo)/sp)*(TOP[1]-TOP[0]);
+  const dirGood = an.dir==='up' ? v2>v1 : an.dir==='down' ? v2<v1 : null;
+  const vcol = dirGood===null?'var(--z1-ink)':dirGood?'var(--z2-ink)':'var(--amber)';
+
+  const strip=S1.rows.map((r,i)=>`<line x1="${X(i).toFixed(1)}" y1="${STRIP-4}" x2="${X(i).toFixed(1)}" y2="${STRIP+4}"
+      stroke="${r.logged?'var(--z2-ink)':'var(--line)'}" stroke-width="${Math.max(1.2,(R-L)/n*0.55).toFixed(1)}"/>`).join('');
+
+  const cums=S1.rows.filter(r=>r.cum!=null).map(r=>r.cum);
+  let lower='';
+  if(cums.length<2){
+    lower=`<text x="${(L+R)/2}" y="${(BOT[0]+BOT[1])/2}" text-anchor="middle" font-size="12" fill="var(--ink-3)">אין נתונים</text>`;
+  } else {
+    const cl=Math.min(0,...cums), chh=Math.max(0,...cums), cs=(chh-cl)||1;
+    const CY=v=>BOT[1]-((v-cl)/cs)*(BOT[1]-BOT[0]);
+    let dpath='', open=false;
+    S1.rows.forEach((r,i)=>{
+      if(r.cum==null){ open=false; return; }
+      dpath += (open?' L ':' M ')+X(i).toFixed(1)+' '+CY(r.cum).toFixed(1);
+      open=true;
+    });
+    const last=S1.rows.filter(r=>r.cum!=null).pop();
+    const li=S1.rows.indexOf(last);
+    const over=S1.cum>0;
+    lower=`<line x1="${L}" y1="${CY(0).toFixed(1)}" x2="${R}" y2="${CY(0).toFixed(1)}" stroke="var(--line)"/>
+      <path d="${dpath}" fill="none" stroke="var(--z2-ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+      <circle cx="${X(li).toFixed(1)}" cy="${CY(S1.cum).toFixed(1)}" r="3.5" fill="${over?'var(--amber)':'var(--z2-ink)'}"/>
+      <text x="${(X(li)-6).toFixed(1)}" y="${(CY(S1.cum)-7).toFixed(1)}" text-anchor="end" font-size="11" font-weight="700"
+        fill="${over?'var(--amber)':'var(--z2-ink)'}">${over?'+':''}${Math.round(S1.cum)}</text>`;
+  }
+
+  return `<svg class="ch" viewBox="0 0 ${CW} ${H}" role="img"
+      aria-label="פרק בין שתי בדיקות ${an.n}: הערכים למעלה, החוב המצטבר מול היעד למטה">
+    ${goal?`<line x1="${L}" y1="${Y(goal).toFixed(1)}" x2="${R}" y2="${Y(goal).toFixed(1)}"
+      stroke="var(--ink-3)" stroke-width="1" stroke-dasharray="4 4"/>
+      <text x="${R}" y="${(Y(goal)-5).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--ink-3)">יעד ${goal}</text>`:''}
+    <line x1="${X(0).toFixed(1)}" y1="${Y(v1).toFixed(1)}" x2="${X(n).toFixed(1)}" y2="${Y(v2).toFixed(1)}"
+      stroke="var(--ink-3)" stroke-width="1" stroke-dasharray="2 5" opacity=".65"/>
+    <circle cx="${X(0).toFixed(1)}" cy="${Y(v1).toFixed(1)}" r="4" fill="var(--z1-ink)"/>
+    <text x="${(X(0)-7).toFixed(1)}" y="${(Y(v1)+4).toFixed(1)}" text-anchor="end" font-size="11.5" font-weight="700" fill="var(--z1-ink)">${v1}</text>
+    <circle cx="${X(n).toFixed(1)}" cy="${Y(v2).toFixed(1)}" r="5" fill="${vcol}"/>
+    <text x="${(X(n)+7).toFixed(1)}" y="${(Y(v2)+4).toFixed(1)}" font-size="12.5" font-weight="700" fill="${vcol}">${v2}</text>
+    <text x="${X(0).toFixed(1)}" y="${STRIP+18}" text-anchor="middle" font-size="10" fill="var(--ink-3)">${heShort(S1.from.date)}</text>
+    <text x="${X(n).toFixed(1)}" y="${STRIP+18}" text-anchor="middle" font-size="10" fill="var(--ink-3)">${heShort(S1.to.date)}</text>
+    ${strip}${lower}
+  </svg>`;
+}
+
+/* ---------- חלון הספיגה ----------
+   Minutes between the waking dose and the first bite, against the 45 the drug
+   needs. The phone records neither end of it, so nothing else can draw it. */
+function windowSeries(n=30){
+  const out=[];
+  for(let i=n-1;i>=0;i--){
+    const d=dayAdd(today(),-i), x=S.days[d];
+    let mins=null;
+    if(x && x.mealAt && x.mealAt.breakfast && x.meds){
+      const wake=MEDS.filter(m=>m.slot==='wake').map(m=>x.meds[m.id]).filter(Boolean).sort();
+      if(wake.length){
+        const toM=t=>(+t.slice(0,2))*60+(+t.slice(3,5));
+        mins=toM(x.mealAt.breakfast)-toM(wake[0]);
+        if(mins<0||mins>600) mins=null;
+      }
+    }
+    out.push({d,mins});
+  }
+  return out;
+}
+function chWindow(h=150){
+  const rows=windowSeries(30), got=rows.filter(r=>r.mins!=null);
+  if(got.length<2) return `<div class="empty">אין עדיין מספיק ימים עם שתי השעות.<br>
+    החלון נמדד מהרגע שסימנת את תרופת הבוקר ועד שסימנת שאכלת. מהיום זה נרשם.</div>`;
+  const L=24, R=CW-18, T=18, B=h-26;
+  const hi=Math.max(SEP_MIN+20,...got.map(r=>r.mins));
+  const X=i=>R-(i/(rows.length-1))*(R-L);           /* oldest on the right */
+  const Y=v=>B-(v/hi)*(B-T);
+  const marks=rows.map((r,i)=>{
+    const x=X(i).toFixed(1);
+    if(r.mins==null) return `<circle cx="${x}" cy="${B+9}" r="1.6" fill="var(--line)"/>`;
+    const ok=r.mins>=SEP_MIN;
+    return `<circle cx="${x}" cy="${Y(r.mins).toFixed(1)}" r="3.2" fill="${ok?'var(--z2-ink)':'var(--amber)'}"/>`;
   }).join('');
-  let lbl=rows.map((r,i)=>`<text x="${X(i).toFixed(1)}" y="${h-5}" text-anchor="middle" font-size="10" fill="var(--ink-3)">${HE_D[new Date(r.d+'T12:00').getDay()][0]}</text>`).join('');
-  return `<svg class="ch" viewBox="0 0 ${CW} ${h}" role="img" aria-label="עמודות לפי יום">
-    <line x1="${L}" x2="${CW-R}" y1="${T+ph}" y2="${T+ph}" stroke="var(--line)"/>
-    <text x="${L-6}" y="${T+8}" text-anchor="end" font-size="10.5" fill="var(--ink-3)">${round(max,1)}${unit}</text>
-    ${bars}${lbl}</svg>`;
+  const labTsh=(S.labs||[]).filter(p=>p.vals&&p.vals.tsh!=null)
+    .sort((a,b)=>a.date<b.date?1:-1).slice(0,2)
+    .map(p=>`${heShort(p.date)} · TSH <tspan font-weight="700">${p.vals.tsh}</tspan>`);
+  const miss=got.filter(r=>r.mins<SEP_MIN).length;
+  return `<svg class="ch" viewBox="0 0 ${CW} ${h}" role="img" aria-label="ההפרדה בין תרופת הבוקר לארוחה מול ${SEP_MIN} דקות">
+    <line x1="${L}" y1="${Y(SEP_MIN).toFixed(1)}" x2="${R}" y2="${Y(SEP_MIN).toFixed(1)}"
+      stroke="var(--ink-3)" stroke-width="1" stroke-dasharray="4 4"/>
+    <text x="${R}" y="${(Y(SEP_MIN)-5).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--ink-3)">${SEP_MIN} דק׳</text>
+    <line x1="${L}" y1="${B}" x2="${R}" y2="${B}" stroke="var(--line)"/>
+    ${marks}
+    ${labTsh.map((t,i)=>`<text x="${L}" y="${T+2+i*13}" font-size="10" fill="var(--ink-3)">${t}</text>`).join('')}
+    <text x="${R}" y="${h-6}" text-anchor="end" font-size="10" fill="${miss?'var(--amber)':'var(--z2-ink)'}">
+      ${miss?miss+' ימים מתחת לחלון':'כל הימים בתוך החלון'}</text>
+  </svg>`;
 }
 function chDots(rows,h=58){
   const L=34,R=10,pw=CW-L-R,n=rows.length;
@@ -1585,9 +1725,6 @@ function vWeek(){
       <div class="stat"><div class="v">${got.length?out:'<span class="nodata">אין</span>'}</div><div class="l">ימים מעל הטווח</div></div>
       <div class="stat"><div class="v">${ds.reduce((a,d)=>a+(S.days[d]?.symptoms?.length||0),0)}</div><div class="l">תסמינים</div></div>
     </div></div></div>`;
-  h+=`<div class="zone z-measure"><div class="z-head">שינה</div><div class="inner">${chBars(sl,118,'var(--z1-ink)','ש׳')}</div></div>`;
-  const hv=ds.map(d=>({d,v:S.days[d]?.metrics?.hrv??null}));
-  h+=`<div class="zone z-measure"><div class="z-head">HRV</div><div class="inner">${chRHR(hv,130)}</div></div>`;
   h+=`<div class="zone z-food"><div class="z-head">עמידה בעוגני האוכל</div><div class="inner">
     <div class="legend"><span><i style="background:var(--green)"></i>אכלתי</span><span><i style="background:var(--amber)"></i>שיניתי</span><span><i style="background:var(--line)"></i>דילגתי או ריק</span></div>
     ${chDots(seriesMeals(ds))}</div></div>`;
@@ -1636,10 +1773,6 @@ function vMonth(){
       <div style="font-size:12px;color:var(--terra-deep);margin-top:2px">${S.directive.kind==='rest'?'לפי ההנחיה הפעילה':'ימים שבוצעו'}</div></div>
   </div>`;
 
-  const wt=ds.map(d=>({d,v:S.days[d]?.metrics?.weight??null}));
-  const ft=ds.map(d=>({d,v:S.days[d]?.metrics?.fat??null}));
-  h+=`<div class="zone z-measure"><div class="z-head">משקל</div><div class="inner">${chRHR(wt,130)}</div></div>`;
-  h+=`<div class="zone z-measure"><div class="z-head">אחוז שומן</div><div class="inner">${chRHR(ft,130)}</div></div>`;
   h+=`<div class="sec">בדיקות דם</div>`;
   if(!S.labs.length){
     h+=`<div class="card"><div class="empty">אין נתונים<br>העלה או הזן בדיקה כדי להתחיל לעקוב אחרי היעדים</div>
@@ -1678,12 +1811,6 @@ function vArchive(){
   const agg=aggregate(ds,arcRes);
   h+=`<div class="zone z-measure" style="margin-bottom:10px"><div class="z-head">דופק מנוחה</div>
     <div class="inner">${chRHR(agg.map(a=>({d:a.d,v:a.rhr})),150)}</div></div>`;
-  h+=`<div class="zone z-measure" style="margin-bottom:10px"><div class="z-head">שינה</div>
-    <div class="inner">${chBars(agg.map(a=>({d:a.d,v:a.sleep})),110,'var(--blue)','ש׳')}</div></div>`;
-  h+=`<div class="zone z-food" style="margin-bottom:10px"><div class="z-head">מים</div>
-    <div class="inner">${chBars(agg.map(a=>({d:a.d,v:a.water?a.water/1000:null})),110,'var(--green)','L')}</div></div>`;
-  h+=`<div class="zone z-move" style="margin-bottom:10px"><div class="z-head">תסמינים</div>
-    <div class="inner">${chBars(agg.map(a=>({d:a.d,v:a.sym||null})),100,'var(--terra)','')}</div></div>`;
 
   if(S.labs.length){
     h+=`<div class="sec">בדיקות דם על אותו ציר</div><div class="card">
@@ -1877,6 +2004,17 @@ function zoneData(){
       return row(k,a?a.n:k,a?a.u:'');}).join('')
       :'<div class="empty">אין עדיין פאנל.<br>בלי ערכים כל היעדים הם ברירת מחדל כללית ולא שלך.</div>'}
 
+    <div class="sec">פרק · ${(ANALYTES.find(a=>a.k===dataK)||{}).n}</div>
+    <div class="seg" style="margin-bottom:8px">${Object.keys(DRIVER).map(k=>{
+      const a=ANALYTES.find(x=>x.k===k)||{n:k};
+      return `<button data-act="dataK" data-v="${k}" class="${dataK===k?'on':''}">${a.n}</button>`;}).join('')}</div>
+    ${chChapter(dataK)}
+    <div class="hint">הציר הוא המרווח בין שתי הבדיקות. למעלה שני הערכים מול היעד, והקו המקווקו ביניהם הוא מה שלא נמדד. באמצע רצועת הנוכחות: יום מלא הוא יום שתיעדת. למטה ${DRIVER_N[DRIVER[dataK]]} שנצבר מעל או מתחת ליעד היומי לאורך אותו פרק.${GOAL_WHY[dataK]?' '+GOAL_WHY[dataK]:''}</div>
+
+    <div class="sec">חלון הספיגה</div>
+    ${chWindow()}
+    <div class="hint">מהרגע שסימנת את תרופת הבוקר ועד שסימנת שאכלת, מול ${SEP_MIN} הדקות שהתרופה צריכה. נקודה כהה מתחת לקו היא יום שהחלון נסגר מוקדם מדי. ערכי TSH בשוליים, כדי לראות אם יש קשר.</div>
+
     ${t.flags.length?`<div class="sec">מה שווה להעלות מול הרופא</div>
       ${t.flags.map(f=>`<div class="insight">${f}</div>`).join('')}`:''}
 
@@ -2028,12 +2166,44 @@ const RECIPE={
  f16:['saladveg','cheese','tahini'], f17:['soupveg','lentils'], f18:['eggs','saladveg','crackers'],
  f19:['whitefish','steamveg'], f20:['yogurt','saladveg','bread']
 };
+/* The week's menu is one plan, not seven independent days.
+   It is built once, held in state, and rebuilt when the week rolls over or
+   when the bank changes under it. Anything set by hand in S.menu still wins. */
+function weekPlan(force){
+  const start=today();
+  const sig=allFoods().length+':'+(S.foodOff||[]).length+':'+(S.fav||[]).length;
+  const w=S.weekPlan;
+  if(!force && w && w.start===start && w.sig===sig) return w.picks;
+  const picks={}, placed={};
+  for(let i=0;i<7;i++){
+    const dd=dayAdd(start,i);
+    picks[dd]={};
+    SLOTS.forEach(([sl])=>{
+      const extra={};
+      for(const id in placed) extra[id]=Math.max(0,i-placed[id]);
+      const f=pickFood(dd,sl,extra);
+      picks[dd][sl]=f.id;
+      if(f.id!=='none') placed[f.id]=i;
+    });
+  }
+  S.weekPlan={start,sig,picks}; save();
+  return picks;
+}
+function weekDish(dd,sl){
+  const byId=id=>allFoods().find(f=>f.id===id);
+  const x=S.days[dd];
+  if(x&&x.meals&&x.meals[sl+'_pick']) return pickFood(dd,sl);
+  if(S.menu[dd]&&S.menu[dd][sl]) return pickFood(dd,sl);
+  const id=(weekPlan()[dd]||{})[sl];
+  const f=id&&byId(id);
+  return f?withReason(f,null):pickFood(dd,sl);
+}
 function weekList(){
   const need={};
   for(let i=0;i<7;i++){
     const dd=dayAdd(today(),i);
     SLOTS.forEach(([sl])=>{
-      const f=pickFood(dd,sl); const r=RECIPE[f.id]||f.ing||[];
+      const f=weekDish(dd,sl); const r=RECIPE[f.id]||f.ing||[];
       r.forEach(k=>{ if(ING[k]) need[k]=(need[k]||0)+1; });
     });
   }
@@ -2076,6 +2246,7 @@ function shopText(){
   return out.join('\n');
 }
 
+let dataK='ldl';
 let menuTab='week';
 function sheetMenu(tab){
   if(tab) menuTab=tab;
@@ -2090,14 +2261,15 @@ function sheetMenu(tab){
       const dow=HE_D[new Date(dd+'T12:00').getDay()];
       h+=`<div style="margin:14px 0 4px;font-size:13px;font-weight:700;color:var(--ink-3)">${i===0?'היום':dow} · ${heShort(dd)}</div>`;
       SLOTS.forEach(([sl,nm])=>{
-        const f=pickFood(dd,sl);
+        const f=weekDish(dd,sl);
         const planned=S.menu[dd]&&S.menu[dd][sl];
         h+=`<div class="menu-row"><div class="dy">${nm}</div>
           <div class="ms">${f.n}<div class="sl">${f.p||''}${planned?' · נקבע':''}</div></div>
           <button class="btn sm" data-act="setMenu" data-d="${dd}" data-sl="${sl}">החלף</button></div>`;
       });
     }
-    h+=`<div class="hint" style="margin-top:14px">מה שלא קבעת ידנית נבחר אוטומטית, עם עדיפות למה שסימנת כמועדף.</div>`;
+    h+=`<div class="btns" style="margin-top:16px"><button class="btn btn-soft" data-act="reweek" style="flex:1">בנה שבוע מחדש</button></div>
+      <div class="hint" style="margin-top:10px">השבוע נבנה כמקשה אחת, לא יום-יום, כדי שלא תאכל את אותו דבר שבע פעמים. מה שקבעת ידנית נשאר.</div>`;
   } else {
     SLOTS.forEach(([sl,nm])=>{
       const pool=FOOD.concat(S.foods||[]).filter(f=>f.slot===sl);
@@ -2139,7 +2311,7 @@ function sheetPickMenu(dd,sl){
 
 
 /* ---------- Health Connect, native Android ---------- */
-const BUILD='2026-12-20_0929';
+const BUILD='2026-12-20_1201';
 const REPO='shayltd/health-mentor';
 const APK_URL=`https://github.com/${REPO}/releases/download/latest/health-mentor.apk`;
 
@@ -2457,7 +2629,13 @@ function act(ds,el){
       const mslot=SLOTS.some(sl=>sl[0]===ds.slot)?ds.slot:'bridge';
       const offered=pickFood(d,mslot);
       if(offered&&offered.id!=='none'){ x.chosen=x.chosen||{}; x.chosen[ds.slot]=offered.id; }
-      x.meals[ds.slot]=ds.v; save(); render();
+      x.meals[ds.slot]=ds.v;
+      /* the clock time, not just the status: the separation window is the one thing
+         no fitness app can see, and it cannot be reconstructed after the fact */
+      x.mealAt=x.mealAt||{};
+      if(ds.v==='ate') x.mealAt[ds.slot]=new Date().toTimeString().slice(0,5);
+      else delete x.mealAt[ds.slot];
+      save(); render();
       toast(ds.v==='ate'?'נרשם שאכלת':'נרשם שדילגת',()=>{ if(prev) x.meals[ds.slot]=prev; else delete x.meals[ds.slot]; });
       break;}
     case 'applyDec':{
@@ -2618,6 +2796,8 @@ function act(ds,el){
           openSheet(`<h3>רשימת קניות</h3><textarea style="min-height:280px" readonly>${t}</textarea>`);});
       break;}
     case 'menu': sheetMenu('week'); break;
+    case 'dataK': dataK=ds.v; zoneData(); break;
+    case 'reweek': weekPlan(true); sheetMenu('week'); toast('השבוע נבנה מחדש'); break;
     case 'bank': sheetMenu('bank'); break;
     case 'menuTab': sheetMenu(ds.v); break;
     case 'setMenu': sheetPickMenu(ds.d,ds.sl); break;
