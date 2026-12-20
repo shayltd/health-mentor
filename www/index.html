@@ -1,35 +1,3 @@
-function trainingToday(d){
-  // a red symptom stops movement today, whatever the plan says
-  if(typeof hasRed==='function' && hasRed(d))
-    return {state:'stopped', title:'אין אימון היום',
-      why:'נרשם סימן אזהרה. אימון מתחדש רק אחרי שרופא בדק את זה, לא אחרי שהתסמין חלף.'};
-  const c=activeConstraints().find(c=>c.noExertion);
-  if(c) return {state:'blocked', title:'אין פעילות היום',
-    why:`${c.n}, מ-${heShort(c.setOn)}. לא אציע תנועה עד שתסמן שהאילוץ הוסר.`, constraint:c};
-
-  const b=curBlock();
-  if(!b) return {state:'blocked', title:'אין תוכנית מתאימה לתקרה הנוכחית',
-    why:`תקרת דופק ${hrCeiling()} נמוכה מכדי לבצע תרגיל כלשהו בבנק בבטחה. זו לא תקלה, זו התקרה עושה את עבודתה.`};
-
-  if(!S.plan.training.unlockedOn){ S.plan.training.unlockedOn=d; S.plan.training.startedOn=d; save(); }
-  const x=day(d), nw=sessionsThisWeek(d), ceil=hrCeiling();
-
-  // a short night or a night on call takes the session off the table entirely
-  const sl=x.metrics?.sleep;
-  if(sl!=null && sl<6) return {state:'rest', title:'היום בלי אימון',
-    why:`${sl.toFixed(1)} שעות שינה. אחרי לילה קצר האימון יורד לגמרי ולא מצטמצם.`, block:b};
-
-  if(x.move==='done') return {state:'done', title:'האימון בוצע', why:`זה ${nw} מתוך ${SESSIONS_PER_WEEK} השבוע.`, block:b};
-  if(x.move==='stopped') return {state:'done', title:'האימון נקטע',
-    why:'נרשם. אימון שנקטע הוא המידע הכי שימושי שיש, והוא יעלה בפגישה הבאה.', block:b};
-  if(nw>=SESSIONS_PER_WEEK) return {state:'rest', title:'מנוחה מתוכננת',
-    why:`כבר השלמת ${nw} אימונים השבוע. יום בלי אימון כוח הוא חלק מהתוכנית.`, block:b};
-  if(S.days[dayAdd(d,-1)]?.move==='done' && nw>0) return {state:'rest', title:'יום התאוששות',
-    why:'אימנת אתמול. השריר מתחזק במנוחה שבין האימונים.', block:b};
-  return {state:'go', title:`שלב ${b.n} · ${b.name}`, why:b.aim, block:b,
-    left:SESSIONS_PER_WEEK-nw, ceiling:ceil, aerobic:b.aerobic};
-}
-
 <!DOCTYPE html>
 <html lang="he" dir="rtl">
 <head>
@@ -844,19 +812,34 @@ function rhrAlert(){
 
 /* What the plan asks of today, and why. */
 function trainingToday(d){
+  // a red symptom stops movement today, whatever the plan says
+  if(typeof hasRed==='function' && hasRed(d))
+    return {state:'stopped', title:'אין אימון היום',
+      why:'נרשם סימן אזהרה. אימון מתחדש רק אחרי שרופא בדק את זה, לא אחרי שהתסמין חלף.'};
   const c=activeConstraints().find(c=>c.noExertion);
   if(c) return {state:'blocked', title:'אין פעילות היום',
     why:`${c.n}, מ-${heShort(c.setOn)}. לא אציע תנועה עד שתסמן שהאילוץ הוסר.`, constraint:c};
+
+  const b=curBlock();
+  if(!b) return {state:'blocked', title:'אין תוכנית מתאימה לתקרה הנוכחית',
+    why:`תקרת דופק ${hrCeiling()} נמוכה מכדי לבצע תרגיל כלשהו בבנק בבטחה. זו לא תקלה, זו התקרה עושה את עבודתה.`};
+
   if(!S.plan.training.unlockedOn){ S.plan.training.unlockedOn=d; S.plan.training.startedOn=d; save(); }
-  const b=curBlock(), x=day(d), nw=sessionsThisWeek(d);
-  const ceil=hrCeiling();
+  const x=day(d), nw=sessionsThisWeek(d), ceil=hrCeiling();
+
+  // a short night or a night on call takes the session off the table entirely
+  const sl=x.metrics?.sleep;
+  if(sl!=null && sl<6) return {state:'rest', title:'היום בלי אימון',
+    why:`${sl.toFixed(1)} שעות שינה. אחרי לילה קצר האימון יורד לגמרי ולא מצטמצם.`, block:b};
+
   if(x.move==='done') return {state:'done', title:'האימון בוצע', why:`זה ${nw} מתוך ${SESSIONS_PER_WEEK} השבוע.`, block:b};
-  const yest=S.days[dayAdd(d,-1)]?.move==='done';
+  if(x.move==='stopped') return {state:'done', title:'האימון נקטע',
+    why:'נרשם. אימון שנקטע הוא המידע הכי שימושי שיש, והוא יעלה בפגישה הבאה.', block:b};
   if(nw>=SESSIONS_PER_WEEK) return {state:'rest', title:'מנוחה מתוכננת',
-    why:`כבר השלמת ${nw} אימונים השבוע. יום ללא אימון כוח הוא חלק מהתוכנית, לא פספוס.`, block:b};
-  if(yest && nw>0) return {state:'rest', title:'יום התאוששות',
-    why:'אימנת אתמול. שרירי הליבה מתחזקים במנוחה שבין האימונים.', block:b};
-  return {state:'go', title:`בלוק ${b.n} · ${b.name}`, why:b.aim, block:b,
+    why:`כבר השלמת ${nw} אימונים השבוע. יום בלי אימון כוח הוא חלק מהתוכנית.`, block:b};
+  if(S.days[dayAdd(d,-1)]?.move==='done' && nw>0) return {state:'rest', title:'יום התאוששות',
+    why:'אימנת אתמול. השריר מתחזק במנוחה שבין האימונים.', block:b};
+  return {state:'go', title:`שלב ${b.n} · ${b.name}`, why:b.aim, block:b,
     left:SESSIONS_PER_WEEK-nw, ceiling:ceil, aerobic:b.aerobic};
 }
 
@@ -1688,8 +1671,9 @@ function sheetTargets(){
 function sheetSettings(){
   openSheet(`<h3>הגדרות</h3><div class="sub">זו פגישת הייעוץ. מה שתכתוב כאן קובע איך נבנה היום</div>
    <div class="inner" style="margin-top:14px">
-     <div class="row"><div class="ttl" style="font-size:15px">גרסה <span class="ltr">${BUILD}</span></div>
-       <button class="btn sm" data-act="checkUpd">בדוק עדכון</button></div>
+     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+       <div style="font-size:14px;font-weight:600;min-width:0">גרסה <span class="ltr">${BUILD}</span></div>
+       <button class="btn sm" data-act="checkUpd" style="flex:none">בדוק עדכון</button></div>
      <div class="hint" id="updLine">${NATIVE?'':'בדפדפן אין צורך בעדכון, הדף תמיד עדכני.'}</div>
    </div>
    <button class="btn btn-soft" data-act="meds" style="width:100%;margin-top:14px">התרופות שלי (${MEDS.length})</button>
@@ -1872,7 +1856,7 @@ function sheetPickMenu(dd,sl){
 
 
 /* ---------- Health Connect, native Android ---------- */
-const BUILD='2026-12-19_1905';
+const BUILD='2026-12-20_0830';
 const REPO='shayltd/health-mentor';
 const APK_URL=`https://github.com/${REPO}/releases/download/latest/health-mentor.apk`;
 
@@ -1899,7 +1883,7 @@ async function checkUpdate(silent){
     if(!a){ say('לא נמצאה גרסה להורדה.'); return; }
     const pub=new Date(a.updated_at), mine=buildDate();
     const d=pub.toLocaleDateString('he-IL')+' '+pub.toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});
-    if(mine && pub.getTime()<=mine.getTime()+6e4){
+    if(mine && pub.getTime()<=mine.getTime()+9e5){
       say(`אתה על הגרסה האחרונה (${BUILD}).`);
       if(!silent) toast('אין עדכון');
       return;
