@@ -134,7 +134,7 @@ header{display:flex;align-items:flex-start;justify-content:space-between;padding
 .pill-icon.send{background:var(--z1);color:var(--z1-ink)}
 .pill-icon.rec{background:var(--red);color:#fff;animation:pulse 1.1s infinite}
 @keyframes pulse{50%{opacity:.55}}
-.tabs{display:grid;grid-template-columns:repeat(4,1fr);padding-top:2px}
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);padding-top:2px}
 .nv{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:13px;font-weight:500;
   color:var(--ink-3);padding:6px 0;min-height:44px}
 .nv.on{color:var(--ink);font-weight:700}
@@ -252,9 +252,8 @@ svg.ch{display:block;width:100%;height:auto;overflow:visible}
   <div id="dockVoice"></div>
   <nav class="tabs">
     <button class="nv on" data-v="today">היום<span class="dot"></span></button>
-    <button class="nv" data-v="week">שבוע<span class="dot"></span></button>
-    <button class="nv" data-v="month">חודש<span class="dot"></span></button>
-    <button class="nv" data-v="archive">ארכיון<span class="dot"></span></button>
+    <button class="nv" data-v="visit">פגישה<span class="dot"></span></button>
+    <button class="nv" data-v="history">היסטוריה<span class="dot"></span></button>
   </nav>
 </footer>
 
@@ -277,6 +276,7 @@ const ICONS={
  bulb:'<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5M9 18h6M10 22h4"/>',
  file:'<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v5h5M16 13H8M16 17H8M10 9H8"/>',
  settings:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9c.14.63.67 1.1 1.31 1.1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>',
+ check:'<path d="M20 6 9 17l-5-5"/>',
  send:'<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
  pill:'<path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z"/><path d="m8.5 8.5 7 7"/>',
  check:'<path d="M4 12l5 5L20 6"/>'
@@ -1231,7 +1231,7 @@ function render(){
     <button class="pill-icon" id="mic" aria-label="הקלטה">${ic('mic')}</button>
     <input id="noteIn" placeholder="הערה קולית או קצרה...">
     <button class="pill-icon send" data-act="note" aria-label="שליחה">${ic('send')}</button></div>`:'';
-  app.innerHTML = view==='today'?vToday():view==='week'?vWeek():view==='month'?vMonth():vArchive();
+  app.innerHTML = view==='today'?vToday():view==='visit'?vVisit():vHistory();
   bind();
 }
 
@@ -1278,7 +1278,7 @@ function vToday(){
   else if(m.rhr>base+4) gcap='מעל הטווח האישי';
   else gcap='דופק מנוחה יציב';
 
-  h+=`<section class="duo">
+  const duoHtml=`<section class="duo">
     <div class="card z-measure hr-card">
       <span class="corner">${ic('heart')}</span>
       <div class="gauge-wrap">
@@ -1309,6 +1309,16 @@ function vToday(){
       <div class="hr-caption">${S.sync.last?'עודכן '+S.sync.last:'הקש להזנה ידנית'}</div>
     </div>
   </section>`;
+
+
+  /* the appointment, when it is due, sits above everything */
+  if(typeof visitDue==='function' && visitDue() && S.visit?.doneOn!==today()){
+    const w=unstable();
+    h+=`<button class="card z-measure" data-v="visit" data-act="goVisit" style="width:100%;text-align:right;display:block;margin-bottom:2px">
+      <div class="z-head">${ic('heart')}הגיע הזמן לפגישה</div>
+      <div class="anchor-title" style="font-size:18px">נעבור על התקופה</div>
+      <div class="anchor-sub">${w?'הקדמתי אותה כי '+w+'.':'בערך שלוש דקות.'}</div></button>`;
+  }
 
   const cur=currentAnchor(d);
   const wake=parseT(x.wake||S.profile.wakeDefault);
@@ -1361,6 +1371,8 @@ function vToday(){
     </div>
   </section>`;
 
+  h+=duoHtml;
+
   const tr=trainingToday(d);
   h+=`<section class="card z-move">
     <div class="zone-tag">${ic('standing')}אימון · ${
@@ -1391,30 +1403,6 @@ function vToday(){
     h+=`<button class="btn btn-soft" data-act="liftConstraint" data-id="${tr.constraint.id}">הרופא אישר, האילוץ הוסר</button>`;
   h+=`</section>`;
 
-  /* collapsible day line */
-  h+=`<div class="card" style="padding:0">
-    <button class="toggle-row" data-act="tl" style="width:100%">${S.timeline?'הסתר את ציר היום':'הצג את ציר היום'}</button>`;
-  if(S.timeline){
-    h+=`<div style="padding:0 14px 12px">`;
-    a.forEach(an=>{
-      const key=an.kind==='meal'?(an.slot==='bridge'?an.id:an.slot):null;
-      const st=key?x.meals[key]:(MEDS.filter(m2=>m2.slot===an.slot).every(m2=>x.meds[m2.id])?'ate':null);
-      const mark=st==='ate'?'✓':st==='skipped'?'–':st==='changed'?'~':'';
-      const live=an.id===cur.id;
-      h+=`<div class="list-row" style="padding:7px 0">
-        <div class="k" style="font-size:13.5px;font-weight:${live?'700':'400'};color:${live?'var(--ink)':'var(--ink-2)'}">${an.title}</div>
-        <div class="v2" style="font-size:13px">${mark} ${fmtT(an.t)}</div></div>`;
-    });
-    h+=`</div>`;
-  }
-  h+=`</div>`;
-
-  if(x.symptoms.length) h+=`<div class="card" style="margin-top:10px"><div style="font-size:12.5px;font-weight:700;color:var(--ink-3);margin-bottom:6px">תסמינים שדווחו היום</div>
-    ${x.symptoms.map(s=>`<div class="list-row"><div class="k">${s.n}</div><div class="v2">${s.t}</div></div>`).join('')}</div>`;
-  if(x.notes.length) h+=`<div class="card" style="margin-top:10px"><div style="font-size:12.5px;font-weight:700;color:var(--ink-3);margin-bottom:6px">הערות</div>
-    ${x.notes.map(n=>`<div class="list-row"><div class="k" style="font-weight:400;font-size:14px">${n.txt}</div><div class="v2">${n.t}</div></div>`).join('')}</div>`;
-
-  h+=`<button class="btn btn-soft" data-act="quick" style="width:100%;margin-top:2px">עדכון מהיר</button>`;
   return h;
 }
 
@@ -1427,6 +1415,131 @@ function seriesRHR(ds){ return ds.map(d=>({d,v:S.days[d]?.metrics?.rhr??null}));
 function seriesSleep(ds){ return ds.map(d=>({d,v:S.days[d]?.metrics?.sleep??null})); }
 function seriesMeals(ds){ return ds.map(d=>{const x=S.days[d]; if(!x) return {d,v:null};
   return {d,v:['breakfast','lunch','dinner'].map(s=>x.meals?.[s]||'none')};}); }
+
+/* ===================================================================
+   THE APPOINTMENT
+   Three acts, one screen at a time: what I saw, what only you can tell me,
+   what changes. It can be left and resumed, and it can decide without him.
+   =================================================================== */
+function visitState(){
+  S.visit=S.visit||{step:0, answers:{}, from:null, doneOn:null};
+  if(!S.visit.from) S.visit.from=dayAdd(today(),-visitWindow());
+  return S.visit;
+}
+/* frequent at first, spacing out as things settle, tightening when ground moves */
+function visitWindow(){
+  const since=S.plan.started?Math.floor((new Date(today())-new Date(S.plan.started))/864e5):0;
+  if(unstable()) return 7;
+  if(since<42) return 7;
+  if(since<120) return 10;
+  return 14;
+}
+function unstable(){
+  const lab=[...(S.labs||[])].sort((a,b)=>a.date<b.date?1:-1)[0];
+  if(lab && (new Date(today())-new Date(lab.date))/864e5 < 14) return 'בדיקת דם חדשה';
+  const tr=rhrTrend(today());
+  if(tr!=null && tr>rhrAlert()) return 'דופק המנוחה עלה';
+  const c=activeConstraints().find(c=>c.setOn && (new Date(today())-new Date(c.setOn))/864e5<14);
+  if(c) return 'הנחיה רפואית חדשה';
+  return null;
+}
+function visitDue(){
+  const last=S.plan.lastReview;
+  if(!last) return true;
+  return (new Date(today())-new Date(last))/864e5 >= visitWindow();
+}
+
+/* what the data says, in sentences, before anything is asked */
+function observations(){
+  const n=weekStats(today(),0), o=[];
+  const tr=rhrTrend(today());
+  if(n.n.rhr!=null) o.push(`דופק המנוחה בממוצע ${Math.round(n.n.rhr)}${tr!=null?(tr>0?`, עלה ב-${tr}`:tr<0?`, ירד ב-${Math.abs(tr)}`:', יציב'):''}.`);
+  if(n.n.sleep!=null) o.push(`ישנת בממוצע ${n.n.sleep.toFixed(1)} שעות.`);
+  const kg=bodyKg(), rate=weeklyWeightRate(today());
+  if(kg!=null) o.push(`המשקל ${kg} ק"ג${rate!=null&&Math.abs(rate)>0.05?`, ${rate>0?'יורד':'עולה'} בקצב ${Math.abs(rate).toFixed(2)} ק"ג לשבוע`:', בלי שינוי משמעותי'}.`);
+  const sk=Object.entries(n.skips).sort((a,b)=>b[1]-a[1])[0];
+  if(sk && sk[1]>=2) o.push(`ה${slotName(sk[0])} לא נאכל ${sk[1]} פעמים.`);
+  if(!exertionBlocked()) o.push(`${n.sessions===0?'לא היו אימונים':n.sessions===1?'היה אימון אחד':n.sessions+' אימונים'} בתקופה.`);
+  if(!o.length) o.push('אין עדיין מספיק נתונים כדי לומר משהו על התקופה.');
+  return o.slice(0,4);
+}
+
+/* only what a rule could not settle gets asked */
+function visitQuestions(){
+  const n=weekStats(today(),0), q=[];
+  const days=Object.keys(S.days).filter(d=>d>=visitState().from);
+  const logged=days.filter(d=>Object.keys(S.days[d].meals||{}).length>=3).length;
+  q.push({id:'cal', t:`הנחתי שאכלת לפי התוכנית ב-${logged} מתוך ${days.length||1} ימים. קרוב?`,
+          a:['קרוב','פחות מזה','יותר מזה','לא זוכר']});
+  const sk=Object.entries(n.skips).sort((a,b)=>b[1]-a[1])[0];
+  if(sk && sk[1]>=2) q.push({id:'skip', t:`ה${slotName(sk[0])} לא נאכל ${sk[1]} פעמים. מה קרה שם?`,
+          a:['הייתי בשטח','לא התחשק','לא היה לי מה','שכחתי']});
+  if(!exertionBlocked() && n.sessions<SESSIONS_PER_WEEK)
+    q.push({id:'train', t:'מה עצר את האימונים?', a:['לא היה זמן','הרגשתי שזה כבד','לא התחשק','הרופא אמר לעצור']});
+  const off=days.reduce((a,d)=>a+((S.days[d].offplan||[]).length),0);
+  if(off) q.push({id:'off', t:`סימנת ${off} פעמים "אכלתי משהו אחר". זה קורה כל שבוע או שהיה חד פעמי?`,
+          a:['כל שבוע','חד פעמי','משהו באמצע']});
+  q.push({id:'want', t:'מה תעדיף שנשנה בתקופה הקרובה?',
+          a:['את האוכל','את האימון','כלום, זה עובד']});
+  return q.slice(0,5);
+}
+
+function vVisit(){
+  const v=visitState(), qs=visitQuestions(), rv=weeklyReview(today());
+  const days=Math.max(1,Math.round((new Date(today())-new Date(v.from))/864e5));
+  const total=qs.length+2;
+
+  if(v.doneOn===today()){
+    return `<div class="card z-measure" style="margin-bottom:14px">
+      <div class="z-head">${ic('check')}הפגישה נסגרה היום</div>
+      <div class="anchor-title">עד הפגישה הבאה</div>
+      <div style="margin-top:12px">${(v.decided||[]).map(t=>`<div class="insight">${t}</div>`).join('')||'<div class="sub">לא שונה כלום.</div>'}</div>
+      <div class="hint">הפגישה הבאה בעוד ${visitWindow()} ימים${unstable()?', ובתדירות גבוהה יותר כי '+unstable():''}.</div>
+      <button class="btn btn-soft" data-act="visitReset" style="width:100%;margin-top:14px">פתח שוב</button></div>`;
+  }
+
+  /* act one */
+  if(v.step===0){
+    return `<div class="card z-measure">
+      <div class="z-head">${ic('heart')}פגישה · ${days} ימים אחרונים</div>
+      <div class="anchor-title">מה ראיתי</div>
+      <div style="margin-top:12px">${observations().map(o=>`<div class="insight">${o}</div>`).join('')}</div>
+      <div class="btns" style="margin-top:16px">
+        <button class="btn btn-sage" data-act="visitGo" style="flex:1">בוא נתחיל</button></div>
+      <button class="btn btn-soft" data-act="visitAuto" style="width:100%;margin-top:10px">רק תגיד לי מה לעשות</button>
+      <div class="hint">${qs.length} שאלות, בערך שלוש דקות. אפשר לצאת באמצע ולחזור.</div>
+    </div>`;
+  }
+
+  /* act two, one question to a screen */
+  if(v.step<=qs.length){
+    const q=qs[v.step-1];
+    return `<div class="card z-food">
+      <div class="z-head">${ic('utensils')}שאלה ${v.step} מתוך ${qs.length}</div>
+      <div class="anchor-title">${q.t}</div>
+      <div class="chips" style="margin-top:16px">
+        ${q.a.map(a=>`<button class="chip${v.answers[q.id]===a?' on':''}" data-act="visitAns" data-q="${q.id}" data-a="${a}">${a}</button>`).join('')}
+      </div>
+      <div class="btns" style="margin-top:16px">
+        <button class="btn btn-soft" data-act="visitSkip" style="flex:1">דלג</button>
+      </div></div>`;
+  }
+
+  /* act three */
+  const dec=rv.decisions.filter(d=>d.act);
+  return `<div class="card z-move">
+    <div class="z-head">${ic('standing')}מה משתנה</div>
+    ${dec.length?dec.map((d,i)=>`
+      <div style="padding:12px 0;border-bottom:1px solid var(--z3-line)">
+        <div style="font-size:15.5px;font-weight:700;line-height:1.3">${d.title}</div>
+        <div class="anchor-sub" style="margin-top:3px">${d.why}</div>
+        <button data-act="visitVeto" data-i="${i}" style="font-size:13px;color:var(--z3-ink);min-height:38px;text-decoration:underline">${(v.veto||[]).includes(i)?'בוטל, החזר':'זה לא יעבוד לי'}</button>
+      </div>`).join(''):'<div class="sub">שום דבר לא חרג מספיק כדי לשנות את התוכנית. זו תשובה טובה.</div>'}
+    <button class="btn btn-terra" data-act="visitClose" style="width:100%;margin-top:16px">זה מה שנעשה</button>
+  </div>`;
+}
+
+function vHistory(){ return vWeek()+vMonth(); }
 
 function vWeek(){
   const ds=daysBack(7,weekOff), rhr=seriesRHR(ds), sl=seriesSleep(ds);
@@ -1863,7 +1976,7 @@ function sheetPickMenu(dd,sl){
 
 
 /* ---------- Health Connect, native Android ---------- */
-const BUILD='2026-12-20_0848';
+const BUILD='2026-12-20_0903';
 const REPO='shayltd/health-mentor';
 const APK_URL=`https://github.com/${REPO}/releases/download/latest/health-mentor.apk`;
 
@@ -2207,6 +2320,26 @@ function act(ds,el){
         break;
       }
       if(ds.rpe) x.rpe=+ds.rpe; x.move=ds.v; save(); render(); toast('נרשם'); break;}
+    case 'goVisit': view='visit'; render(); window.scrollTo(0,0); break;
+    case 'visitGo': visitState().step=1; save(); render(); break;
+    case 'visitSkip': visitState().step++; save(); render(); window.scrollTo(0,0); break;
+    case 'visitAns':{
+      const v=visitState(); v.answers[ds.q]=ds.a; v.step++; save(); render(); window.scrollTo(0,0); break;}
+    case 'visitVeto':{
+      const v=visitState(); v.veto=v.veto||[]; const i=+ds.i;
+      v.veto.includes(i)?v.veto=v.veto.filter(x=>x!==i):v.veto.push(i);
+      save(); render(); break;}
+    case 'visitAuto':
+    case 'visitClose':{
+      const v=visitState(), rv=weeklyReview(today()), dec=rv.decisions.filter(d=>d.act);
+      v.decided=[];
+      dec.forEach((d,i)=>{ if(!(v.veto||[]).includes(i)){ applyDecision(d.act); v.decided.push(d.title); } });
+      if(ds.act==='visitAuto' && !v.decided.length) v.decided=['לא נדרש שינוי בתקופה הזאת.'];
+      v.doneOn=today(); v.step=0; v.from=today(); v.veto=[];
+      S.plan.lastReview=today(); save(); render(); window.scrollTo(0,0);
+      toast(ds.act==='visitAuto'?'החלטתי בלי לשאול':'הפגישה נסגרה');
+      break;}
+    case 'visitReset':{ S.visit={step:0,answers:{},from:dayAdd(today(),-visitWindow()),doneOn:null}; save(); render(); break;}
     case 'checkUpd': checkUpdate(false); break;
     case 'getUpd': openApk(); break;
     case 'meds': sheetMeds(); break;
