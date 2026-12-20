@@ -301,6 +301,7 @@ const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
 let MEDS=[];
 const MED_SLOTS=[['wake','עם הקימה'],['after_bf','אחרי ארוחת הבוקר'],['evening','ערב']];
 const SEP_MIN=45;
+const WATER_ML=1500;
 
 /* ---------- food bank ---------- */
 const FOOD=[
@@ -450,6 +451,7 @@ function needsWeightLoss(){
    Thresholds below follow the 2025-2030 Dietary Guidelines for Americans,
    the National Lipid Association's dyslipidemia nutrition guidance, and the
    EASL-EASD-EASO MASLD guideline. Each rule names the value that triggered it. */
+let fz_gaps_cache=[];
 function deriveTargets(){
   const out={items:[], flags:[], energy:energyTarget()};
   const kcal=out.energy?out.energy.maintain:2000;   // ceilings come off maintenance, not off the deficit
@@ -535,6 +537,9 @@ function deriveTargets(){
     out.flags.push(`HbA1c ${a1c.v}, בטווח טרום-סוכרתי. שווה להעלות מול הרופא.`);
   if(crp && crp.v>5)
     out.flags.push(`CRP ${crp.v}. אם זה נמדד בזמן האירוע הלבבי זה צפוי, אחרת שווה בדיקה חוזרת.`);
+  if(tsh && (tsh.v<0.4||tsh.v>4.0)) logUnresolved('tsh','TSH מחוץ לטווח, והמינון הוא של הרופא.');
+  if(alt && alt.v>40) logUnresolved('alt_nsaid','ALT מוגבר בזמן נטילת NSAID מתמשך. אי אפשר להפריד בין התרופה לכבד.');
+  if(fz_gaps_cache.length) fz_gaps_cache.forEach(g=>logUnresolved('bank_'+g.k,g.msg));
   if(!S.labs.length)
     out.flags.push('אין בדיקות דם במערכת, אז כל היעדים כאן הם ברירת מחדל כללית. הזנת הפאנל האחרון שלך היא הדבר היחיד שהופך אותם לשלך.');
   if(est)
@@ -650,8 +655,8 @@ function weeklyReview(d){
   /* sleep and water, briefly */
   if(now.n.sleep!=null && now.n.sleep<6.5)
     push('שינה קצרה', `ממוצע ${now.n.sleep.toFixed(1)} שעות. מתחת לשבע, הרעב והסוכר בדם מגיבים חזק יותר מכל שינוי תזונתי.`);
-  if(now.n.water!=null && now.n.water<1200)
-    push('מים', `ממוצע ${(now.n.water/1000).toFixed(1)} ליטר ליום מול יעד של 1.5. בתת-פעילות של התריס ועצירות נלווית זה מורגש.`);
+  if(now.n.water!=null && now.n.water<WATER_ML*0.8)
+    push('מים', `ממוצע ${(now.n.water/1000).toFixed(1)} ליטר ליום מול יעד של ${(WATER_ML/1000).toFixed(1)}. בתת-פעילות של התריס ועצירות נלווית זה מורגש.`);
 
   /* labs */
   const last=[...(S.labs||[])].sort((a,b)=>a.date<b.date?1:-1)[0];
@@ -873,6 +878,7 @@ function feasibility(){
     gaps.push({k:'kcal',    msg:`קלוריות: מקסימום ${best.kcal} מתוך יעד ${t.energy.target}. אכילה נמוכה מדי בגירעון מאבדת שריר.`});
   if(t.energy && lean.kcal > t.energy.target)
     gaps.push({k:'kcal_hi', msg:`גם המנות הקטנות בבנק מצטברות ל-${lean.kcal} קלוריות, מעל היעד ${t.energy.target}.`});
+  fz_gaps_cache=gaps;
   return {gaps, best, lean, targets:tg};
 }
 
@@ -954,7 +960,14 @@ function load(){ try{const r=localStorage.getItem(KEY); if(r){const p=JSON.parse
 function save(){ try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){} }
 
 const today=()=>iso(new Date());
+/* Reading a future day must not create a record for it: the appointment counts
+   logged days against days that exist, so merely opening the weekly menu used
+   to make it look as though he had stopped logging. */
+const BLANK_DAY=()=>({wake:null,meds:{},meals:{},water:0,symptoms:[],notes:[],
+  metrics:{rhr:null,sleep:null,steps:null,hrv:null,fat:null,weight:null},move:null});
+function peek(d){ return S.days[d]||BLANK_DAY(); }
 function day(d){
+  if(d>today()) return peek(d);
   if(!S.days[d]) S.days[d]={wake:null,meds:{},meals:{},water:0,symptoms:[],notes:[],metrics:{rhr:null,sleep:null,steps:null},move:null};
   const x=S.days[d];
   x.meds=x.meds||{}; x.meals=x.meals||{}; x.symptoms=x.symptoms||[]; x.notes=x.notes||[];
@@ -1359,8 +1372,8 @@ function vToday(){
   }
   h+=`<div class="water-row">
       <div class="water-info">
-        <div class="water-label"><span>מים</span><span class="ltr">${(x.water/1000).toFixed(1)} / 1.5L</span></div>
-        <div class="water-bar"><span style="width:${Math.min(100,x.water/15)}%"></span></div>
+        <div class="water-label"><span>מים</span><span class="ltr">${(x.water/1000).toFixed(1)} / ${(WATER_ML/1000).toFixed(1)}L</span></div>
+        <div class="water-bar"><span style="width:${Math.min(100,x.water/WATER_ML*100)}%"></span></div>
       </div>
       <button class="water-btn ltr" data-act="water">+0.5L</button>
     </div>
@@ -1976,7 +1989,7 @@ function sheetPickMenu(dd,sl){
 
 
 /* ---------- Health Connect, native Android ---------- */
-const BUILD='2026-12-20_0903';
+const BUILD='2026-12-20_0927';
 const REPO='shayltd/health-mentor';
 const APK_URL=`https://github.com/${REPO}/releases/download/latest/health-mentor.apk`;
 
@@ -2395,9 +2408,18 @@ function act(ds,el){
     case 'newDirective': sheetDirective(); break;
     case 'saveDirective':{
       const k=document.querySelector('#dk .chip.on')?.dataset.k||'rest';
+      const ceil=$('#dh').value?+$('#dh').value:null;
       S.directive={kind:k,text:$('#dt').value||(k==='rest'?'מנוחה מוחלטת, ללא פעילות':''),
-        hrCeiling:$('#dh').value?+$('#dh').value:null,maxMin:$('#dm').value?+$('#dm').value:0,
+        hrCeiling:ceil,maxMin:$('#dm').value?+$('#dm').value:0,
         setOn:today(),source:'הוראת הרופא',review:$('#dr').value||''};
+      /* The gate reads constraints and the gauge read the directive, so the two
+         drifted apart and an instruction could be obeyed by one and ignored by
+         the other. One instruction, written to both. */
+      (S.plan.constraints||[]).forEach(c=>{ if(!c.endedOn) c.endedOn=today(); });
+      S.plan.constraints.push({id:'dir_'+Date.now(), n:k==='rest'?'מנוחה לפי הוראת רופא':'הגבלת פעילות',
+        hrCeiling:ceil, noExertion:k==='rest', setOn:today(),
+        source:'נרשם לפי דיווחך שהרופא הורה כך', text:S.directive.text, endedOn:null});
+      if(k!=='rest' && !S.plan.training.unlockedOn){ S.plan.training.unlockedOn=today(); S.plan.training.startedOn=today(); }
       closeSheet(); save(); render(); toast('ההנחיה עודכנה'); break;}
     case 'nativeSync': nativeAuthAndSync(false); break;
     case 'nativeAuth': nativeAuthAndSync(true); break;
