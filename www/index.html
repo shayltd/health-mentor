@@ -296,15 +296,10 @@ const round=(v,d=0)=>v==null||isNaN(v)?null:+Number(v).toFixed(d);
 const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
 
 /* ---------- medications (as stated) ---------- */
-const MEDS=[
- {id:'nex', name:'נקסיום', slot:'wake',  note:'עם הקימה'},
- {id:'eut', name:'יותירוקס', slot:'wake', note:'עם הקימה, ואז 45 דקות בלי כלום'},
- {id:'car', name:'קרדילוק', slot:'after_bf', note:'אחרי ארוחת הבוקר'},
- {id:'col1',name:'קולכיצין', slot:'after_bf', note:'אחרי ארוחת הבוקר'},
- {id:'ibu1',name:'איבופן',  slot:'after_bf', note:'אחרי ארוחת הבוקר'},
- {id:'col2',name:'קולכיצין', slot:'evening', note:'ערב'},
- {id:'ibu2',name:'איבופן',  slot:'evening', note:'ערב'}
-];
+/* His medication list and conditions are personal data. They live on his
+   device only, never in this file, which is served from a public repository. */
+let MEDS=[];
+const MED_SLOTS=[['wake','עם הקימה'],['after_bf','אחרי ארוחת הבוקר'],['evening','ערב']];
 const SEP_MIN=45;
 
 /* ---------- food bank ---------- */
@@ -434,8 +429,13 @@ function energyTarget(){
   if(rest==null) return null;
   const pal = exertionBlocked()?1.3:1.45;          // resting at home vs an ordinary working week
   const maint=Math.round(rest*pal);
-  const cut = S.plan.goals.includes('weight') || needsWeightLoss();
-  return {maintain:maint, target:cut?Math.round(maint-450):maint, rest:Math.round(rest), src, cut};
+  // while the heart is still being treated the target is maintenance. Weight
+  // loss is a routine goal and adding metabolic stress now buys nothing.
+  const cut = !exertionBlocked() && (S.plan.goals.includes('weight') || needsWeightLoss());
+  const floor=Math.round(rest*1.2);
+  const tgt = cut?Math.max(floor,Math.round(maint*0.85)):maint;
+  return {maintain:maint, target:tgt, rest:Math.round(rest), floor, src, cut,
+          held:exertionBlocked()&&needsWeightLoss()};
 }
 
 function needsWeightLoss(){
@@ -452,7 +452,7 @@ function needsWeightLoss(){
    EASL-EASD-EASO MASLD guideline. Each rule names the value that triggered it. */
 function deriveTargets(){
   const out={items:[], flags:[], energy:energyTarget()};
-  const kcal=out.energy?out.energy.target:2000;
+  const kcal=out.energy?out.energy.maintain:2000;   // ceilings come off maintenance, not off the deficit
   const est=!out.energy;
   const ldl=lastLab('ldl'), tg=lastLab('tg'), hdl=lastLab('hdl'), alt=lastLab('alt'),
         a1c=lastLab('a1c'), tsh=lastLab('tsh'), crp=lastLab('crp');
@@ -491,14 +491,14 @@ function deriveTargets(){
   const kg=bodyKg(), fatp=bodyFatPct();
   if(kg!=null){
     const hard=S.plan.goals.includes('core')||needsWeightLoss();
-    if(fatp!=null){
-      const lean=kg*(1-fatp/100), per=hard?1.6:1.2;
-      add('protein','חלבון',Math.round(lean*per),'גרם',
-        `${per} גרם לכל קילו מסת גוף רזה (${lean.toFixed(1)} ק"ג מתוך ${kg}, לפי ${fatp}% שומן ב-BIA). חישוב על מסה רזה ולא על משקל כולל, אחרת היעד מנופח.`);
-    } else {
-      add('protein','חלבון',Math.round(kg*(hard?1.2:1.0)),'גרם',
-        `לפי משקל כולל ${kg} ק"ג. כשיהיה אחוז שומן מה-BIA אחשב על מסה רזה וזה יהיה מדויק יותר.`);
+    if(!hard) add('protein','חלבון',Math.round(kg*1.0),'גרם',`גרם לכל קילו משקל גוף (${kg} ק"ג).`);
+    else if(fatp!=null){
+      const lean=kg*(1-fatp/100);
+      add('protein','חלבון',Math.round(lean*2.0),'גרם',
+        `2.0 גרם לכל קילו מסת גוף רזה (${lean.toFixed(1)} מתוך ${kg} ק"ג). המטא-אנליזה של Morton נוקבת ב-1.6 גרם למשקל גוף כולל, שהם ${Math.round(kg*1.6)}. חישוב על מסה רזה מגיע לאותו מקום בלי לנפח את היעד לפי מסת השומן.`);
     }
+    else add('protein','חלבון',Math.round(kg*1.6),'גרם',
+      `1.6 גרם לכל קילו משקל גוף (${kg} ק"ג), הסף שמעליו אין תוספת לשימור מסת שריר.`);
   } else {
     out.flags.push('אין משקל עדכני, אז אין יעד חלבון. השעון אמור להביא אותו מה-BIA.');
   }
@@ -526,7 +526,7 @@ function deriveTargets(){
 
   /* things a rule should not decide alone */
   if(tsh && (tsh.v<0.4||tsh.v>4.0))
-    out.flags.push(`TSH ${tsh.v} מחוץ לטווח. מינון היותירוקס הוא החלטה של הרופא, לא של התוכנית.`);
+    out.flags.push(`TSH ${tsh.v} מחוץ לטווח. מינון תרופת התריס הוא החלטה של הרופא, לא של התוכנית.`);
   if(alt && alt.v>3*40)
     out.flags.push(`ALT ${alt.v}, גבוה פי שלושה מהגבול. זה לא משהו שתזונה לבדה מטפלת בו.`);
   if(hdl && hdl.v<40)
@@ -636,7 +636,7 @@ function weeklyReview(d){
         :n===1?'אחד מתוך שלושה. האימונים קצרים בכוונה, בערך עשר דקות, כדי שייכנסו גם ליום עמוס.'
         :'קרוב. עוד אחד וסגרת את השבוע.');
     }
-    else if(g.ok) push(`אפשר לעבור לבלוק ${S.plan.training.block+1}`, g.reasons.join(' '), {k:'advance'});
+    else if(g.propose) push(`אפשר לשקול מעבר לשלב ${S.plan.training.block+1}`, g.reasons.join(' ')+' ההחלטה להעלות עומס היא שלך ושל הרופא, לא של האפליקציה.', {k:'advance'});
     else if(g.blocks.length) push('נשאר בבלוק הנוכחי', g.blocks.join(' '));
   }
 
@@ -678,7 +678,10 @@ function weeklyWeightRate(d){
 function applyDecision(act){
   if(!act) return;
   S.plan.boost=S.plan.boost||{}; S.plan.demote=S.plan.demote||[];
-  if(act.k==='boost') S.plan.boost[act.n]=Math.min(2.2,(S.plan.boost[act.n]||1)+0.35);
+  if(act.k==='boost'){
+    Object.keys(S.plan.boost).forEach(k=>{ S.plan.boost[k]=Math.max(1,S.plan.boost[k]-0.15); });
+    S.plan.boost[act.n]=Math.min(1.8,(S.plan.boost[act.n]||1)+0.3);
+  }
   if(act.k==='reslot'){
     for(let i=1;i<=7;i++){
       const x=S.days[dayAdd(today(),-i)];
@@ -699,32 +702,52 @@ function applyDecision(act){
    resting heart rate that is not drifting up. Blocked entirely while a
    constraint forbids exertion, and released on its own when it is lifted.
    =================================================================== */
-const TRAIN_BLOCKS=[
- {n:1, name:'יסודות', aim:'להפעיל את שרירי הליבה העמוקים ולחזור לתנועה בבטחה',
-  ex:[{n:'נשימה סרעפתית בשכיבה', dose:'2 סטים × 8 נשימות', note:'יד על הבטן, הבטן עולה בשאיפה'},
-      {n:'גשר ירכיים', dose:'2 סטים × 10', note:'לדחוף מהעקבים, בלי לקשת את הגב'},
-      {n:'Bird dog', dose:'2 סטים × 8 לכל צד', note:'לאט, בלי לסובב את האגן'},
-      {n:'Dead bug מקוצר', dose:'2 סטים × 8 לכל צד', note:'הגב התחתון צמוד לרצפה כל הזמן'},
-      {n:'פלאנק על הברכיים', dose:'2 סטים × 20 שניות', note:'לנשום, לא לעצור נשימה'}],
-  aerobic:'הליכה רציפה, להתחיל מ-15 דקות ולהוסיף 5 דקות בכל שבוע'},
- {n:2, name:'בנייה', aim:'להאריך זמן תחת מתח ולהוסיף יציבות על רגל אחת',
-  ex:[{n:'פלאנק מלא', dose:'3 סטים × 30 שניות', note:'קו ישר מהעקב לראש'},
-      {n:'פלאנק צד על הברכיים', dose:'3 סטים × 20 שניות לכל צד', note:'האגן גבוה'},
-      {n:'גשר ירך על רגל אחת', dose:'3 סטים × 8 לכל צד', note:'האגן לא נופל לצד'},
-      {n:'Dead bug מלא', dose:'3 סטים × 10 לכל צד', note:'יד ורגל נגדיות יחד'},
-      {n:'Pallof press עם גומייה', dose:'3 סטים × 10 לכל צד', note:'הגוף לא מסתובב, זו כל המטרה'}],
-  aerobic:'הליכה נמרצת 30 דקות, שלוש פעמים בשבוע'},
- {n:3, name:'יציבות בתנועה', aim:'להתנגד לסיבוב ולשאת עומס בלי לאבד יציבה',
-  ex:[{n:'פלאנק עם נגיעה בכתף', dose:'3 סטים × 10 לכל צד', note:'האגן לא זז בכלל'},
-      {n:'Side plank מלא', dose:'3 סטים × 25 שניות לכל צד', note:''},
-      {n:'Hollow hold', dose:'3 סטים × 20 שניות', note:'הגב התחתון צמוד'},
-      {n:'Suitcase carry', dose:'3 סטים × 20 מטר לכל צד', note:'משקל ביד אחת, הכתפיים מאוזנות'},
-      {n:'Reverse crunch', dose:'3 סטים × 12', note:'לגלגל את האגן, לא למשוך ברגליים'}],
-  aerobic:'40 דקות הליכה או אופניים, שלוש עד ארבע פעמים בשבוע'}
+/* Stages, not four-week blocks. After myocarditis the limiting factor is
+   inflammation resolving on its own schedule, which no number of completed
+   sessions brings forward. Each stage carries the heart-rate ceiling it needs:
+   under a lower ceiling the engine cannot display it at all.
+   needCeiling null means the stage requires the ceiling to be lifted entirely. */
+const TRAIN_STAGES=[
+ {n:0, name:'רק לא לשכב', needCeiling:70,
+  aim:'לא פעילות אלא הסרת הגבלה. ישיבה, עמידה, תנועה בבית.',
+  ex:[{n:'נשימה סרעפתית בישיבה', dose:'2 סטים × 8 נשימות', note:'בלי לעצור נשימה בשום שלב'},
+      {n:'טווחי תנועה איטיים לכתפיים ולירכיים', dose:'פעם ביום, בלי עומס', note:'בלי להתאמץ, בלי להחזיק'}],
+  aerobic:'אין יעד הליכה. הצעדים נמדדים מהשעון ולא נדרש ממך דבר.',
+  measures:'צעדים יומיים והבועה הרציפה הארוכה ביותר, שניהם מהשעון'},
+ {n:1, name:'הליכה שטוחה', needCeiling:90,
+  aim:'הליכה רציפה אחת במישור, בקצב שמאפשר לדבר.',
+  ex:[{n:'הליכה קבועה במישור', dose:'10 דקות, אותה שעה ואותו מסלול', note:'אם אפשר לדבר תוך כדי, הקצב נכון'},
+      {n:'נשימה סרעפתית', dose:'2 סטים × 8 נשימות', note:''}],
+  aerobic:'ההליכה הקבועה היא האימון. אותו מסלול בכל פעם, כדי שהדופק יהיה מדידה ולא רעש.',
+  measures:'דופק שיא בהליכה הקבועה, והתאוששות הדופק בדקה שאחריה'},
+ {n:2, name:'כוח ראשון, בלי איזומטרי', needCeiling:null,
+  aim:'עבודת כוח ראשונה, עם נשיפה במאמץ ובלי החזקות.',
+  ex:[{n:'גשר ירכיים', dose:'2 סטים × 10', note:'לנשוף בעלייה. בלי להחזיק למעלה'},
+      {n:'Bird dog', dose:'2 סטים × 8 לכל צד', note:'תנועה רציפה, בלי לקפוא בסוף'},
+      {n:'Dead bug עם נשימה רציפה', dose:'2 סטים × 8 לכל צד', note:'הנשימה לא נעצרת אף רגע'},
+      {n:'קימה מכיסא', dose:'2 סטים × 8', note:'לנשוף בקימה'}],
+  aerobic:'ההליכה הקבועה ממשיכה, מוסיפים משך ולא קצב.',
+  measures:'דירוג המאמץ, ודופק המנוחה בבוקר שאחרי'},
+ {n:3, name:'החזקות קצרות', needCeiling:null,
+  aim:'הוספת עבודה איזומטרית קצרה, רק אחרי ששלב 2 נסבל היטב.',
+  ex:[{n:'פלאנק על הברכיים', dose:'2 סטים × 15 שניות', note:'לנשום לאורך כל ההחזקה. אם עוצרים נשימה, לרדת'},
+      {n:'גשר ירך על רגל אחת', dose:'2 סטים × 8 לכל צד', note:'לנשוף בעלייה'},
+      {n:'Pallof press עם גומייה', dose:'2 סטים × 10 לכל צד', note:'התנגדות לסיבוב, בלי עצירת נשימה'},
+      {n:'Dead bug מלא', dose:'3 סטים × 10 לכל צד', note:''}],
+  aerobic:'הליכה 25 עד 30 דקות, שלוש פעמים בשבוע.',
+  measures:'דירוג המאמץ, דקות מעל התקרה, ודופק ההליכה הקבועה'}
 ];
+const TRAIN_BLOCKS=TRAIN_STAGES;
 const SESSIONS_PER_WEEK=3;
 
-function curBlock(){ return TRAIN_BLOCKS[Math.min(S.plan.training.block,TRAIN_BLOCKS.length)-1]; }
+function curBlock(){
+  const want=S.plan.training.block, ceil=hrCeiling();
+  // a stage may only be shown if the current ceiling permits its content
+  const allowed=TRAIN_STAGES.filter(st=>st.needCeiling==null?ceil==null:(ceil==null||ceil>=st.needCeiling));
+  if(!allowed.length) return null;
+  const pick=allowed.find(st=>st.n===want);
+  return pick||allowed[allowed.length-1];
+}
 
 /* sessions logged in the seven days ending on d */
 function sessionsThisWeek(d){
@@ -750,32 +773,73 @@ function blockGate(d){
   const t=S.plan.training, start=t.startedOn||S.plan.started||d;
   const weeks=Math.floor((new Date(d)-new Date(start))/6048e5);
   const reasons=[], blocks=[];
-  if(weeks<4) blocks.push(`הבלוק רץ ${weeks} שבועות מתוך ארבעה.`);
-  let done=0; Object.entries(S.days).forEach(([dd,x])=>{ if(dd>=start && x.move==='done') done++; });
-  if(weeks>=4 && done<9) blocks.push(`בוצעו ${done} אימונים מתוך 12 מתוכננים בבלוק.`);
-  if(redSymptomsSince(start)) blocks.push('נרשם סימן אזהרה בבלוק הזה. אין מעבר שלב בלי בדיקה אצל הרופא.');
+  if(weeks<4) blocks.push(`השלב רץ ${weeks} שבועות מתוך ארבעה.`);
+  let done=0, stopped=0, hard=0;
+  Object.entries(S.days).forEach(([dd,x])=>{
+    if(dd<start) return;
+    if(x.move==='done') done++;
+    if(x.move==='stopped') stopped++;
+    if(x.rpe===3) hard++;
+  });
+  if(weeks>=4 && done<9) blocks.push(`בוצעו ${done} אימונים מתוך 12 מתוכננים.`);
+  if(stopped) blocks.push(`${stopped} אימונים נקטעו באמצע. אימון שנקטע שוקל יותר משבועות של מספרים טובים.`);
+  if(hard>=2) blocks.push(`${hard} אימונים דורגו "היה כבד". זה סימן שהשלב הנוכחי עוד לא נסבל.`);
+  if(redSymptomsSince(start)) blocks.push('נרשם סימן אזהרה בשלב הזה. אין מעבר בלי בדיקה אצל הרופא.');
+
   const tr=rhrTrend(d);
-  if(tr!=null && tr>4) blocks.push(`דופק המנוחה עלה ב-${tr} פעימות מול השבועיים הקודמים. זה סימן לעומס, לא להתקדמות.`);
-  if(tr!=null && tr<=4) reasons.push(`דופק המנוחה יציב (${tr>0?'+':''}${tr}).`);
+  // missing data must block, never pass: the week he stopped wearing the watch
+  // is usually the week he felt worst
+  if(tr==null) blocks.push('אין מספיק מדידות דופק מנוחה כדי לדעת לאן המגמה הולכת.');
+  else if(tr>rhrAlert()) blocks.push(`דופק המנוחה עלה ב-${tr} פעימות מול הבסיס הקפוא. זה סימן לעומס.`);
+  else reasons.push(`דופק המנוחה יציב (${tr>0?'+':''}${tr}).`);
   if(weeks>=4 && done>=9) reasons.push(`${done} אימונים בוצעו.`);
-  return {ok:blocks.length===0 && weeks>=4, blocks, reasons, weeks, done};
+
+  // Advancing is never automatic. The engine may only propose it, and a person
+  // decides: at the appointment, or on a written release from the doctor.
+  return {ok:false, propose:blocks.length===0 && weeks>=4, blocks, reasons, weeks, done, stopped, hard};
+}
+
+/* Thresholds anchored to his own numbers, not to a table. He takes bisoprolol,
+   a beta blocker, so every published heart-rate cut-off is meaningless here. */
+function rhrAlert(){
+  const v=[];
+  for(let i=0;i<60;i++){ const r=S.days[dayAdd(today(),-i)]?.metrics?.rhr; if(r!=null) v.push(r); }
+  if(v.length<21) return 4;
+  const m=v.reduce((a,b)=>a+b,0)/v.length;
+  const sd=Math.sqrt(v.reduce((a,b)=>a+(b-m)**2,0)/v.length);
+  return Math.max(3,+(1.5*sd).toFixed(1));
 }
 
 /* What the plan asks of today, and why. */
 function trainingToday(d){
+  // a red symptom stops movement today, whatever the plan says
+  if(typeof hasRed==='function' && hasRed(d))
+    return {state:'stopped', title:'אין אימון היום',
+      why:'נרשם סימן אזהרה. אימון מתחדש רק אחרי שרופא בדק את זה, לא אחרי שהתסמין חלף.'};
   const c=activeConstraints().find(c=>c.noExertion);
   if(c) return {state:'blocked', title:'אין פעילות היום',
     why:`${c.n}, מ-${heShort(c.setOn)}. לא אציע תנועה עד שתסמן שהאילוץ הוסר.`, constraint:c};
+
+  const b=curBlock();
+  if(!b) return {state:'blocked', title:'אין תוכנית מתאימה לתקרה הנוכחית',
+    why:`תקרת דופק ${hrCeiling()} נמוכה מכדי לבצע תרגיל כלשהו בבנק בבטחה. זו לא תקלה, זו התקרה עושה את עבודתה.`};
+
   if(!S.plan.training.unlockedOn){ S.plan.training.unlockedOn=d; S.plan.training.startedOn=d; save(); }
-  const b=curBlock(), x=day(d), nw=sessionsThisWeek(d);
-  const ceil=hrCeiling();
+  const x=day(d), nw=sessionsThisWeek(d), ceil=hrCeiling();
+
+  // a short night or a night on call takes the session off the table entirely
+  const sl=x.metrics?.sleep;
+  if(sl!=null && sl<6) return {state:'rest', title:'היום בלי אימון',
+    why:`${sl.toFixed(1)} שעות שינה. אחרי לילה קצר האימון יורד לגמרי ולא מצטמצם.`, block:b};
+
   if(x.move==='done') return {state:'done', title:'האימון בוצע', why:`זה ${nw} מתוך ${SESSIONS_PER_WEEK} השבוע.`, block:b};
-  const yest=S.days[dayAdd(d,-1)]?.move==='done';
+  if(x.move==='stopped') return {state:'done', title:'האימון נקטע',
+    why:'נרשם. אימון שנקטע הוא המידע הכי שימושי שיש, והוא יעלה בפגישה הבאה.', block:b};
   if(nw>=SESSIONS_PER_WEEK) return {state:'rest', title:'מנוחה מתוכננת',
-    why:`כבר השלמת ${nw} אימונים השבוע. יום ללא אימון כוח הוא חלק מהתוכנית, לא פספוס.`, block:b};
-  if(yest && nw>0) return {state:'rest', title:'יום התאוששות',
-    why:'אימנת אתמול. שרירי הליבה מתחזקים במנוחה שבין האימונים.', block:b};
-  return {state:'go', title:`בלוק ${b.n} · ${b.name}`, why:b.aim, block:b,
+    why:`כבר השלמת ${nw} אימונים השבוע. יום בלי אימון כוח הוא חלק מהתוכנית.`, block:b};
+  if(S.days[dayAdd(d,-1)]?.move==='done' && nw>0) return {state:'rest', title:'יום התאוששות',
+    why:'אימנת אתמול. השריר מתחזק במנוחה שבין האימונים.', block:b};
+  return {state:'go', title:`שלב ${b.n} · ${b.name}`, why:b.aim, block:b,
     left:SESSIONS_PER_WEEK-nw, ceiling:ceil, aerobic:b.aerobic};
 }
 
@@ -783,7 +847,7 @@ function trainingToday(d){
    undershoots every day is worse than no plan, so the engine audits itself. */
 function feasibility(){
   const t=deriveTargets(), tg={}; t.items.forEach(i=>tg[i.k]=i.value);
-  const slots=['breakfast','bridge','lunch','dinner'];
+  const slots=MEAL_ANCHORS;
   const best={fib:0,sfib:0,pro:0,kcal:0}, lean={sf:0,na:0,kcal:0};
   let emptySlot=null;
   slots.forEach(sl=>{
@@ -824,12 +888,12 @@ function logUnresolved(key,msg){
 
 /* what is still open today, against the targets */
 function dayIntake(d){
-  const x=day(d), t={sf:0,sg:0,fib:0,na:0,pro:0,kcal:0};
+  const x=day(d), t={sf:0,sg:0,fib:0,sfib:0,na:0,pro:0,kcal:0};
   Object.entries(x.meals||{}).forEach(([slot,st])=>{
     if(st!=='ate') return;
     const f=(x.chosen&&x.chosen[slot])?allFoods().find(f=>f.id===x.chosen[slot]):null;
     if(!f) return;
-    t.sf+=f.sf||0; t.sg+=f.sg||0; t.fib+=f.fib||0; t.na+=f.na||0; t.pro+=f.pro||0; t.kcal+=f.kcal||0;
+    t.sf+=f.sf||0; t.sg+=f.sg||0; t.fib+=f.fib||0; t.sfib+=f.sfib||0; t.na+=f.na||0; t.pro+=f.pro||0; t.kcal+=f.kcal||0;
   });
   return t;
 }
@@ -839,7 +903,7 @@ function remaining(d){
   return {
     satfat:(byK.satfat??20)-got.sf,
     fiber:(byK.fiber??30)-got.fib,
-    solfib:(byK.solfib??5)-(got.fib*0.3),
+    solfib:(byK.solfib??5)-got.sfib,
     sugar:(byK.sugar??40)-got.sg,
     sodium:(byK.sodium??2300)-got.na,
     protein:(byK.protein??90)-got.pro,
@@ -849,7 +913,7 @@ function remaining(d){
 
 /* ---------- state ---------- */
 const DEFAULT={
-  profile:{birthYear:null, wakeDefault:'06:45', emergency:'', conditions:['hypothyroid','masld','hyperchol']},
+  profile:{birthYear:null, wakeDefault:'06:45', emergency:'', conditions:[], height:null},
   directive:{kind:'rest', text:'מנוחה מוחלטת, ללא פעילות', hrCeiling:null, maxMin:0,
              setOn:iso(new Date()), source:'הוראת הרופא', review:''},
   goalsText:'חיזוק שרירי ליבה ושיפור המדדים בבדיקות הדם',
@@ -860,8 +924,9 @@ const DEFAULT={
 };
 function allFoods(){ return FOOD.concat(S.foods||[]).filter(f=>!(S.foodOff||[]).includes(f.id)); }
 const SLOTS=[['breakfast','בוקר'],['bridge','גשר'],['lunch','צהריים'],['dinner','ערב']];
-const slotName=s=>(SLOTS.find(x=>x[0]===s)||[,s])[1];
+const slotName=s=>({bridge1:'גשר הבוקר',bridge2:'גשר הערב'}[s])||(SLOTS.find(x=>x[0]===s)||[,s])[1];
 let S=load();
+MEDS=S.meds||[];
 migratePlan();
 /* The old build stored a single doctor's directive. The plan replaces it:
    the directive becomes a constraint with an end, and the goal becomes the spine. */
@@ -898,22 +963,25 @@ function day(d){
 }
 
 /* ---------- rules engine (code, not LLM) ---------- */
+const medNames=sl=>MEDS.filter(m=>m.slot===sl).map(m=>m.name).join(', ')||'לא הוזנו תרופות';
 function anchors(d){
   const x=day(d);
   const w=parseT(x.wake||S.profile.wakeDefault)||405;
   return [
-    {id:'meds_wake', kind:'meds', slot:'wake',    t:w,        title:'תרופות בוקר', sub:'נקסיום ויותירוקס'},
+    {id:'meds_wake', kind:'meds', slot:'wake',    t:w,        title:'תרופות בוקר', sub:medNames('wake')},
     {id:'breakfast', kind:'meal', slot:'breakfast',t:w+SEP_MIN,title:'ארוחת בוקר וקפה'},
-    {id:'meds_bf',   kind:'meds', slot:'after_bf', t:w+SEP_MIN+25, title:'תרופות אחרי האוכל', sub:'קרדילוק, קולכיצין, איבופן'},
+    {id:'meds_bf',   kind:'meds', slot:'after_bf', t:w+SEP_MIN+25, title:'תרופות אחרי האוכל', sub:medNames('after_bf')},
     {id:'bridge1',   kind:'meal', slot:'bridge',   t:w+200,    title:'גשר הבוקר'},
     {id:'lunch',     kind:'meal', slot:'lunch',    t:w+330,    title:'ארוחת צהריים'},
     {id:'bridge2',   kind:'meal', slot:'bridge',   t:w+500,    title:'גשר לערב'},
     {id:'dinner',    kind:'meal', slot:'dinner',   t:w+650,    title:'ארוחת ערב קלה'},
-    {id:'meds_eve',  kind:'meds', slot:'evening',  t:w+700,    title:'תרופות ערב', sub:'קולכיצין, איבופן'}
+    {id:'meds_eve',  kind:'meds', slot:'evening',  t:w+700,    title:'תרופות ערב', sub:medNames('evening')}
   ];
 }
 /* Which share of the day each slot is meant to carry. */
-const SLOT_SHARE={breakfast:.25, bridge:.10, lunch:.40, dinner:.25};
+/* Five eating occasions a day: breakfast, two bridges, lunch, dinner. */
+const SLOT_SHARE={breakfast:.25, bridge:.075, lunch:.35, dinner:.25};
+const MEAL_ANCHORS=['breakfast','bridge','lunch','bridge','dinner'];
 
 /* Choose the meal that best closes today's remaining gaps, not the next one
    on a list. Returns the food with the reason it was chosen. */
@@ -991,8 +1059,19 @@ function recentFoods(d,n){
   return m;
 }
 
+const CALCIUM_ING=['yogurt','gyogurt','cottage','labneh','almondmilk','tahini','cheese'];
+/* Levothyroxine: food separates by 45 to 60 minutes, calcium and iron by about
+   four hours. The breakfast anchor sits 45 minutes after the tablet, so
+   calcium-rich dishes are kept out of it rather than warned about. */
 function poolFor(slot){
-  return allFoods().filter(f=>f.slot===slot && !(S.avoid||[]).some(a=>a&&f.n.includes(a.trim().split(' ')[0])));
+  const avoid=(S.avoid||[]).map(a=>a&&a.trim()).filter(Boolean);
+  return allFoods().filter(f=>{
+    if(f.slot!==slot) return false;
+    const ing=(typeof RECIPE!=='undefined'&&RECIPE[f.id])||[];
+    if(slot==='breakfast' && ing.some(k=>CALCIUM_ING.includes(k))) return false;
+    const names=ing.map(k=>(typeof ING!=='undefined'&&ING[k]&&ING[k].n)||'').join(' ');
+    return !avoid.some(a=>{const w=a.split(' ')[0]; return w && (f.n.includes(w)||names.includes(w));});
+  });
 }
 /* the one anchor that is live now */
 function currentAnchor(d){
@@ -1018,7 +1097,15 @@ function activeAnchor(d){
   for(const an of a){ if(now>=an.t-30) cur=an; }
   return cur;
 }
-function hasRed(d){ return day(d).symptoms.some(s=>RED_SYMPTOMS.some(r=>r.k===s.k)); }
+/* A red flag stays on screen for 48 hours. One raised at 23:50 used to
+   disappear at midnight, which is when it mattered most. */
+function hasRed(d){
+  for(let i=0;i<2;i++){
+    const x=S.days[dayAdd(d,-i)];
+    if(x&&(x.symptoms||[]).some(s=>RED_SYMPTOMS.some(r=>r.k===s.k))) return true;
+  }
+  return false;
+}
 
 /* ---------- toast ---------- */
 let undoFn=null,toastTm=null;
@@ -1289,9 +1376,15 @@ function vToday(){
       </div>`).join('')}</div>
       <div class="anchor-sub" style="margin-top:12px">${ic('footprints')} ${tr.aerobic}</div>
       ${tr.ceiling?`<div class="anchor-sub" style="font-weight:600;color:var(--z3-ink)">לא לעבור <span class="ltr">${tr.ceiling}</span> פעימות. אם הדופק עולה, לעצור ולנוח.</div>`:''}
-      <div class="actions-row">
-        <button class="btn btn-terra" data-act="move" data-v="done">סיימתי</button>
-        <button class="btn btn-soft" data-act="move" data-v="short" style="margin-top:0;width:auto">לא היום</button>
+      <div style="margin-top:14px">
+        <div style="font-size:12.5px;font-weight:600;color:var(--z3-ink);margin-bottom:8px">איך היה?</div>
+        <div class="chips">
+          <button class="chip" data-act="move" data-v="done" data-rpe="1">קל</button>
+          <button class="chip" data-act="move" data-v="done" data-rpe="2">בדיוק</button>
+          <button class="chip" data-act="move" data-v="done" data-rpe="3">היה כבד</button>
+          <button class="chip red" data-act="move" data-v="stopped">עצרתי באמצע</button>
+        </div>
+        <button class="btn btn-soft" data-act="move" data-v="skip" style="width:100%;margin-top:10px">לא היום</button>
       </div>`;
   }
   if(tr.state==='blocked')
@@ -1509,6 +1602,18 @@ function sheetQuick(){
   <div class="btns" style="margin-top:14px"><button class="btn btn-sage" data-act="saveQuick" style="flex:1">שמור ליומן</button></div>`);
   document.querySelectorAll('#qc .chip,#qs .chip,#qr .chip').forEach(b=>b.onclick=()=>b.classList.toggle('on'));
 }
+function sheetMeds(){
+  openSheet(`<h3>התרופות שלי</h3>
+    <div class="sub">נשמרות במכשיר שלך בלבד. הן לא נמצאות בקוד של האפליקציה, שהוא ציבורי.</div>
+    ${MEDS.length?MEDS.map(m=>`<div class="list-row">
+      <div><div class="k">${m.name}</div><div class="v2">${(MED_SLOTS.find(x=>x[0]===m.slot)||[,''])[1]}</div></div>
+      <button data-act="delMed" data-id="${m.id}" style="color:var(--red);font-size:13px;min-height:44px">הסר</button>
+    </div>`).join(''):'<div class="empty">עוד לא הוזנו תרופות.<br>בלי זה כרטיס התרופות במסך היום יישאר ריק.</div>'}
+    <div class="lbl">הוספת תרופה</div>
+    <input type="text" id="mdN" placeholder="שם התרופה">
+    <select id="mdS" style="margin-top:10px">${MED_SLOTS.map(x=>`<option value="${x[0]}">${x[1]}</option>`).join('')}</select>
+    <div class="btns"><button class="btn btn-sage" data-act="addMed" style="flex:1">הוסף</button></div>`);
+}
 function sheetMetrics(){
   const x=day(today());
   openSheet(`<h3>נתוני הבוקר</h3><div class="sub">עד שהסנכרון מהשעון יחובר, אפשר להזין ידנית</div>
@@ -1565,13 +1670,20 @@ function sheetTargets(){
 }
 function sheetSettings(){
   openSheet(`<h3>הגדרות</h3><div class="sub">זו פגישת הייעוץ. מה שתכתוב כאן קובע איך נבנה היום</div>
-   <div class="hint">גרסה <span class="ltr">${BUILD}</span>${NATIVE?' · אפליקציה':' · דפדפן'}</div>
+   <div class="inner" style="margin-top:14px">
+     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+       <div style="font-size:14px;font-weight:600;min-width:0">גרסה <span class="ltr">${BUILD}</span></div>
+       <button class="btn sm" data-act="checkUpd" style="flex:none">בדוק עדכון</button></div>
+     <div class="hint" id="updLine">${NATIVE?'':'בדפדפן אין צורך בעדכון, הדף תמיד עדכני.'}</div>
+   </div>
+   <button class="btn btn-soft" data-act="meds" style="width:100%;margin-top:14px">התרופות שלי (${MEDS.length})</button>
+
    <div class="lbl">מה אני רוצה מהתוכנית</div><textarea id="sG">${S.goalsText}</textarea>
    <div class="lbl">שנת לידה, לחישוב FIB-4</div><input type="number" id="sB" value="${S.profile.birthYear??''}" placeholder="1985">
    <div class="lbl">שעת יקיצה רגילה</div><input type="time" id="sW" value="${S.profile.wakeDefault}">
    <div class="lbl">מספר הקרדיולוג לכרטיס החירום</div><input type="text" id="sE" value="${S.profile.emergency}" placeholder="לא חובה">
    <div class="lbl">מאכלים שלא נכנסים לתפריט</div><textarea id="sA" placeholder="שורה לכל פריט">${S.avoid.join('\n')}</textarea>
-   <div class="hint">אשכוליות כבר ברשימה בגלל הקולכיצין.</div>
+   <div class="hint">מאכל שתרופה שלך לא מסתדרת איתו נכנס לכאן, והמנוע יפסיק להציע מנות שמכילות אותו.</div>
    <div class="btns" style="margin-top:14px"><button class="btn btn-sage" data-act="saveSettings" style="flex:1">שמור</button></div>
    <div class="lbl">חיבור השעון</div>
    ${NATIVE?`
@@ -1579,7 +1691,14 @@ function sheetSettings(){
    <div class="btns"><button class="btn btn-slate" data-act="nativeSync" style="flex:1">קרא מהשעון עכשיו</button>
      <button class="btn" data-act="nativeAuth" style="flex:1">בקש הרשאות</button></div>
    <div class="btns" style="margin-top:8px"><button class="btn" data-act="diag" style="flex:1">בדיקת חיבור</button></div>
-   <div class="hint">${S.sync.last?'סונכרן לאחרונה '+S.sync.last:'עוד לא סונכרן'}${S.sync.counts?'. דגימות שנקראו: דופק '+S.sync.counts.hr+', שינה '+S.sync.counts.sleep+', צעדים '+S.sync.counts.steps+', משקל '+S.sync.counts.weight+', שומן '+S.sync.counts.fat:''}</div>
+   <div class="hint">${(()=>{
+     const c=S.sync.counts;
+     if(!S.sync.last) return 'עוד לא סונכרן';
+     if(!c) return 'סונכרן לאחרונה '+S.sync.last;
+     const tot=c.hr+c.sleep+c.steps+c.weight+c.fat;
+     if(tot===0) return '<b style="color:var(--amber)">סונכרן ב-'+S.sync.last+' וחזרו אפס דגימות.</b> כמעט תמיד זה אומר שאין הרשאה. לחץ על בקש הרשאות, ואם לא קופץ חלון, תן אותן ידנית בהגדרות הטלפון תחת Health Connect.';
+     return 'סונכרן ב-'+S.sync.last+'. דגימות: דופק '+c.hr+', שינה '+c.sleep+', צעדים '+c.steps+', משקל '+c.weight+', שומן '+c.fat;
+   })()}</div>
    `:`
    <div class="hint" style="margin-top:0">זו גרסת הדפדפן ואין לה גישה ל-Health Connect. גרסת האנדרואיד קוראת לבד.</div>
    <div class="lbl">קישור לגיליון, לגרסת הדפדפן בלבד</div><input type="text" id="qS" value="${S.sync.sheet||''}" placeholder="https://docs.google.com/.../pub?output=csv" style="direction:ltr">
@@ -1744,7 +1863,52 @@ function sheetPickMenu(dd,sl){
 
 
 /* ---------- Health Connect, native Android ---------- */
-const BUILD='2026-12-19_1905';
+const BUILD='2026-12-20_0848';
+const REPO='shayltd/health-mentor';
+const APK_URL=`https://github.com/${REPO}/releases/download/latest/health-mentor.apk`;
+
+/* Checks the published build against this one. The app cannot install an APK
+   by itself without extra Android permissions, so it hands the link to the
+   system, which then shows the usual install prompt. */
+function buildDate(){
+  const m=/^(\d{4})-(\d{2})-(\d{2})_(\d{2})(\d{2})$/.exec(BUILD);
+  return m?new Date(Date.UTC(+m[1],+m[2]-1,+m[3],+m[4],+m[5])):null;
+}
+async function checkUpdate(silent){
+  const el=document.getElementById('updLine');
+  const say=h=>{ if(el) el.innerHTML=h; };
+  say('בודק…');
+  try{
+    const r=await fetch(`https://api.github.com/repos/${REPO}/releases/tags/latest`,{cache:'no-store'});
+    if(r.status===404||r.status===401){
+      say('לא הצלחתי לבדוק. אם הפכת את המאגר לפרטי, הבדיקה האוטומטית לא עובדת יותר.');
+      return;
+    }
+    if(!r.ok) throw new Error(r.status);
+    const j=await r.json();
+    const a=(j.assets||[]).find(x=>/\.apk$/i.test(x.name));
+    if(!a){ say('לא נמצאה גרסה להורדה.'); return; }
+    const pub=new Date(a.updated_at), mine=buildDate();
+    const d=pub.toLocaleDateString('he-IL')+' '+pub.toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});
+    if(mine && pub.getTime()<=mine.getTime()+9e5){
+      say(`אתה על הגרסה האחרונה (${BUILD}).`);
+      if(!silent) toast('אין עדכון');
+      return;
+    }
+    say(`<b>יש גרסה חדשה מ-${d}</b><div style="margin-top:8px">
+      <button class="btn btn-sage" data-act="getUpd" style="width:100%">הורד והתקן</button></div>
+      <div class="hint">אנדרואיד יבקש אישור להתקנה. הנתונים שלך נשמרים.</div>`);
+    if(!silent) toast('נמצאה גרסה חדשה');
+  }catch(e){ say('הבדיקה נכשלה. ייתכן שאין רשת.'); }
+}
+function openApk(){
+  try{
+    const a=document.createElement('a');
+    a.href=APK_URL; a.target='_system'; a.rel='noopener';
+    document.body.appendChild(a); a.click(); a.remove();
+  }catch(e){}
+  setTimeout(()=>{ try{ window.open(APK_URL,'_system')||window.open(APK_URL,'_blank'); }catch(e){} },300);
+}
 const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
 const HCP = () => (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Health) || null;
 const READ_TYPES = ['heartRate','sleep','steps','weight','bodyFat','distance'];
@@ -1814,6 +1978,8 @@ async function nativeSync(days){
 
   S.sync.last=new Date().toLocaleString('he-IL',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'});
   S.sync.counts={hr:hr.length,sleep:sleep.length,steps:steps.length,weight:weight.length,fat:fat.length};
+  const _tot=hr.length+sleep.length+steps.length+weight.length+fat.length;
+  if(typeof toast==='function') toast(_tot?`נקראו ${_tot} דגימות מהשעון`:'חזרו אפס דגימות, כנראה אין הרשאה');
   save();
   return touched;
 }
@@ -1982,10 +2148,16 @@ function sheetPasteWatch(){
 
 /* ---------- actions ---------- */
 function bind(){
-  document.querySelectorAll('[data-act]').forEach(el=>el.onclick=()=>act(el.dataset,el));
+  // buttons are handled by one delegated listener, see below
   const mic=$('#mic'); if(mic) mic.onclick=startVoice;
   const ni=$('#noteIn'); if(ni) ni.onkeydown=e=>{ if(e.key==='Enter') act({act:'note'}); };
 }
+/* One listener for the whole page. Binding per element at render time missed
+   everything created afterwards, which is every button inside a sheet. */
+document.addEventListener('click', e=>{
+  const el=e.target.closest('[data-act]');
+  if(el){ e.preventDefault(); act(el.dataset, el); }
+});
 document.querySelectorAll('.nv').forEach(b=>b.onclick=()=>{view=b.dataset.v;render();window.scrollTo(0,0);});
 $('#btnSettings').onclick=sheetSettings;
 $('#btnTheme').onclick=()=>{
@@ -2019,7 +2191,31 @@ function act(ds,el){
     case 'change': sheetChange(ds.slot,ds.mslot); break;
     case 'pick': x.meals[ds.slot.replace(/_pick$/,'')+'_pick']=ds.f; closeSheet(); save(); render(); toast('הוחלף'); break;
     case 'water':{ const prev=x.water; x.water=Math.min(3000,x.water+500); save(); render(); toast('+0.5 ליטר',()=>{x.water=prev;}); break;}
-    case 'move':{ x.move=ds.v; save(); render(); toast('נרשם'); break;}
+    case 'moveStopWhy':{
+      x.stopReason=ds.v; save(); closeSheet(); render();
+      toast(ds.v==='body'?'נרשם. זה יעלה בפגישה הבאה':'נרשם');
+      break;}
+    case 'move':{
+      if(ds.v==='stopped'){
+        x.move='stopped'; save(); render();
+        openSheet(`<h3>האימון נקטע</h3>
+          <div class="sub">שאלה אחת בלבד, והיא חשובה</div>
+          <div class="chips" style="margin-top:14px">
+            <button class="chip" data-act="moveStopWhy" data-v="body">משהו בגוף</button>
+            <button class="chip" data-act="moveStopWhy" data-v="time">היום פשוט נגמר</button>
+          </div>`);
+        break;
+      }
+      if(ds.rpe) x.rpe=+ds.rpe; x.move=ds.v; save(); render(); toast('נרשם'); break;}
+    case 'checkUpd': checkUpdate(false); break;
+    case 'getUpd': openApk(); break;
+    case 'meds': sheetMeds(); break;
+    case 'addMed':{
+      const n=$('#mdN').value.trim(); if(!n) break;
+      MEDS.push({id:'m'+Date.now(), name:n, slot:$('#mdS').value, note:(MED_SLOTS.find(x=>x[0]===$('#mdS').value)||[,''])[1]});
+      S.meds=MEDS; save(); sheetMeds(); render(); break;}
+    case 'delMed':{
+      MEDS=MEDS.filter(m=>m.id!==ds.id); S.meds=MEDS; save(); sheetMeds(); render(); break;}
     case 'editMetrics': sheetMetrics(); break;
     case 'saveMetrics':{
       x.metrics.rhr=$('#mR').value?+$('#mR').value:null;
@@ -2034,22 +2230,31 @@ function act(ds,el){
     case 'liftConstraint':{
       const c=activeConstraints().find(c=>c.id===t.dataset.id); if(!c) break;
       openSheet(`<h3>${c.n} הסתיים?</h3>
-        <div class="sub">האילוץ נרשם ב-${heShort(c.setOn)} על ידי ${c.source}. הסרתו פותחת את תוכנית האימון מיד.</div>
-        <div class="lbl">האם הרופא השאיר תקרת דופק?</div>
-        <input type="number" id="lc" value="${c.hrCeiling??''}" placeholder="למשל 70, או השאר ריק אם אין">
-        <div class="hint">אחרי אירוע לבבי נהוג שהחזרה לפעילות מדורגת ושתקרת דופק נשארת בתוקף עוד תקופה. אם נשארה, היא תמשיך להגביל את התוכנית בלי לחסום אותה.</div>
-        <div class="btns">
-          <button class="btn btn-sage" data-act="liftYes" data-id="${c.id}" style="flex:1">הרופא אישר פעילות</button>
-          <button class="btn btn-soft" data-act="close" style="flex:1">עוד לא</button>
-        </div>`);
+        <div class="sub">האילוץ נרשם ב-${heShort(c.setOn)} על ידי ${c.source}</div>
+        <div class="hint">אחרי דלקת של שריר הלב ההנחיה המקובלת היא הימנעות מפעילות שלושה עד שישה חודשים,
+          והחזרה נבדקת באקו, הולטר ובדיקת מאמץ. זו החלטה של הקרדיולוג שלך בלבד.
+          האפליקציה רק רושמת שהיא התקבלה, היא לא מחליטה אותה.</div>
+        <div class="lbl">מה הרופא אישר?</div>
+        <div class="chips">
+          <button class="chip" data-act="liftYes" data-id="${c.id}" data-lvl="0">תנועה בבית בלבד</button>
+          <button class="chip" data-act="liftYes" data-id="${c.id}" data-lvl="1">הליכה קלה</button>
+          <button class="chip" data-act="liftYes" data-id="${c.id}" data-lvl="2">פעילות עם תקרה</button>
+          <button class="chip" data-act="liftYes" data-id="${c.id}" data-lvl="3">ללא הגבלה</button>
+        </div>
+        <div class="lbl">תקרת דופק שנשארה בתוקף</div>
+        <input type="number" id="lc" value="${c.hrCeiling??''}" placeholder="ריק אם הוסרה">
+        <div class="lbl">תאריך ההנחיה</div>
+        <input type="date" id="ld" value="${today()}">`);
       break;}
     case 'liftYes':{
       const c=activeConstraints().find(c=>c.id===t.dataset.id); if(!c) break;
       const keep=$('#lc')&&$('#lc').value?+$('#lc').value:null;
-      c.endedOn=today();
+      const lvl=+(t.dataset.lvl||0);
+      c.endedOn=($('#ld')&&$('#ld').value)||today();
+      S.plan.training.block=lvl;
       if(keep) S.plan.constraints.push({id:'hr', n:'תקרת דופק', hrCeiling:keep, noExertion:false,
         setOn:today(), source:'אישור רופא', text:`עד ${keep} פעימות`, endedOn:null});
-      S.plan.training.unlockedOn=today(); S.plan.training.startedOn=today(); S.plan.training.block=1;
+      S.plan.training.unlockedOn=today(); S.plan.training.startedOn=today();
       S.directive={kind:'active',text:'חזרה לפעילות מדורגת',hrCeiling:keep,maxMin:0,setOn:today(),source:'אישור רופא',review:''};
       save(); closeSheet(); render();
       toast(keep?`תוכנית האימון נפתחה, עם תקרה של ${keep}`:'תוכנית האימון נפתחה');
