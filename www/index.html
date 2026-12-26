@@ -348,6 +348,7 @@ const ICONS={
 /* An icon with no size given used to emit an svg with no width or height,
    which inside a flex row stretches to the full width of the card. */
 ICONS.chev='<path d="M15 18l-6-6 6-6"/>';
+ICONS.flask='<path d="M9 3h6M10 3v6.5L5.5 17a2 2 0 0 0 1.7 3h9.6a2 2 0 0 0 1.7-3L14 9.5V3"/><path d="M7.5 14h9"/>';
 const chev=(sz=17)=>`<svg viewBox="0 0 24 24" width="${sz}" height="${sz}" style="flex:none;opacity:.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS.chev}</svg>`;
 const ic=(n,sz=18)=>`<svg viewBox="0 0 24 24" width="${sz}" height="${sz}" style="flex:none" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>`;
 
@@ -1461,12 +1462,16 @@ function chapterSeries(k){
   return {from:sp.from, to:sp.to, rows, drv, tgt, days:rows.length,
           logged:rows.filter(r=>r.logged).length, cum};
 }
-function chChapter(k){
+function chChapter(k,compact){
   const an=ANALYTES.find(a=>a.k===k)||{n:k,u:''};
   const S1=chapterSeries(k);
   if(S1.need!=null) return `<div class="empty">צריך שתי בדיקות עם ${an.n} כדי לצייר פרק.<br>
     ${S1.need?'יש אחת. אחרי הבאה הפרק ייסגר מעצמו.':'עוד אין אף אחת.'}</div>`;
-  const L=24, R=CW-18, TOP=[20,86], STRIP=100, BOT=[118,196], H=212;
+  const L=24, R=CW-18;
+  const TOP = compact?[14,62] :[20,86];
+  const STRIP = compact?74     :100;
+  const BOT  = compact?[86,128]:[118,196];
+  const H    = compact?140     :212;
   const n=S1.days-1||1;
   const X=i=>R-(i/n)*(R-L);                       /* oldest on the right */
   const v1=S1.from.vals[k], v2=S1.to.vals[k];
@@ -1786,6 +1791,7 @@ function vToday(){
     </div>
   </section>`;
 
+  h+=homeChapter();
   h+=duoHtml;
 
   const tr=trainingToday(d);
@@ -2135,6 +2141,54 @@ function sheetMeds(){
     <select id="mdS" style="margin-top:8px">${MED_SLOTS.map(x=>`<option value="${x[0]}">${x[1]}</option>`).join('')}</select>
     <div class="btns"><button class="btn btn-sage" data-act="addMed" style="flex:1">הוסף</button></div>`);
 }
+/* The one thing on this screen that no fitness app can draw. The watch's own
+   app shows the heart rate, the sleep and the steps better than this one ever
+   will; what it cannot show is a lab value, its target, and the running
+   nutrient debt that is moving it. So that goes on the first screen, and the
+   watch numbers go behind the measurements door. */
+const CHAPTER_ORDER=['ldl','tg','a1c','alt'];
+function homeChapterKey(){
+  const two=CHAPTER_ORDER.filter(k=>chapterSpan(k).need==null);
+  if(two.length){
+    // the one furthest from its target leads
+    let best=two[0], gap=-Infinity;
+    two.forEach(k=>{ const sp=chapterSpan(k), g=labGoal(k);
+      if(!g) return; const d=(sp.to.vals[k]-g)/g; if(d>gap){ gap=d; best=k; } });
+    return best;
+  }
+  return null;
+}
+function homeChapter(){
+  const k=homeChapterKey();
+  if(!k){
+    const have=CHAPTER_ORDER.filter(a=>chapterSpan(a).need===1).length;
+    return `<section class="card z-measure" style="margin-top:14px">
+      <div class="z-head">${ic('flask',16)}הפרק הנוכחי</div>
+      <div class="empty" style="margin-top:4px">${have?'יש בדיקה אחת. אחרי הבאה הפרק נסגר מעצמו ואפשר יהיה לראות מה זז ולמה.'
+        :'אין עדיין בדיקות דם. זה הגרף היחיד כאן שהשעון לא יודע לצייר, והוא צריך שתי בדיקות.'}</div>
+      <button class="btn btn-soft" data-act="addLab" style="width:100%;margin-top:8px">הזן בדיקת דם</button>
+    </section>`;
+  }
+  const an=ANALYTES.find(a=>a.k===k)||{n:k};
+  const S1=chapterSeries(k);
+  const over=S1.cum>0;
+  const sign=over?'חוב מצטבר':'יתרה מצטברת';
+  const unit=S1.drv==='energy'?'קק"ל':'גרם';
+  const dn=S1.logged===1?'יום אחד שנרשם':`${S1.logged} ימים שנרשמו`;
+  const line=S1.tgt
+    ? (S1.logged?`${DRIVER_N[S1.drv]}: ${sign} של <span class="ltr">${Math.abs(Math.round(S1.cum))}</span> ${unit} על פני ${dn}.`
+                :`${DRIVER_N[S1.drv]}: אין עדיין יום אחד שנרשם בפרק הזה, אז אין מה לצבור.`)
+    : 'אין עדיין יעד יומי לנהג של המדד הזה.';
+  return `<button class="card z-measure" data-act="zone" data-z="data"
+      style="width:100%;text-align:start;display:block;margin-top:14px">
+    <div class="z-head" style="justify-content:space-between;width:100%">
+      <span style="display:inline-flex;align-items:center;gap:8px">${ic('flask',16)}הפרק הנוכחי · ${an.n}</span>
+      <span style="display:inline-flex">${chev(17)}</span></div>
+    ${chChapter(k,true)}
+    <div class="hint" style="margin-top:2px">${line}</div>
+  </button>`;
+}
+
 /* ===================================================================
    THE THREE ZONES AS DOORS
    Each zone header opens that domain in full: what this week holds, what can
@@ -2437,7 +2491,7 @@ function sheetSettings(){
    <div class="lbl">מה אני רוצה מהתוכנית</div><textarea id="sG">${S.goalsText}</textarea>
    <div class="lbl">שנת לידה, לחישוב FIB-4</div><input type="number" id="sB" value="${S.profile.birthYear??''}" placeholder="1985">
    <div class="lbl">שעת יקיצה רגילה</div><input type="time" id="sW" value="${S.profile.wakeDefault}">
-   <div class="lbl">מספר הקרדיולוג לכרטיס החירום</div><input type="text" id="sE" value="${S.profile.emergency}" placeholder="לא חובה">
+   <div class="lbl">מספר הקרדיולוג לכרטיס החירום</div><input type="text" id="sE" inputmode="tel" autocomplete="off" value="${S.profile.emergency}" placeholder="לא חובה">
    <div class="lbl">מאכלים שלא נכנסים לתפריט</div><textarea id="sA" placeholder="שורה לכל פריט">${S.avoid.join('\n')}</textarea>
    <div class="hint">מאכל שתרופה שלך לא מסתדרת איתו נכנס לכאן, והמנוע יפסיק להציע מנות שמכילות אותו.</div>
 
