@@ -1624,6 +1624,53 @@ function chDots(rows,h=86){
     `<text class="he" x="${X(i).toFixed(1)}" y="${h-8}" text-anchor="middle" font-size="10.5" fill="var(--ink-3)">${DOT_DAY[new Date(r.d+'T12:00').getDay()]}</text>`).join('');
   return `<svg class="ch" viewBox="0 0 ${CW} ${h}" role="img" aria-label="עמידה בעוגני האוכל לפי יום">${g}${rowLbl}${lbl}</svg>`;
 }
+/* Every analyte on one shared axis, as a distance from its own target. Four
+   charts of 140 pixels each to carry eight numbers was a lot of ink for very
+   little; this says in one look who is over and who is under, and by how much
+   relative to the target that applies to each. No line joins them, because
+   analytes are not a continuous axis. */
+function chLabGrid(h){
+  const labs=[...(S.labs||[])].sort((a,b)=>a.date<b.date?1:-1);
+  const last=labs[0], prev=labs[1];
+  if(!last) return emptyChart(h||120);
+  const rows=ANALYTES.filter(a=>last.vals[a.k]!=null && labGoal(a.k)!=null && a.dir!=='flat')
+    .map(a=>{
+      const v=+last.vals[a.k], g=labGoal(a.k);
+      const p=prev&&prev.vals[a.k]!=null?+prev.vals[a.k]:null;
+      /* positive is the wrong side of the target, whichever way the analyte runs */
+      const off=(a.dir==='down'? (v-g)/g : (g-v)/g);
+      const offPrev=p==null?null:(a.dir==='down'? (p-g)/g : (g-p)/g);
+      return {a,v,g,p,off,offPrev};
+    });
+  if(!rows.length) return emptyChart(h||120);
+  const H=Math.max(90, 26*rows.length+34);
+  const L=74, R=CW-58, mid=(L+R)/2, half=(R-L)/2;
+  /* One analyte three times its target used to stretch the scale until every
+     other point sat on the line. The axis stops at twice the target and
+     anything beyond is pinned to the edge and marked as pinned. */
+  const cap=Math.min(1.0, Math.max(0.35, ...rows.map(r=>Math.abs(r.off))));
+  const clamped=o=>Math.abs(o)>cap;
+  const X=o=>mid - Math.max(-1,Math.min(1,o/cap))*half;   /* worse grows leftwards */
+  let g=`<line x1="${mid}" y1="18" x2="${mid}" y2="${H-18}" stroke="var(--ink-3)" stroke-width="1.5"/>
+    <text class="he" x="${mid}" y="12" text-anchor="middle" font-size="9.5" fill="var(--ink-3)">היעד</text>
+    <text class="he" x="${L}" y="12" text-anchor="start" font-size="9" fill="var(--ink-3)">פי 2 מהיעד</text>`;
+  rows.forEach((r,i)=>{
+    const y=30+i*26;
+    const good=r.off<=0;
+    const col=good?'var(--z2-ink)':'var(--z1-alert)';
+    if(r.offPrev!=null){
+      g+=`<line x1="${X(r.offPrev).toFixed(1)}" y1="${y}" x2="${X(r.off).toFixed(1)}" y2="${y}"
+            stroke="${col}" stroke-width="2" opacity=".35"/>
+          <circle cx="${X(r.offPrev).toFixed(1)}" cy="${y}" r="2.6" fill="none" stroke="${col}" stroke-width="1.4" opacity=".6"/>`;
+    }
+    g+=`<circle cx="${X(r.off).toFixed(1)}" cy="${y}" r="5" fill="${col}"/>
+        ${clamped(r.off)?`<path d="M ${(X(r.off)-9).toFixed(1)} ${y-4} l -4 4 l 4 4" fill="none" stroke="${col}" stroke-width="1.6" stroke-linecap="round"/>`:''}
+        <text class="he" x="${R+6}" y="${y+4}" text-anchor="start" font-size="11" font-weight="600" fill="var(--ink-2)">${r.a.n}</text>
+        <text x="${L-8}" y="${y+4}" text-anchor="end" font-size="11" font-weight="600" fill="var(--ink)">${r.v}</text>`;
+  });
+  return `<svg class="ch" viewBox="0 0 ${CW} ${H}" role="img" aria-label="כל המדדים מול היעד שלהם">${g}</svg>`;
+}
+
 function chLab(k,h=140){
   const pts=S.labs.filter(p=>p.vals[k]!=null).sort((a,b)=>a.date<b.date?-1:1);
   if(!pts.length) return emptyChart(h);
@@ -2099,13 +2146,10 @@ function vMonth(){
     h+=`<div class="card"><div class="empty">אין נתונים<br>העלה או הזן בדיקה כדי להתחיל לעקוב אחרי היעדים</div>
       <div class="btns"><button class="btn btn-slate" data-act="addLab" style="flex:1">הזן בדיקת דם</button></div></div>`;
   } else {
-    const shown=ANALYTES.filter(a=>S.labs.some(p=>p.vals[a.k]!=null)).slice(0,4);
-    shown.forEach(a=>{
-      const last=[...S.labs].sort((x,y)=>x.date<y.date?1:-1).find(p=>p.vals[a.k]!=null);
-      h+=`<div class="card" style="margin-bottom:8px"><div class="row" style="margin-bottom:8px">
-        <div class="ttl" style="font-size:15px">${a.n} <span style="font-weight:400;color:var(--ink-3);font-size:12.5px">${a.u}</span></div>
-        <div class="v2" style="font-weight:600;font-size:16px">${last.vals[a.k]}</div></div>${chLab(a.k)}</div>`;
-    });
+    h+=`<div class="card" style="margin-bottom:8px">
+      <div class="ttl" style="font-size:15px;margin-bottom:4px">כל המדדים מול היעד שלהם</div>
+      <div class="hint" style="margin-top:0">ככל שהנקודה שמאלה יותר, רחוקה יותר מהיעד. הטבעת החיוורת היא הבדיקה הקודמת.</div>
+      ${chLabGrid()}</div>`;
     h+=`<div class="btns"><button class="btn" data-act="addLab" style="flex:1">הזן בדיקה חדשה</button>
       <button class="btn" data-act="targets" style="flex:1">הגדר יעדים</button></div>`;
   }
