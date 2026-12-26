@@ -1642,7 +1642,7 @@ function render(){
     <button class="pill-icon" id="mic" aria-label="הקלטה">${ic('mic')}</button>
     <input id="noteIn" placeholder="הערה קולית או קצרה...">
     <button class="pill-icon send" data-act="note" aria-label="שליחה">${ic('send')}</button></div>`:'';
-  app.innerHTML = view==='today'?vToday():view==='visit'?vVisit():vHistory();
+  app.innerHTML = view==='today'?vToday():view==='visit'?(intakeDue()?vIntake():(intakeShow?intakePicture():vVisit())):vHistory();
   bind();
 }
 
@@ -2190,6 +2190,273 @@ function homeChapter(){
 }
 
 /* ===================================================================
+   THE FIRST APPOINTMENT
+   Three people who have never met you ask what they need to ask, and a
+   fourth place where you hand them what your real clinicians already said.
+   Nobody in the real system holds all of this at once, which is the only
+   reason this screen earns its place.
+   =================================================================== */
+const INTAKE_CH=[
+ {k:'diet', n:'הדיאטנית הקלינית', zone:'z-food', icon:'utensils',
+  intro:'אני רוצה להכיר את האוכל שלך כמו שהוא, לא כמו שהוא אמור להיות. אין כאן תשובות נכונות.',
+  q:[
+   {id:'cook', t:'מי מבשל אצלכם ברוב הימים?', a:['אני','בן או בת זוג','מתחלקים','קונים מוכן']},
+   {id:'out',  t:'כמה ימים בשבוע אתה אוכל מחוץ לבית?', a:['אחד או פחות','שניים עד שלושה','ארבעה עד חמישה','כמעט כל יום']},
+   {id:'meals',t:'כמה ארוחות ביום אתה אוכל בפועל?', a:['שתיים','שלוש','ארבע','חמש או יותר']},
+   {id:'lunchT',t:'באיזו שעה בערך הצהריים?', type:'time'},
+   {id:'prep', t:'כמה זמן יש לך להכנה בבוקר?', a:['עד חמש דקות','עשר דקות','עשרים דקות','יש לי זמן']},
+   {id:'never',t:'מה אתה לא אוכל בשום אופן?', type:'text', ph:'דברים שלא ייכנסו לתפריט, שורה לכל אחד'},
+   {id:'allergy',t:'אלרגיה או רגישות למזון?', type:'text', ph:'או "אין"'},
+   {id:'love', t:'מה אתה הכי אוהב לאכול?', type:'text', ph:'תפריט שאין בו את זה לא ישרוד'},
+   {id:'break',t:'איפה בדרך כלל זה נשבר?', a:['בערב בבית','בשטח כשאין מה','בלחץ או עייפות','בארוחות משפחה','לא ממש נשבר']},
+   {id:'past', t:'ניסית לשנות תזונה בעבר? מה קרה?', type:'text'},
+   {id:'coffee',t:'קפה: כמה ביום ומתי הראשון?', type:'text', ph:'למשל: שלוש, הראשון ב-6:30'},
+   {id:'alc',  t:'אלכוהול?', a:['לא שותה','לעיתים רחוקות','בסוף שבוע','כמעט כל יום']},
+   {id:'water',t:'כמה אתה שותה ביום, בכנות?', a:['פחות מליטר','ליטר עד ליטר וחצי','שניים','יותר משניים']}
+  ]},
+ {k:'move', n:'מאמן הכושר', zone:'z-move', icon:'standing',
+  intro:'אני לא אציע כלום לפני שאדע מה הרופא אישר ומה באמת אפשרי אצלך בשבוע.',
+  q:[
+   {id:'allow',t:'מה הרופא אישר לך כרגע?', a:['כלום, מנוחה','הליכה קלה','הליכה וכוח קל','בלי הגבלה','לא בטוח']},
+   {id:'allowOn',t:'מתי זה נאמר לך?', type:'date'},
+   {id:'gear', t:'מה יש לך בבית?', type:'many', a:['שום דבר','מזרן','גומיות','משקולות יד','מתח או TRX','אופני כושר','הליכון']},
+   {id:'time', t:'כמה זמן ריאלי לאימון אחד?', a:['עשר דקות','עשרים','שלושים','ארבעים וחמש ומעלה']},
+   {id:'days', t:'אילו ימים הכי סבירים?', type:'many', a:['ראשון','שני','שלישי','רביעי','חמישי','שישי','שבת']},
+   {id:'hurts',t:'מה כואב או מגביל אותך פיזית?', type:'text', ph:'גב, ברך, כתף, או "כלום"'},
+   {id:'enjoy',t:'מה היית נהנה לעשות?', type:'many', a:['הליכה','שחייה','אופניים','כוח בבית','חדר כושר','יוגה או מתיחות','שום דבר מזה']},
+   {id:'before',t:'איך היית מתאר את הכושר שלך לפני?', a:['יושבני','פעיל קצת','פעיל קבוע','ספורטיבי']},
+   {id:'rehab',t:'שיקום לב?', a:['לא הוצע לי','מחכה לתור','באמצע','סיימתי','לא רלוונטי']},
+   {id:'strap',t:'איך אתה מודד דופק?', a:['רק שעון','גם רצועת חזה','לא מודד']},
+   {id:'fear', t:'מה הכי מדאיג אותך בחזרה לפעילות?', type:'text'}
+  ]},
+ {k:'health', n:'יועץ הבריאות', zone:'z-measure', icon:'heart',
+  intro:'אני מחזיק את התמונה הכוללת. השאלות כאן הן מה שאף אחד מהשניים האחרים לא שואל.',
+  q:[
+   {id:'evDate',t:'מתי היה האירוע שממנו אתה מתאושש?', type:'date'},
+   {id:'evWhat',t:'מה קרה, במילים שלך?', type:'text'},
+   {id:'sev',  t:'איך הרופא הגדיר את החומרה?', a:['קלה','לא קלה','לא נאמר לי']},
+   {id:'cond', t:'אילו אבחנות קיימות אצלך?', type:'many',
+     a:['תת-פעילות של בלוטת התריס','כבד שומני','כולסטרול גבוה','יתר לחץ דם','סוכרת או טרום סוכרת','אף אחת מאלה']},
+   {id:'wakeT',t:'באיזו שעה אתה קם?', type:'time'},
+   {id:'bedT', t:'באיזו שעה אתה נכנס למיטה?', type:'time'},
+   {id:'sleepQ',t:'איך השינה?', a:['טובה','מקוטעת','קצרה','גרועה']},
+   {id:'work', t:'איך נראה שבוע העבודה שלך?', type:'text', ph:'שעות, נסיעות, תורנויות, לילות'},
+   {id:'stress',t:'רמת הלחץ בדרך כלל?', a:['נמוכה','בינונית','גבוהה','מאוד גבוהה']},
+   {id:'smoke',t:'עישון?', a:['מעולם לא','הפסקתי','מעשן']},
+   {id:'worry',t:'מה הכי מטריד אותך בבריאות שלך עכשיו?', type:'text'},
+   {id:'want', t:'איפה תרצה להיות בעוד חצי שנה?', type:'text'}
+  ]}
+];
+const PRO_KINDS=['דיאטנית','קרדיולוג','רופא משפחה','מאמן כושר','פיזיותרפיסט','אחר'];
+
+function intakeState(){
+  S.intake=S.intake||{done:null, ch:0, i:-1, answers:{}, sources:[]};
+  S.intake.answers=S.intake.answers||{};
+  S.intake.sources=S.intake.sources||[];
+  return S.intake;
+}
+function intakeTotal(){ return INTAKE_CH.reduce((a,c)=>a+c.q.length,0); }
+function intakeAnswered(){ const v=intakeState(); return Object.keys(v.answers).filter(k=>v.answers[k]!=null&&v.answers[k]!=='').length; }
+function intakeDue(){ return !intakeState().done; }
+
+/* Answers that the engine should act on rather than merely store. */
+function intakeApply(){
+  const a=intakeState().answers;
+  if(a.never){ const add=String(a.never).split(/[\n,]/).map(s=>s.trim()).filter(Boolean);
+    S.avoid=Array.from(new Set((S.avoid||[]).concat(add))); }
+  if(a.allergy && !/^\s*(אין|לא)\s*$/.test(a.allergy)){
+    const add=String(a.allergy).split(/[\n,]/).map(s=>s.trim()).filter(Boolean);
+    S.avoid=Array.from(new Set((S.avoid||[]).concat(add))); }
+  if(a.wakeT) S.profile.wakeDefault=a.wakeT;
+  const map={'תת-פעילות של בלוטת התריס':'hypothyroid','כבד שומני':'masld','כולסטרול גבוה':'hyperchol'};
+  if(Array.isArray(a.cond)){
+    const c=a.cond.map(x=>map[x]).filter(Boolean);
+    if(c.length) S.profile.conditions=Array.from(new Set((S.profile.conditions||[]).concat(c)));
+  }
+  if(a.evDate){ S.plan.event=S.plan.event||{}; S.plan.event.date=a.evDate; }
+  if(a.sev){ S.plan.event=S.plan.event||{}; S.plan.event.severity=a.sev==='קלה'?'mild':a.sev==='לא קלה'?'other':null; }
+  save();
+}
+
+/* The intake, one question to a screen, resumable from the chapter list. */
+function intakeChipRow(q,cur){
+  if(q.type==='many'){
+    const on=Array.isArray(cur)?cur:[];
+    return `<div class="chips" style="margin-top:16px">${q.a.map(x=>
+      `<button class="chip${on.includes(x)?' on':''}" data-act="inMany" data-q="${q.id}" data-a="${x}">${x}</button>`).join('')}</div>`;
+  }
+  return `<div class="chips" style="margin-top:16px">${q.a.map(x=>
+    `<button class="chip${cur===x?' on':''}" data-act="inOne" data-q="${q.id}" data-a="${x}">${x}</button>`).join('')}</div>`;
+}
+function intakeField(q,cur){
+  if(q.type==='text') return `<textarea id="inF" placeholder="${q.ph||''}" style="margin-top:14px">${cur||''}</textarea>`;
+  if(q.type==='date') return `<input type="date" id="inF" value="${cur||''}" style="margin-top:14px">`;
+  if(q.type==='time') return `<input type="time" id="inF" value="${cur||''}" style="margin-top:14px">`;
+  if(q.type==='num')  return `<input type="number" id="inF" value="${cur??''}" placeholder="${q.ph||''}" style="margin-top:14px">`;
+  return '';
+}
+function vIntake(){
+  const v=intakeState();
+
+  /* the chapter list, which is also where he comes back to */
+  if(v.i<0){
+    const rows=INTAKE_CH.map((c,ci)=>{
+      const n=c.q.filter(q=>{const a=v.answers[q.id]; return a!=null&&a!==''&&!(Array.isArray(a)&&!a.length);}).length;
+      const doneAll=n===c.q.length;
+      return `<button class="list-row" data-act="inOpen" data-c="${ci}" style="width:100%;text-align:start">
+        <div><div class="k">${c.n}</div>
+          <div class="v2">${doneAll?'הושלם':`${n} מתוך ${c.q.length}`}</div></div>
+        <span style="display:inline-flex">${chev(17)}</span></button>`;
+    }).join('');
+    const srcN=(v.sources||[]).length;
+    return `<div class="card z-measure">
+      <div class="z-head">${ic('heart')}פגישת היכרות</div>
+      <div class="anchor-title">עוד לא נפגשנו</div>
+      <div class="anchor-sub" style="margin-top:6px">שלושה אנשי מקצוע, כל אחד שואל על התחום שלו. אפשר לעצור באמצע ולחזור, והתשובות נשמרות תוך כדי. אחרי זה אני מרכיב את התמונה המלאה, וזה החלק שאף אחד מהם לא עושה לבד.</div>
+      <div style="margin-top:16px">${rows}</div>
+      <button class="list-row" data-act="inSources" style="width:100%;text-align:start">
+        <div><div class="k">סיכומים מאנשי מקצוע אמיתיים</div>
+          <div class="v2">${srcN?`${srcN} סיכומים`:'מה שהדיאטנית, הקרדיולוג או המאמן שלך כבר אמרו'}</div></div>
+        <span style="display:inline-flex">${chev(17)}</span></button>
+      <div class="hint">${intakeAnswered()} מתוך ${intakeTotal()} שאלות נענו.</div>
+      ${intakeAnswered()>=8?`<button class="btn btn-sage" data-act="inFinish" style="width:100%;margin-top:14px">סיים והרכב תמונה</button>`
+        :`<div class="hint" style="margin-top:10px">צריך לפחות שמונה תשובות כדי שהתמונה תהיה שווה משהו.</div>`}
+      ${v.done?`<button class="btn btn-soft" data-act="inView" style="width:100%;margin-top:8px">הצג את התמונה</button>`:''}
+    </div>`;
+  }
+
+  const c=INTAKE_CH[v.ch], q=c.q[v.i];
+  if(!q){ v.i=-1; save(); return vIntake(); }
+  const cur=v.answers[q.id];
+  const answered=cur!=null&&cur!==''&&!(Array.isArray(cur)&&!cur.length);
+  return `<div class="card ${c.zone}">
+    <div class="z-head">${ic(c.icon)}${c.n} · ${v.i+1} מתוך ${c.q.length}</div>
+    ${v.i===0?`<div class="anchor-sub" style="margin-bottom:10px">${c.intro}</div>`:''}
+    <div class="anchor-title">${q.t}</div>
+    ${q.a?intakeChipRow(q,cur):intakeField(q,cur)}
+    <div class="btns" style="margin-top:16px">
+      ${v.i>0?`<button class="btn btn-soft" data-act="inBack" style="flex:1">אחורה</button>`:''}
+      <button class="btn ${answered||q.a?'btn-sage':'btn-soft'}" data-act="inNext" style="flex:2">${q.a&&!answered?'דלג':'הבא'}</button>
+    </div>
+    <button class="btn btn-soft" data-act="inList" style="width:100%;margin-top:8px">חזרה לרשימה</button>
+  </div>`;
+}
+
+/* What the real clinicians already said. The app does not replace them; it is
+   the only place that holds all of them in one view. */
+function sheetSources(){
+  const v=intakeState();
+  openSheet(`<h3>סיכומים מאנשי מקצוע</h3>
+    <div class="sub">מה שנאמר לך בפגישה אמיתית. ההמלצות שלהם גוברות על כל מה שהאפליקציה מחשבת.</div>
+    ${(v.sources||[]).map((x,i)=>`<div class="list-row" style="display:block;padding:12px 0">
+      <div class="row"><div class="k">${x.who}${x.name?' · '+x.name:''}</div>
+        <div class="v2 ltr">${x.date?heShort(x.date):''}</div></div>
+      <div class="anchor-sub" style="margin-top:6px;white-space:pre-wrap">${x.text}</div>
+      <button data-act="delSrc" data-i="${i}" style="color:var(--red);font-size:13px;min-height:38px">הסר</button>
+    </div>`).join('')||'<div class="empty">עוד לא הוזן שום סיכום.</div>'}
+    <div class="lbl">מי</div>
+    <select id="srcWho">${PRO_KINDS.map(k=>`<option>${k}</option>`).join('')}</select>
+    <div class="lbl">שם, אם בא לך</div><input type="text" id="srcName" autocomplete="off" placeholder="לא חובה">
+    <div class="lbl">מתי</div><input type="date" id="srcDate" value="${today()}">
+    <div class="lbl">מה נאמר, ומה ההמלצה</div>
+    <textarea id="srcText" style="min-height:120px" placeholder="אפשר להכתיב. מה הם אמרו, מה הם המליצו, ומה הם ביקשו לבדוק"></textarea>
+    <div class="btns" style="margin-top:14px"><button class="btn btn-sage" data-act="addSrc" style="flex:1">הוסף</button></div>`);
+}
+
+/* The holistic picture. Each of the three sees a slice; the value here is the
+   places where two slices touch, which is exactly what nobody in the real
+   system is paid to look at. */
+function crossFindings(){
+  const a=intakeState().answers, out=[];
+  const cond=(a.cond||[]);
+  const has=t=>cond.indexOf(t)>=0;
+  const add=(who,t,why)=>out.push({who,t,why});
+
+  if(has('תת-פעילות של בלוטת התריס') && a.coffee && /[0-9]/.test(a.coffee))
+    add('הדיאטנית ויועץ הבריאות','הקפה הראשון והכדור של התריס',
+      `כתבת "${a.coffee}". קפה חוסם את ספיגת תרופת התריס, וצריך בערך 45 דקות ביניהם. סידן צריך ארבע שעות. זה קובע את שעת ארוחת הבוקר שלך, ולכן גם את כל שאר היום.`);
+
+  if((a.out==='ארבעה עד חמישה'||a.out==='כמעט כל יום'))
+    add('הדיאטנית והמאמן','רוב הימים שלך לא בבית',
+      `ענית "${a.out}". תפריט שמניח מטבח לא ישרוד אצלך, ואימון שמניח ציוד בבית לא יקרה בימים האלה. שתי התוכניות צריכות גרסת שטח.`);
+
+  if(a.prep==='עד חמש דקות')
+    add('הדיאטנית','חמש דקות בבוקר','ארוחת בוקר שדורשת בישול תיפול בשבוע הראשון. כל הצעות הבוקר יוגבלו למה שנכנס בחמש דקות.');
+
+  if(has('כבד שומני') && a.alc && a.alc!=='לא שותה')
+    add('יועץ הבריאות','אלכוהול מול הכבד',
+      `ענית "${a.alc}". עם כבד שומני ההנחיה היא להימנע לגמרי ולא למתן. זה הדבר היחיד ברשימה הזאת שהוא כן או לא.`);
+
+  if(a.allow && a.allow!=='לא בטוח' && a.evDate){
+    const m=monthsSinceEvent();
+    const need=restWindowMonths();
+    if(m!=null && m<need && (a.allow==='בלי הגבלה'||a.allow==='הליכה וכוח קל'))
+      add('המאמן ויועץ הבריאות','מה שאושר לך מול חלון ההמתנה',
+        `הרופא אישר "${a.allow}", וחלפו ${m.toFixed(1)} חודשים מתוך ${need} שההנחיה מבקשת להימנע בהם מעצימות בינונית ומעלה. ההוראה של הרופא שלך גוברת, אבל שווה לוודא איתו שהוא מתכוון גם לעצימות ולא רק לסוג הפעילות.`);
+  }
+  if(!a.evDate)
+    add('יועץ הבריאות','אין תאריך לאירוע','בלי התאריך אי אפשר לדעת היכן אתה בחלון ההתאוששות, ולכן שום שלב אימון מעבר להסרת הגבלה לא ייפתח.');
+
+  if(Array.isArray(a.gear) && (a.gear.indexOf('שום דבר')>=0 || !a.gear.length) && a.time && a.time!=='עשר דקות')
+    add('המאמן','זמן יש, ציוד אין',`${a.time} זמינות אבל אין ציוד. התוכנית תיבנה ממשקל גוף, וזה בסדר גמור בשלבים האלה.`);
+
+  if(a.break==='בשטח כשאין מה')
+    add('הדיאטנית','הנקודה שנשברת היא השטח','זה לא כישלון, זו ארוחה חסרה. הגשר בתפריט יהיה משהו שנוסע איתך בלי קירור.');
+  if(a.break==='בערב בבית')
+    add('הדיאטנית','הנקודה שנשברת היא הערב','ערב שנשבר הוא כמעט תמיד צהריים קטנים מדי. נגדיל את הצהריים לפני שנדבר על הערב.');
+
+  if((a.sleepQ==='קצרה'||a.sleepQ==='גרועה'||a.sleepQ==='מקוטעת') && a.stress && /גבוהה/.test(a.stress))
+    add('המאמן ויועץ הבריאות','שינה ולחץ יחד',
+      `${a.sleepQ} ולחץ ${a.stress}. שני אלה מעלים דופק מנוחה, ודופק המנוחה הוא השער שמחליט אם מותר להעלות שלב. בלי לטפל בהם השער יישאר סגור ולא בגלל האימונים.`);
+
+  if(a.rehab==='לא הוצע לי'||a.rehab==='מחכה לתור')
+    add('יועץ הבריאות','שיקום לב',
+      'שיקום לב נמצא בסל הבריאות ובאחריות קופת החולים, בצוות שכולל קרדיולוג, דיאטנית ופיזיולוג. שווה לברר בקופה אם ההתוויה שלך מזכה. זה בדיוק הפאנל שהאפליקציה הזאת מנסה לחקות.');
+
+  if(a.smoke==='מעשן')
+    add('יועץ הבריאות','עישון','זה הגורם היחיד ברשימה שמשנה יותר מכל השאר ביחד. כל שיחה אחרת משנית לו.');
+
+  if(a.love)
+    add('הדיאטנית','מה שאתה אוהב',`כתבת "${String(a.love).slice(0,80)}". תפריט בלי זה לא שורד חודש. אני אבדוק מה מזה נכנס לבנק כמו שהוא ומה צריך גרסה אחרת.`);
+
+  return out;
+}
+function intakePicture(){
+  const v=intakeState(), a=v.answers;
+  const cross=crossFindings();
+  const src=(v.sources||[]);
+  const miss=INTAKE_CH.flatMap(c=>c.q.filter(q=>{const x=a[q.id]; return x==null||x===''||(Array.isArray(x)&&!x.length);}).map(q=>q.t));
+  return `<div class="card z-measure">
+      <div class="z-head">${ic('heart')}התמונה המלאה</div>
+      <div class="anchor-title">מה שאף אחד מהם לא רואה לבד</div>
+      <div class="anchor-sub" style="margin-top:6px">הדיאטנית רואה את האוכל, המאמן את התנועה, הרופא את המדדים. הרשימה הזאת היא המקומות שבהם הם נוגעים זה בזה.</div>
+    </div>
+    ${cross.length?cross.map(f=>`<div class="card z-food" style="margin-top:12px">
+        <div class="z-head">${ic('bulb',16)}${f.who}</div>
+        <div class="anchor-title" style="font-size:17px">${f.t}</div>
+        <div class="anchor-sub" style="margin-top:6px">${f.why}</div>
+      </div>`).join('')
+      :'<div class="card z-food" style="margin-top:12px"><div class="empty">עוד אין מספיק תשובות כדי למצוא חיבורים.</div></div>'}
+    ${src.length?`<div class="card z-measure" style="margin-top:12px">
+      <div class="z-head">${ic('file',16)}מה שאנשי המקצוע שלך אמרו</div>
+      <div class="hint" style="margin-top:0">אלה גוברים על כל חישוב כאן.</div>
+      ${src.map(x=>`<div class="list-row" style="display:block;padding:12px 0">
+        <div class="row"><div class="k">${x.who}${x.name?' · '+x.name:''}</div><div class="v2 ltr">${x.date?heShort(x.date):''}</div></div>
+        <div class="anchor-sub" style="margin-top:4px;white-space:pre-wrap">${x.text}</div></div>`).join('')}
+    </div>`:''}
+    ${miss.length?`<div class="card z-measure" style="margin-top:12px">
+      <div class="z-head">${ic('bulb',16)}מה עוד לא יודעים עליך</div>
+      <div class="hint" style="margin-top:0">${miss.length} שאלות בלי תשובה. כל אחת מהן היא כלל שלא ירוץ.</div>
+      <button class="btn btn-soft" data-act="inList" style="width:100%;margin-top:10px">חזרה לשאלות</button>
+    </div>`:''}
+    <div class="card z-move" style="margin-top:12px">
+      <div class="z-head">${ic('check',16)}ההמלצה</div>
+      <div class="anchor-sub">התפריט, התנועה ומועד הפגישה הבאה נבנים מכל מה שלמעלה. הם חיים בדלתות במסך היום, ומתעדכנים לבד כשמדד משתנה.</div>
+      <button class="btn btn-sage" data-act="inClose" style="width:100%;margin-top:12px">סגור את הפגישה</button>
+    </div>`;
+}
+
+/* ===================================================================
    THE THREE ZONES AS DOORS
    Each zone header opens that domain in full: what this week holds, what can
    be changed, and the questions the engine can already answer about it.
@@ -2207,6 +2474,7 @@ function why(items){
    at its top rather than buried at the bottom. */
 const DOOR_BANDS=[['now','עכשיו'],['see','לראות'],['change','לשנות'],['why','למה']];
 let doorTab={food:'now',move:'now',data:'now'};
+let intakeShow=false;
 function door(z,title,sub,bands){
   const t=bands[doorTab[z]]?doorTab[z]:'now';
   openSheet(`<h3>${title}</h3><div class="sub">${sub}</div>
@@ -2487,6 +2755,7 @@ function sheetSettings(){
      <div class="hint" id="updLine">${NATIVE?'':'בדפדפן אין צורך בעדכון, הדף תמיד עדכני.'}</div>
    </div>
    <button class="btn btn-soft" data-act="meds" style="width:100%;margin-top:16px">התרופות שלי (${liveMeds().length})</button>
+   <button class="btn btn-soft" data-act="inReopen" style="width:100%;margin-top:8px">פגישת ההיכרות (${intakeAnswered()} מתוך ${intakeTotal()})</button>
 
    <div class="lbl">מה אני רוצה מהתוכנית</div><textarea id="sG">${S.goalsText}</textarea>
    <div class="lbl">שנת לידה, לחישוב FIB-4</div><input type="number" id="sB" value="${S.profile.birthYear??''}" placeholder="1985">
@@ -3176,6 +3445,28 @@ function act(ds,el){
       x.meals[ds.slot+'_pick']=ds.id; save(); closeSheet(); render(); toast('הוחלף');
       break;}
     case 'goVisit': view='visit'; render(); window.scrollTo(0,0); break;
+    case 'inOpen':{ const v=intakeState(); v.ch=+ds.c; v.i=0; intakeShow=false; save(); render(); break;}
+    case 'inList':{ const v=intakeState(); v.i=-1; intakeShow=false; save(); render(); break;}
+    case 'inOne':{ const v=intakeState(); v.answers[ds.q]=ds.a; save(); render(); break;}
+    case 'inMany':{ const v=intakeState(); const cur=Array.isArray(v.answers[ds.q])?v.answers[ds.q]:[];
+      v.answers[ds.q]=cur.includes(ds.a)?cur.filter(x=>x!==ds.a):cur.concat([ds.a]); save(); render(); break;}
+    case 'inNext':{ const v=intakeState(); const q=INTAKE_CH[v.ch].q[v.i];
+      const f=$('#inF'); if(f && !q.a){ const val=f.value.trim(); if(val!=='') v.answers[q.id]=val; else delete v.answers[q.id]; }
+      v.i++; if(v.i>=INTAKE_CH[v.ch].q.length){ v.i=-1; }
+      intakeApply(); save(); render(); break;}
+    case 'inBack':{ const v=intakeState(); const q=INTAKE_CH[v.ch].q[v.i];
+      const f=$('#inF'); if(f && !q.a){ const val=f.value.trim(); if(val!=='') v.answers[q.id]=val; }
+      v.i=Math.max(0,v.i-1); save(); render(); break;}
+    case 'inSources': sheetSources(); break;
+    case 'addSrc':{ const v=intakeState(); const t=$('#srcText').value.trim(); if(!t) break;
+      v.sources.push({who:$('#srcWho').value, name:$('#srcName').value.trim(), date:$('#srcDate').value, text:t});
+      save(); sheetSources(); render(); toast('נשמר'); break;}
+    case 'delSrc':{ const v=intakeState(); v.sources.splice(+ds.i,1); save(); sheetSources(); render(); break;}
+    case 'inFinish':{ const v=intakeState(); v.i=-1; intakeApply(); intakeShow=true; save(); render(); break;}
+    case 'inView':{ intakeShow=true; render(); break;}
+    case 'inClose':{ const v=intakeState(); v.done=today(); intakeShow=false; intakeApply(); save(); render();
+      toast('הפגישה נסגרה'); break;}
+    case 'inReopen':{ const v=intakeState(); v.done=null; v.i=-1; intakeShow=false; save(); closeSheet(); view='visit'; render(); window.scrollTo(0,0); break;}
     case 'visitGo': visitState().step=1; save(); render(); break;
     case 'visitSkip': visitState().step++; save(); render(); window.scrollTo(0,0); break;
     case 'visitAns':{
