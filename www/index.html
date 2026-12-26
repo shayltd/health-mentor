@@ -3391,7 +3391,7 @@ $('#btnTheme').onclick=()=>{
   toast(S.theme==='auto'?'תצוגה אוטומטית, כהה אחרי השקיעה':S.theme==='light'?'תצוגה בהירה':'תצוגה כהה');
 };
 
-function act(ds,el){
+async function act(ds,el){
   const d=today(), x=day(d);
   switch(ds.act){
     case 'med':{
@@ -3566,6 +3566,17 @@ function act(ds,el){
     case 'nativeSync': nativeAuthAndSync(false); break;
     case 'nativeAuth': nativeAuthAndSync(true); break;
     case 'diag':{
+      /* The Samsung route reports before anything is wired to it, so the first
+         look on a real phone says which of the three things is missing. */
+      const SP=(window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.Samsung)||null;
+      if(SP){ try{ const st=await SP.status();
+          S.diag=S.diag||{};
+          S.diag['סמסונג: SDK מצורף לבנייה']=st.bundled?'כן':'לא';
+          S.diag['סמסונג: האפליקציה מותקנת']=st.installed?('כן, גרסה '+(st.version||'?')):'לא';
+          if(st.installed && st.versionOk===false) S.diag['סמסונג: גרסה מספיקה']='לא, צריך 6.30.2 ומעלה';
+          else if(st.installed && st.versionOk===true) S.diag['סמסונג: גרסה מספיקה']='כן';
+          save();
+        }catch(e){ S.diag=S.diag||{}; S.diag['סמסונג']='שגיאה: '+(e&&e.message||e); } }
       const d=S.diag||{};
       const rows=Object.keys(d).map(k=>`<div class="list-row"><div class="k">${k}</div><div class="v2" style="text-align:left;direction:ltr">${String(d[k])}</div></div>`).join('');
       openSheet(`<h3>בדיקת חיבור</h3><div class="sub">מה קרה בקריאה האחרונה מ-Health Connect</div>

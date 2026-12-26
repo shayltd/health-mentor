@@ -37,6 +37,21 @@ jobs:
       - name: Accept Android SDK licences
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
 
+      # Samsung's licence forbids redistributing the Data SDK, so it never
+      # enters the repository. If the secret is set the aar is written in here
+      # and the build links it; if not, the build is unchanged.
+      - name: Supply the Samsung Health SDK, if it was given to us
+        env:
+          AAR: ${{ secrets.SAMSUNG_HEALTH_AAR_B64 }}
+        run: |
+          mkdir -p android/app/libs
+          if [ -n "$AAR" ]; then
+            printf '%s' "$AAR" | base64 -d > android/app/libs/samsung-health-data-api.aar
+            ls -l android/app/libs/
+          else
+            echo "no Samsung SDK secret set, building without it"
+          fi
+
       - name: Stamp the build into the page
         run: |
           STAMP="b${{ github.run_number }} · $(date -u '+%d.%m.%Y %H:%M') UTC"

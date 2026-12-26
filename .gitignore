@@ -7,3 +7,6 @@ out/
 Thumbs.db
 .claude/skills/
 .hallmark/
+
+android/app/libs/*.aar
+aar.txt
