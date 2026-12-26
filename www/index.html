@@ -119,6 +119,7 @@ header{display:flex;align-items:flex-start;justify-content:space-between;padding
 .metric-num.empty{font-size:15px;font-weight:500;color:var(--ink-3)}
 .divider{height:1px;background:var(--z1-line);margin:8px 0}
 .steps-bar{width:100%;height:6px;border-radius:3px;background:var(--z1-track);overflow:hidden;margin-top:8px}
+.steps-bar.none{background:none;border-top:2px dotted var(--line);height:2px;border-radius:0}
 .steps-bar>span{display:block;height:100%;width:100%;background:var(--z1-ink);border-radius:3px;
   transform-origin:right;transform:scaleX(var(--v,0));transition:transform var(--dur-long) var(--ease-out)}
 
@@ -283,6 +284,8 @@ button.card:active,button.zone:active,.list-row:active{transform:scale(.988)}
 .seg,.seg2{box-shadow:none}
 .bar{box-shadow:inset 0 0 0 1px var(--line)}
 h1,h2,h3,.anchor-title,.hd-date{text-wrap:balance}
+svg.ch{direction:ltr}
+svg.ch text.he{direction:rtl}
 .na{color:var(--ink-3);font-weight:500;font-size:.78em}
 </style>
 </head>
@@ -1392,7 +1395,7 @@ function chRHR(rows,h=150){
   let capLine='';
   if(cap!=null && cap>=yMin && cap<=yMax){
     capLine=`<line x1="${L}" x2="${CW-R}" y1="${Y(cap).toFixed(1)}" y2="${Y(cap).toFixed(1)}" stroke="var(--z1-alert)" stroke-width="1.5" stroke-dasharray="6 4"/>
-      <text x="${CW-R}" y="${(Y(cap)-7).toFixed(1)}" text-anchor="end" font-size="11" fill="var(--z1-alert)">תקרה ${cap}</text>`;
+      <text class="he" x="${CW-R}" y="${(Y(cap)-7).toFixed(1)}" text-anchor="end" font-size="11" fill="var(--z1-alert)">תקרה ${cap}</text>`;
   }
   return `<svg class="ch" viewBox="0 0 ${CW} ${h}" role="img" aria-label="דופק מנוחה מול הטווח האישי">
    ${ticks}${capLine}
@@ -1400,8 +1403,8 @@ function chRHR(rows,h=150){
    <line x1="${L}" x2="${CW-R}" y1="${Y(base).toFixed(1)}" y2="${Y(base).toFixed(1)}" stroke="var(--z1-ink)" stroke-width="1.25" stroke-dasharray="4 4" opacity=".6"/>
    <path d="${path}" fill="none" stroke="var(--z1-ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
    ${dots}
-   <text x="${CW-R}" y="${h-5}" text-anchor="end" font-size="10.5" fill="var(--ink-3)">${heShort(rows[rows.length-1].d)}</text>
-   <text x="${L}" y="${h-5}" text-anchor="start" font-size="10.5" fill="var(--ink-3)">${heShort(rows[0].d)}</text>
+   <text x="${CW-R}" y="${h-5}" text-anchor="end" font-size="10.5" fill="var(--ink-3)">${heShort(rows[0].d)}</text>
+   <text x="${L}" y="${h-5}" text-anchor="start" font-size="10.5" fill="var(--ink-3)">${heShort(rows[rows.length-1].d)}</text>
   </svg>`;
 }
 /* ---------- פרק ----------
@@ -1468,8 +1471,14 @@ function chChapter(k){
   const X=i=>R-(i/n)*(R-L);                       /* oldest on the right */
   const v1=S1.from.vals[k], v2=S1.to.vals[k];
   const goal=(typeof labGoal!=='undefined'&&labGoal(k))||null;
-  const vals=[v1,v2].concat(goal?[goal]:[]);
-  const lo=Math.min(...vals)*0.9, hi=Math.max(...vals)*1.1, sp=(hi-lo)||1;
+  /* The scale belongs to the two readings. Folding the target in used to
+     squash a fifteen point fall into eleven pixels, which is the one thing
+     this chart exists to show. The target is drawn where it lands, and pinned
+     to the floor with its value when it falls outside the frame. */
+  const vmin=Math.min(v1,v2), vmax=Math.max(v1,v2);
+  const pad=Math.max((vmax-vmin)*0.6, vmax*0.04, 1);
+  const lo=vmin-pad, hi=vmax+pad, sp=(hi-lo)||1;
+  const goalOut=goal!=null && (goal<lo || goal>hi);
   const Y=v=>TOP[1]-((v-lo)/sp)*(TOP[1]-TOP[0]);
   const dirGood = an.dir==='up' ? v2>v1 : an.dir==='down' ? v2<v1 : null;
   const vcol = dirGood===null?'var(--z1-ink)':dirGood?'var(--z2-ink)':'var(--amber)';
@@ -1480,7 +1489,7 @@ function chChapter(k){
   const cums=S1.rows.filter(r=>r.cum!=null).map(r=>r.cum);
   let lower='';
   if(cums.length<2){
-    lower=`<text x="${(L+R)/2}" y="${(BOT[0]+BOT[1])/2}" text-anchor="middle" font-size="12" fill="var(--ink-3)">אין נתונים</text>`;
+    lower=`<text class="he" x="${(L+R)/2}" y="${(BOT[0]+BOT[1])/2}" text-anchor="middle" font-size="12" fill="var(--ink-3)">אין נתונים</text>`;
   } else {
     const cl=Math.min(0,...cums), chh=Math.max(0,...cums), cs=(chh-cl)||1;
     const CY=v=>BOT[1]-((v-cl)/cs)*(BOT[1]-BOT[0]);
@@ -1502,9 +1511,13 @@ function chChapter(k){
 
   return `<svg class="ch" viewBox="0 0 ${CW} ${H}" role="img"
       aria-label="פרק בין שתי בדיקות ${an.n}: הערכים למעלה, החוב המצטבר מול היעד למטה">
-    ${goal?`<line x1="${L}" y1="${Y(goal).toFixed(1)}" x2="${R}" y2="${Y(goal).toFixed(1)}"
-      stroke="var(--ink-3)" stroke-width="1" stroke-dasharray="4 4"/>
-      <text x="${R}" y="${(Y(goal)-5).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--ink-3)">יעד ${goal}</text>`:''}
+    ${goal?(goalOut
+      ? `<line x1="${L}" y1="${(TOP[1]+1).toFixed(1)}" x2="${R}" y2="${(TOP[1]+1).toFixed(1)}"
+           stroke="var(--z2-ink)" stroke-width="2"/>
+         <text class="he" x="${L}" y="${(TOP[1]-4).toFixed(1)}" text-anchor="start" font-size="10" fill="var(--z2-ink)">יעד ${goal} ↓</text>`
+      : `<line x1="${L}" y1="${Y(goal).toFixed(1)}" x2="${R}" y2="${Y(goal).toFixed(1)}"
+           stroke="var(--ink-3)" stroke-width="1" stroke-dasharray="4 4"/>
+         <text class="he" x="${R}" y="${(Y(goal)-5).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--ink-3)">יעד ${goal}</text>`):''}
     <line x1="${X(0).toFixed(1)}" y1="${Y(v1).toFixed(1)}" x2="${X(n).toFixed(1)}" y2="${Y(v2).toFixed(1)}"
       stroke="var(--ink-3)" stroke-width="1" stroke-dasharray="2 5" opacity=".65"/>
     <circle cx="${X(0).toFixed(1)}" cy="${Y(v1).toFixed(1)}" r="4" fill="var(--z1-ink)"/>
@@ -1558,11 +1571,11 @@ function chWindow(h=150){
   return `<svg class="ch" viewBox="0 0 ${CW} ${h}" role="img" aria-label="ההפרדה בין תרופת הבוקר לארוחה מול ${SEP_MIN} דקות">
     <line x1="${L}" y1="${Y(SEP_MIN).toFixed(1)}" x2="${R}" y2="${Y(SEP_MIN).toFixed(1)}"
       stroke="var(--ink-3)" stroke-width="1" stroke-dasharray="4 4"/>
-    <text x="${R}" y="${(Y(SEP_MIN)-5).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--ink-3)">${SEP_MIN} דק׳</text>
+    <text class="he" x="${R}" y="${(Y(SEP_MIN)-5).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--ink-3)">${SEP_MIN} דק׳</text>
     <line x1="${L}" y1="${B}" x2="${R}" y2="${B}" stroke="var(--line)"/>
     ${marks}
     ${labTsh.map((t,i)=>`<text x="${L}" y="${T+2+i*13}" font-size="10" fill="var(--ink-3)">${t}</text>`).join('')}
-    <text x="${R}" y="${h-6}" text-anchor="end" font-size="10" fill="${miss?'var(--amber)':'var(--z2-ink)'}">
+    <text class="he" x="${R}" y="${h-6}" text-anchor="end" font-size="10" fill="${miss?'var(--amber)':'var(--z2-ink)'}">
       ${miss?miss+' ימים מתחת לחלון':'כל הימים בתוך החלון'}</text>
   </svg>`;
 }
@@ -1594,7 +1607,7 @@ function chLab(k,h=140){
   let dots=pts.map(p=>`<circle cx="${X(p.date).toFixed(1)}" cy="${Y(+p.vals[k]).toFixed(1)}" r="5" fill="var(--blue)"/>
     <text x="${X(p.date).toFixed(1)}" y="${(Y(+p.vals[k])-11).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="600" fill="var(--ink)">${p.vals[k]}</text>`).join('');
   let tl=tgt!=null?`<line x1="${L}" x2="${CW-R}" y1="${Y(tgt).toFixed(1)}" y2="${Y(tgt).toFixed(1)}" stroke="var(--green)" stroke-width="1.4" stroke-dasharray="6 4"/>
-    <text x="${CW-R}" y="${(Y(tgt)-6).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--green-deep)">יעד ${tgt}</text>`:'';
+    <text class="he" x="${CW-R}" y="${(Y(tgt)-6).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--green-deep)">יעד ${tgt}</text>`:'';
   return `<svg class="ch" viewBox="0 0 ${CW} ${h}" role="img" aria-label="מגמת ${an.n}">
     <line x1="${L}" x2="${CW-R}" y1="${T+ph}" y2="${T+ph}" stroke="var(--line)"/>${tl}${dots}
     <text x="${CW-R}" y="${h-4}" text-anchor="end" font-size="10.5" fill="var(--ink-3)">${heShort(pts[0].date)}</text>
@@ -1609,8 +1622,11 @@ let view='today', weekOff=0, monthOff=0, arcRange=30, arcRes='day';
 function render(){
   const d=today(), x=day(d), now=new Date();
   $('#hdDate').textContent=(view==='today'?HE_D[now.getDay()]+', '+now.getDate()+' ב'+HE_M[now.getMonth()]:
-    view==='week'?'סקירה שבועית':view==='month'?'סקירה חודשית':'ארכיון');
-  $('#hdSub').textContent=view==='today'?(x.wake||S.profile.wakeDefault)+' יקיצה · T+0':'';
+    view==='week'?'סקירה שבועית':view==='month'?'סקירה חודשית':
+    view==='visit'?'פגישה':view==='history'?'סקירה':'ארכיון');
+  const since=(typeof monthsSinceEvent==='function')?monthsSinceEvent():null;
+  const tplus=since==null?'':' · שבוע '+(Math.floor(since*30.44/7)+1);
+  $('#hdSub').textContent=view==='today'?(x.wake||S.profile.wakeDefault)+' יקיצה'+tplus:'';
   const p=$('#hdPill'); p.textContent=S.directive.kind==='rest'?'מנוחה':S.directive.text;
   p.className='pill'+(S.directive.kind==='rest'?' rest':'');
   const autoDark=now.getHours()>=17||now.getHours()<6;
@@ -1669,7 +1685,7 @@ function vToday(){
   else gcap='דופק מנוחה יציב';
 
   const duoHtml=`<section class="duo">
-    <div class="card z-measure hr-card">
+    <button class="card z-measure hr-card" data-act="zone" data-z="data" style="display:block;text-align:start;width:100%">
       ${m.rhr!=null?`<div class="gauge-wrap">
         ${gauge(m.rhr,40,100)}
         <div class="gauge-center">
@@ -1683,7 +1699,7 @@ function vToday(){
         <button class="btn sm" ${NATIVE?'data-act="nativeSync"':'data-act="zone" data-z="data"'}>${NATIVE?'סנכרן מהשעון':'איך מחברים'}</button>
       </div>`}
       <div class="hr-caption">${gcap}</div>
-    </div>
+    </button>
 
     <button class="card z-measure side-metrics" data-act="zone" data-z="data"
       style="width:100%;text-align:right">
@@ -1697,9 +1713,9 @@ function vToday(){
         <div class="divider"></div>
         <div class="metric-row">
           <span class="metric-label">${ic('footprints')}צעדים</span>
-          <span class="metric-num${m.steps!=null?' ltr':' empty'}">${m.steps!=null?m.steps.toLocaleString('he-IL'):'אין'}</span>
+          <span class="metric-num${m.steps!=null?' ltr':' empty'}">${m.steps!=null?m.steps.toLocaleString('he-IL'):NA}</span>
         </div>
-        <div class="steps-bar"><span style="--v:${(Math.min(100,Math.round((m.steps||0)/60))/100).toFixed(3)}"></span></div>
+        ${m.steps!=null?`<div class="steps-bar"><span style="--v:${(Math.min(100,Math.round(m.steps/60))/100).toFixed(3)}"></span></div>`:'<div class="steps-bar none"></div>'}
       </div>
       <div class="hr-caption">${S.sync.last?'עודכן '+S.sync.last:'אין סנכרון'}</div>
     </button>
@@ -1718,7 +1734,9 @@ function vToday(){
   const cur=currentAnchor(d);
   const wake=parseT(x.wake||S.profile.wakeDefault);
   const bfAt=wake+SEP_MIN, left=bfAt-now;
-  const wakeDone=liveMeds().filter(m2=>m2.slot==='wake').every(m2=>x.meds[m2.id]);
+  const wakeList=liveMeds().filter(m2=>m2.slot==='wake');
+  // [].every() is true, which used to open the separation window with no medicine behind it
+  const wakeDone=wakeList.length===0 || wakeList.every(m2=>x.meds[m2.id]);
   const inWindow=wakeDone && left>0 && left<=SEP_MIN;
   const when=cur.t-now>60?fmtT(cur.t):cur.t-now>5?'בעוד '+(cur.t-now)+' דק׳':'עכשיו';
 
