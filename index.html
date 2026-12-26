@@ -533,8 +533,30 @@ const bodyFatPct=()=>latestMetric('fat')?.v ?? null;
 /* Energy: measured BMR when the watch gives one, otherwise Mifflin-St Jeor
    on lean mass when body fat is known, otherwise nothing. Never a guess
    dressed up as a measurement. */
+/* The median of the last fortnight of a daily metric, so one odd day does not
+   move a target that the whole plan hangs off. */
+function medianMetric(k,days){
+  const v=[]; const d0=today();
+  for(let i=0;i<(days||14);i++){ const x=S.days[dayAdd(d0,-i)]; const m=x&&x.metrics&&x.metrics[k];
+    if(m!=null) v.push(m); }
+  if(v.length<4) return null;
+  v.sort((a,b)=>a-b); return v[Math.floor(v.length/2)];
+}
 function energyTarget(){
-  const kg=bodyKg(), fat=bodyFatPct(), bmr=latestMetric('bmr')?.v;
+  const kg=bodyKg(), fat=bodyFatPct(), bmr=medianMetric('bmr');
+  /* Energy the watch says was actually spent beats any formula, so it is tried
+     first. It is a measurement of this body in this week, not an average body. */
+  const tdee=medianMetric('tdee');
+  if(tdee){
+    const maint=Math.round(tdee);
+    const rest0=bmr||Math.round(maint/1.45);
+    const cut0 = !exertionBlocked() && (S.plan.goals.includes('weight') || needsWeightLoss());
+    const floor0=Math.round(rest0*1.2);
+    return {maintain:maint, target:cut0?Math.max(floor0,Math.round(maint*0.85)):maint,
+            rest:rest0, floor:floor0, cut:cut0, measured:true,
+            src:'ההוצאה הקלורית שהשעון מדד, חציון שבועיים',
+            held:exertionBlocked()&&needsWeightLoss()};
+  }
   let rest=null, src='';
   if(bmr){ rest=bmr; src='חילוף חומרים בסיסי שנמדד בשעון'; }
   else if(kg!=null && fat!=null){ rest=370+21.6*(kg*(1-fat/100)); src='נוסחת Katch-McArdle לפי משקל ואחוז שומן מה-BIA'; }
@@ -1157,14 +1179,14 @@ const today=()=>iso(new Date());
    logged days against days that exist, so merely opening the weekly menu used
    to make it look as though he had stopped logging. */
 const BLANK_DAY=()=>({wake:null,meds:{},meals:{},mealAt:{},water:0,symptoms:[],notes:[],
-  metrics:{rhr:null,sleep:null,steps:null,hrv:null,fat:null,weight:null,sys:null,dia:null,spo2:null},alcohol:0,move:null});
+  metrics:{rhr:null,sleep:null,steps:null,hrv:null,fat:null,weight:null,sys:null,dia:null,spo2:null,vo2:null,resp:null,temp:null,bmr:null,tdee:null},alcohol:0,move:null});
 function peek(d){ return S.days[d]||BLANK_DAY(); }
 function day(d){
   if(d>today()) return peek(d);
   if(!S.days[d]) S.days[d]={wake:null,meds:{},meals:{},water:0,symptoms:[],notes:[],metrics:{rhr:null,sleep:null,steps:null},alcohol:0,move:null};
   const x=S.days[d];
   x.meds=x.meds||{}; x.meals=x.meals||{}; x.mealAt=x.mealAt||{}; x.symptoms=x.symptoms||[]; x.notes=x.notes||[];
-  x.metrics=Object.assign({rhr:null,sleep:null,steps:null,hrv:null,fat:null,weight:null,sys:null,dia:null,spo2:null},x.metrics||{});
+  x.metrics=Object.assign({rhr:null,sleep:null,steps:null,hrv:null,fat:null,weight:null,sys:null,dia:null,spo2:null,vo2:null,resp:null,temp:null,bmr:null,tdee:null},x.metrics||{});
   if(x.alcohol==null) x.alcohol=0;
   return x;
 }
@@ -2276,6 +2298,19 @@ function zoneData(){
       <div class="stat"><div class="v">${m.sleep!=null?`<span class="ltr">${m.sleep.toFixed(1)}</span>`:'<span class="nodata">אין נתונים</span>'}</div><div class="l">שינה</div></div>
       <div class="stat"><div class="v">${m.weight!=null?`<span class="ltr">${m.weight}</span>`:'<span class="nodata">אין נתונים</span>'}</div><div class="l">משקל</div></div>
     </div>
+    <div class="sec">מה עוד הגיע מהשעון</div>
+    ${(()=>{
+      const rows=[
+        ['vo2','VO2max','מ"ל/ק"ג/דק׳'],['hrv','HRV','ms'],['spo2','חמצן בדם','%'],
+        ['resp','קצב נשימה','נשימות/דק׳'],['temp','חום גוף','°C'],
+        ['bmr','חילוף חומרים בסיסי','קק"ל'],['tdee','הוצאה קלורית','קק"ל'],
+        ['fat','אחוז שומן','%']
+      ].filter(r=>m[r[0]]!=null);
+      const bp=(m.sys!=null&&m.dia!=null)?`<div class="list-row"><div class="k">לחץ דם</div><div class="k ltr">${m.sys}/${m.dia}</div></div>`:'';
+      if(!rows.length && !bp)
+        return `<div class="empty">אין נתונים.<br>הערכים האלה נמשכים מ-Health Connect. מה שהשעון לא כותב לשם לא יגיע לכאן, וזה כולל את מדד נוגדי החמצון ואת ציון האנרגיה, שסמסונג שומרת לאפליקציה שלה.</div>`;
+      return bp+rows.map(r=>`<div class="list-row"><div class="k">${r[1]}</div><div class="k ltr">${m[r[0]]} <span style="opacity:.55;font-size:12px">${r[2]}</span></div></div>`).join('');
+    })()}
     <div class="hint">${base!=null?`הטווח האישי שלך נבנה מ-21 יום, הבסיס כרגע <span class="ltr">${Math.round(base)}</span>.`:'הטווח האישי ייבנה אחרי 21 ימי מדידה.'}</div>
     <div class="sec">בדיקות דם${last?' · '+heShort(last.date):''}</div>
     ${last?['ldl','tg','hdl','alt','ast','tsh','a1c','cre'].map(k=>{
@@ -2722,7 +2757,9 @@ const HCP = () => (window.Capacitor && window.Capacitor.Plugins && window.Capaci
    Health Connect exposes each of these; a type the device has nothing for
    simply comes back empty, which the diagnostics screen then says plainly. */
 const READ_TYPES = ['heartRate','restingHeartRate','heartRateVariability','sleep','steps',
-                    'weight','bodyFat','bloodPressure','oxygenSaturation','distance'];
+                    'weight','bodyFat','bloodPressure','oxygenSaturation','vo2Max',
+                    'respiratoryRate','bodyTemperature','basalCalories','totalCalories',
+                    'dietaryWater','distance'];
 const dayOf = iso => String(iso).slice(0,10);
 
 function pctile(arr,p){
@@ -2747,9 +2784,10 @@ async function nativeSync(days){
     const r=await H.readSamples({dataType:t,startDate:startI,endDate:endI,limit:20000,ascending:true});
     const a=(r&&r.samples)||[]; S.diag[t]=a.length+' דגימות'; return a;
   }catch(e){ S.diag[t]='שגיאה: '+(e&&(e.message||e.errorMessage)||e); return []; } };
-  const [hr,rhrS,hrvS,sleep,steps,weight,fat,bp,spo2]=await Promise.all(
+  const [hr,rhrS,hrvS,sleep,steps,weight,fat,bp,spo2,vo2S,respS,tempS,bcal,tcal,dwater]=await Promise.all(
     ['heartRate','restingHeartRate','heartRateVariability','sleep','steps',
-     'weight','bodyFat','bloodPressure','oxygenSaturation'].map(grab));
+     'weight','bodyFat','bloodPressure','oxygenSaturation','vo2Max',
+     'respiratoryRate','bodyTemperature','basalCalories','totalCalories','dietaryWater'].map(grab));
   let touched=0;
 
   /* A resting heart rate the watch computed itself beats one derived from the
@@ -2764,6 +2802,23 @@ async function nativeSync(days){
     if(dia>0){ d.metrics.dia=Math.round(dia); touched++; }
   });
   spo2.forEach(s=>{ const v=Number(s.value); if(v>0){ day(dayOf(s.startDate)).metrics.spo2=+(v<=1?v*100:v).toFixed(0); touched++; } });
+  vo2S.forEach(s=>{ const v=Number(s.value); if(v>0){ day(dayOf(s.startDate)).metrics.vo2=+v.toFixed(1); touched++; } });
+  respS.forEach(s=>{ const v=Number(s.value); if(v>0){ day(dayOf(s.startDate)).metrics.resp=+v.toFixed(1); touched++; } });
+  tempS.forEach(s=>{ const v=Number(s.value); if(v>25&&v<45){ day(dayOf(s.startDate)).metrics.temp=+v.toFixed(1); touched++; } });
+
+  /* Energy actually spent, which beats a formula. Both come as many samples a
+     day, so they are summed per day and only kept when the total is plausible. */
+  const sumBy=arr=>{ const m={}; arr.forEach(s=>{ const d=dayOf(s.startDate), v=Number(s.value);
+    if(v>0) m[d]=(m[d]||0)+v; }); return m; };
+  const bm=sumBy(bcal), tm=sumBy(tcal);
+  Object.keys(bm).forEach(d=>{ if(bm[d]>=800&&bm[d]<=4000){ day(d).metrics.bmr=Math.round(bm[d]); touched++; } });
+  Object.keys(tm).forEach(d=>{ if(tm[d]>=1000&&tm[d]<=6000){ day(d).metrics.tdee=Math.round(tm[d]); touched++; } });
+
+  /* Water logged elsewhere counts too. The larger of the two wins, so the
+     buttons in this app and a glass logged on the watch do not cancel out. */
+  const wm=sumBy(dwater);
+  Object.keys(wm).forEach(d=>{ const ml=wm[d]<=20?wm[d]*1000:wm[d];   // litres or millilitres
+    const x2=day(d); if(ml>x2.water){ x2.water=Math.round(ml); touched++; } });
 
   const stepSum={};
   steps.forEach(s=>{const d=dayOf(s.startDate); stepSum[d]=(stepSum[d]||0)+s.value;});
@@ -2805,7 +2860,8 @@ async function nativeSync(days){
 
   S.sync.last=new Date().toLocaleString('he-IL',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'});
   S.sync.counts={hr:hr.length,rhr:rhrS.length,hrv:hrvS.length,sleep:sleep.length,steps:steps.length,
-    weight:weight.length,fat:fat.length,bp:bp.length,spo2:spo2.length};
+    weight:weight.length,fat:fat.length,bp:bp.length,spo2:spo2.length,vo2:vo2S.length,
+    resp:respS.length,temp:tempS.length,bmr:bcal.length,tdee:tcal.length,water:dwater.length};
   const _tot=hr.length+sleep.length+steps.length+weight.length+fat.length;
   if(typeof toast==='function') toast(_tot?`נקראו ${_tot} דגימות מהשעון`:'חזרו אפס דגימות, כנראה אין הרשאה');
   save();
