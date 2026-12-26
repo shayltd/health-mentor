@@ -1183,14 +1183,18 @@ const today=()=>iso(new Date());
    logged days against days that exist, so merely opening the weekly menu used
    to make it look as though he had stopped logging. */
 const BLANK_DAY=()=>({wake:null,meds:{},meals:{},mealAt:{},water:0,symptoms:[],notes:[],
-  metrics:{rhr:null,sleep:null,steps:null,hrv:null,fat:null,weight:null,sys:null,dia:null,spo2:null,vo2:null,resp:null,temp:null,bmr:null,tdee:null},alcohol:0,move:null});
+  metrics:{rhr:null,sleep:null,steps:null,hrv:null,fat:null,weight:null,sys:null,dia:null,spo2:null,vo2:null,resp:null,temp:null,bmr:null,tdee:null,
+    skinTemp:null,stress:null,hrvSdnn:null,sleepEff:null,smm:null,smmPct:null,ffm:null,
+    tbw:null,muscle:null,fatMass:null},alcohol:0,move:null});
 function peek(d){ return S.days[d]||BLANK_DAY(); }
 function day(d){
   if(d>today()) return peek(d);
   if(!S.days[d]) S.days[d]={wake:null,meds:{},meals:{},water:0,symptoms:[],notes:[],metrics:{rhr:null,sleep:null,steps:null},alcohol:0,move:null};
   const x=S.days[d];
   x.meds=x.meds||{}; x.meals=x.meals||{}; x.mealAt=x.mealAt||{}; x.symptoms=x.symptoms||[]; x.notes=x.notes||[];
-  x.metrics=Object.assign({rhr:null,sleep:null,steps:null,hrv:null,fat:null,weight:null,sys:null,dia:null,spo2:null,vo2:null,resp:null,temp:null,bmr:null,tdee:null},x.metrics||{});
+  x.metrics=Object.assign({rhr:null,sleep:null,steps:null,hrv:null,fat:null,weight:null,sys:null,dia:null,spo2:null,vo2:null,resp:null,temp:null,bmr:null,tdee:null,
+    skinTemp:null,stress:null,hrvSdnn:null,sleepEff:null,smm:null,smmPct:null,ffm:null,
+    tbw:null,muscle:null,fatMass:null},x.metrics||{});
   if(x.alcohol==null) x.alcohol=0;
   return x;
 }
@@ -2457,6 +2461,120 @@ function intakePicture(){
 }
 
 /* ===================================================================
+   THE ONE-TIME BACKFILL
+   Samsung Health's own "Download personal data" export carries what
+   Health Connect never passes on: variability, stress, and the whole
+   body-composition set. This reads those files. It is a one-off, not a
+   sync: the daily trickle stays with Health Connect.
+   =================================================================== */
+const SHC={
+  /* column name, package prefix already stripped, to our own key */
+  heart_rate:'hr_mean', resting_heart_rate:'rhr', resting_hr:'rhr',
+  heart_rate_variability:'hrv', hrv:'hrv', rmssd:'hrv', sdnn:'hrv_sdnn',
+  score:'stress', stress_score:'stress',
+  oxygen_saturation:'spo2', spo2:'spo2', blood_oxygen:'spo2',
+  sleep_duration:'sleep_min', duration:'sleep_min', efficiency:'sleep_eff',
+  count:'steps', step_count:'steps', steps:'steps',
+  weight:'weight', body_fat:'fat', body_fat_mass:'fat_mass',
+  skeletal_muscle:'smm_pct', skeletal_muscle_mass:'smm',
+  muscle_mass:'muscle', fat_free:'ffm_pct', fat_free_mass:'ffm',
+  total_body_water:'tbw', basal_metabolic_rate:'bmr',
+  calorie:'tdee', total_calorie:'tdee', active_calorie:'kcal_active',
+  body_temperature:'temp', skin_temperature:'skin_temp',
+  systolic:'sys', diastolic:'dia', respiration_rate:'resp', vo2_max:'vo2'
+};
+/* which of ours are a point reading (keep the last of the day) rather than
+   something to average across the day */
+const SH_POINT=new Set(['weight','fat','fat_mass','smm_pct','smm','muscle','ffm_pct','ffm','tbw','bmr','vo2']);
+/* where each of ours lands in a day record */
+const SH_TARGET={rhr:'rhr', hrv:'hrv', spo2:'spo2', weight:'weight', fat:'fat',
+  bmr:'bmr', tdee:'tdee', temp:'temp', skin_temp:'skinTemp', sys:'sys', dia:'dia',
+  resp:'resp', vo2:'vo2', smm:'smm', smm_pct:'smmPct', ffm:'ffm', tbw:'tbw',
+  muscle:'muscle', fat_mass:'fatMass', stress:'stress', hrv_sdnn:'hrvSdnn',
+  sleep_eff:'sleepEff', steps:'steps'};
+
+function shStrip(c){
+  return String(c||'').trim().toLowerCase()
+    .replace(/^com\.samsung\.(shealth|health)\.[a-z_.]*?\./,'')
+    .replace(/^[a-z_]*\.(?=[a-z_]+$)/,'');
+}
+function shDate(v){
+  if(v==null) return null;
+  const s=String(v).trim(); if(!s) return null;
+  if(/^\d{10}$/.test(s))  return iso(new Date(+s*1000));
+  if(/^\d{13}$/.test(s))  return iso(new Date(+s));
+  const m=/^(\d{4})[-/](\d{2})[-/](\d{2})/.exec(s);
+  if(m) return `${m[1]}-${m[2]}-${m[3]}`;
+  const d=new Date(s); return isNaN(+d)?null:iso(d);
+}
+/* Reads one exported file. Returns how many day values it set. */
+function importSamsungFile(txt){
+  let rows=parseCSV(txt);
+  if(rows.length<2) return {n:0,kinds:[]};
+  /* the first line of these files is the data type, the header is the second */
+  /* A type line is the data type and a version number and nothing else. The
+     header columns are also prefixed with the package, so matching on the
+     prefix alone used to eat the header and read the first data row as one. */
+  if(rows[0].length<=2 && /^com\.samsung\.[a-z0-9_.]+$/i.test((rows[0][0]||'').trim())
+     && /^\d+$/.test((rows[0][1]||'0').trim())) rows=rows.slice(1);
+  const head=rows[0].map(shStrip);
+  const dateIdx=['start_time','day_time','create_time','update_time','date','time']
+    .map(k=>head.indexOf(k)).find(i=>i>=0);
+  if(dateIdx==null||dateIdx<0) return {n:0,kinds:[]};
+  const cols=head.map((h,i)=>({i,k:SHC[h]})).filter(x=>x.k);
+  if(!cols.length) return {n:0,kinds:[]};
+  const daily=head.indexOf('day_time')>=0;     // a daily summary, not a bin
+
+  const acc={};   // day -> key -> {sum,n,last}
+  for(let r=1;r<rows.length;r++){
+    const d=shDate(rows[r][dateIdx]); if(!d) continue;
+    acc[d]=acc[d]||{};
+    cols.forEach(c=>{
+      const raw=rows[r][c.i]; if(raw===''||raw==null) return;
+      const v=parseFloat(String(raw).replace(',','.')); if(!isFinite(v)||v<=0) return;
+      const a=acc[d][c.k]=acc[d][c.k]||{sum:0,n:0,last:null};
+      a.sum+=v; a.n++; a.last=v;
+    });
+  }
+  let n=0; const kinds=new Set();
+  Object.keys(acc).forEach(d=>{
+    if(d>today()) return;
+    const x=day(d);
+    Object.keys(acc[d]).forEach(k=>{
+      const a=acc[d][k];
+      let v = SH_POINT.has(k) ? a.last : (a.sum/a.n);
+      if(k==='steps') v = daily ? a.last : a.sum;
+      if(k==='sleep_min'){ x.metrics.sleep=+(v/60).toFixed(1); n++; kinds.add('שינה'); return; }
+      if(k==='hr_mean'){ return; }      // the bins are not a resting rate
+      const t=SH_TARGET[k]; if(!t) return;
+      x.metrics[t]=(k==='weight'||k==='fat'||k==='tbw'||k==='smm'||k==='ffm'||k==='fat_mass'||k==='muscle')
+        ? +v.toFixed(1) : Math.round(v);
+      n++; kinds.add(k);
+    });
+  });
+  return {n, kinds:Array.from(kinds)};
+}
+function importSamsungExport(txt){
+  /* several files can be pasted one after another; a line naming a data type
+     starts a new one */
+  const parts=String(txt).split(/\n(?=com\.samsung\.[a-z0-9_.]+,\d+\s*(?:\r?\n|$))/i);
+  let n=0, kinds=new Set(), files=0;
+  parts.forEach(p=>{ if(!p.trim()) return;
+    const r=importSamsungFile(p); if(r.n){ files++; n+=r.n; r.kinds.forEach(k=>kinds.add(k)); } });
+  if(n) save();
+  return {n, files, kinds:Array.from(kinds)};
+}
+function sheetSamsung(){
+  openSheet(`<h3>ייבוא מהייצוא של סמסונג</h3>
+    <div class="sub">פעם אחת, כדי למלא את ההיסטוריה. בסמסונג הלת': My page, הגדרות, הורדת נתונים אישיים. הקבצים נוחתים ב-Downloads, בתיקייה Samsung Health.</div>
+    <div class="hint">אפשר להדביק כמה קבצים אחד אחרי השני. הקבצים שמחזיקים את מה ש-Health Connect לא מעביר הם אלה של HRV, סטרס והרכב הגוף.</div>
+    <textarea id="shPaste" style="min-height:200px;direction:ltr" placeholder="הדבק כאן את תוכן קובץ ה-CSV"></textarea>
+    <div class="btns" style="margin-top:12px">
+      <button class="btn btn-sage" data-act="shGo" style="flex:1">ייבא</button></div>
+    <div class="hint" id="shOut"></div>`);
+}
+
+/* ===================================================================
    THE THREE ZONES AS DOORS
    Each zone header opens that domain in full: what this week holds, what can
    be changed, and the questions the engine can already answer about it.
@@ -2641,10 +2759,12 @@ function zoneData(){
     <div class="sec">מה עוד הגיע מהשעון</div>
     ${(()=>{
       const rows=[
-        ['vo2','VO2max','מ"ל/ק"ג/דק׳'],['hrv','HRV','ms'],['spo2','חמצן בדם','%'],
-        ['resp','קצב נשימה','נשימות/דק׳'],['temp','חום גוף','°C'],
+        ['vo2','VO2max','מ"ל/ק"ג/דק׳'],['hrv','HRV','ms'],['hrvSdnn','HRV sdnn','ms'],
+        ['stress','סטרס','0-100'],['spo2','חמצן בדם','%'],
+        ['resp','קצב נשימה','נשימות/דק׳'],['temp','חום גוף','°C'],['skinTemp','חום עור','°C'],
         ['bmr','חילוף חומרים בסיסי','קק"ל'],['tdee','הוצאה קלורית','קק"ל'],
-        ['fat','אחוז שומן','%']
+        ['fat','אחוז שומן','%'],['fatMass','מסת שומן','ק"ג'],['smm','מסת שריר שלד','ק"ג'],
+        ['muscle','מסת שריר','%'],['ffm','מסת גוף רזה','ק"ג'],['tbw','מים בגוף','ליטר']
       ].filter(r=>m[r[0]]!=null);
       const bp=(m.sys!=null&&m.dia!=null)?`<div class="list-row"><div class="k">לחץ דם</div><div class="k ltr">${m.sys}/${m.dia}</div></div>`:'';
       if(!rows.length && !bp)
@@ -2803,6 +2923,7 @@ function sheetSettings(){
    <div class="btns"><button class="btn" data-act="saveSheet" style="flex:1">שמור</button>
      <button class="btn" data-act="sheetSync" style="flex:1">משוך</button></div>
    <div class="btns" style="margin-top:8px"><button class="btn" data-act="pasteWatch" style="flex:1">הדבקה ידנית</button></div>
+   <div class="btns" style="margin-top:8px"><button class="btn btn-soft" data-act="samsungImport" style="flex:1">ייבוא מהייצוא של סמסונג</button></div>
    `}
    <div class="btns" style="margin-top:16px"><button class="btn" data-act="export" style="flex:1">ייצוא</button>
      <button class="btn" data-act="importAll" style="flex:1">שחזור מגיבוי</button></div>`);
@@ -3582,6 +3703,16 @@ async function act(ds,el){
       openSheet(`<h3>בדיקת חיבור</h3><div class="sub">מה קרה בקריאה האחרונה מ-Health Connect</div>
         ${rows||'<div class="empty">עוד לא רצה קריאה</div>'}
         <div class="btns" style="margin-top:16px"><button class="btn btn-slate" data-act="nativeAuth" style="flex:1">בקש הרשאות והרץ שוב</button></div>`);
+      break;}
+    case 'samsungImport': sheetSamsung(); break;
+    case 'shGo':{
+      const t=$('#shPaste').value;
+      const r=importSamsungExport(t);
+      const el=$('#shOut');
+      if(el) el.innerHTML = r.n
+        ? `נקלטו <span class="ltr">${r.n}</span> ערכים מתוך <span class="ltr">${r.files}</span> קבצים.`
+        : 'לא זוהה שום עמוד מוכר. ודא שהדבקת קובץ CSV שלם, כולל שורת הכותרות.';
+      if(r.n){ render(); toast('יובא'); }
       break;}
     case 'saveSheet': S.sync.sheet=$('#qS').value.trim(); save(); toast('נשמר'); break;
     case 'sheetSync': if($('#qS')) S.sync.sheet=$('#qS').value.trim(); save(); sheetSync(); break;
