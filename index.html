@@ -26,10 +26,12 @@
   --bg:#F6F6F3; --body:#E9E9E4; --surface:#FDFDFA; --line:#E2E2DC;
   --scrim:rgba(20,30,40,.42); --wash:rgba(255,253,248,.85);
   --ink:#1C252E; --ink-2:#52606D; --ink-3:#7B8794;
-  --z1:#ECF1F5; --z1-line:#D9E2EA; --z1-ink:#3A5568; --z1-track:#D3DEE7; --z1-alert:#C4832F;
+  --z1:#ECF1F5; --z1-line:#D9E2EA; --z1-ink:#3A5568; --z1-track:#D3DEE7;
   --z2:#EBF4EE; --z2-line:#D4E4D9; --z2-ink:#47745A; --z2-track:#D5E4DA;
   --z3:#F7EEE8; --z3-line:#E8D7CC; --z3-ink:#BC6A49;
   --amber:#C4832F; --red:#A8554B;
+  /* status, and nothing else: no zone and no category may use these */
+  --st-flag:#C4832F; --st-calm:#52606D;
   --blue:#3A5568; --green:#47745A; --terra:#BC6A49; --green-deep:#35573F; --terra-deep:#8E4F36;
   --r:22px; --r-s:14px;
   --sh:0 1px 2px rgba(20,30,40,.03), inset 0 1px 0 rgba(255,255,255,.7);
@@ -46,12 +48,13 @@
   --d-z2-line:#24362B; --d-z2-ink:#8FBFA0; --d-z2-track:#24362B; --d-z3:#241B16;
   --d-z3-line:#382A22; --d-z3-ink:#D79B7C; --d-amber:#D7A45C; --d-red:#C9796E;
   --d-blue:#9FB8CB; --d-green:#8FBFA0; --d-terra:#D79B7C; --d-green-deep:#6F9F80;
-  --d-terra-deep:#B87B5E; --d-sh:none; --d-focus:#8FB6D8; --d-white:#0E1318;
+  --d-st-flag:#D7A45C; --d-st-calm:#A6B4C0; --d-terra-deep:#B87B5E; --d-sh:none; --d-focus:#8FB6D8; --d-white:#0E1318;
   --d-scrim:rgba(0,0,0,.55); --d-wash:rgba(255,255,255,.06); --d-sh-f:0 8px 24px rgba(0,0,0,.4);
 }
 .dark{
   --bg:var(--d-bg); --body:var(--d-body); --surface:var(--d-surface); --line:var(--d-line);
   --ink:var(--d-ink); --ink-2:var(--d-ink-2); --ink-3:var(--d-ink-3); --z1:var(--d-z1);
+  --st-flag:var(--d-st-flag); --st-calm:var(--d-st-calm);
   --z1-line:var(--d-z1-line); --z1-ink:var(--d-z1-ink); --z1-track:var(--d-z1-track); --z2:var(--d-z2);
   --z2-line:var(--d-z2-line); --z2-ink:var(--d-z2-ink); --z2-track:var(--d-z2-track); --z3:var(--d-z3);
   --z3-line:var(--d-z3-line); --z3-ink:var(--d-z3-ink); --amber:var(--d-amber); --red:var(--d-red);
@@ -109,7 +112,7 @@ header{display:flex;align-items:flex-start;justify-content:space-between;padding
 .hr-value{font-size:26px;font-weight:700;letter-spacing:-.02em;color:var(--ink);line-height:1}
 .hr-unit{font-size:12px;font-weight:500;color:var(--ink-2);margin-inline-start:2px}
 .hr-limit{font-size:11px;color:var(--z1-ink);font-weight:600;margin-top:4px}
-.hr-limit.alert{color:var(--z1-alert)}
+.hr-limit.alert{color:var(--st-flag)}
 .hr-caption{font-size:12px;color:var(--ink-2);margin-top:8px;text-align:center;line-height:1.35}
 .side-metrics{display:flex;flex-direction:column;justify-content:space-between;min-height:158px}
 .metric-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -184,7 +187,27 @@ header{display:flex;align-items:flex-start;justify-content:space-between;padding
 .sheet-in{max-width:430px;margin:0 auto;padding:12px 16px calc(24px + env(safe-area-inset-bottom))}
 .handle{width:38px;height:4px;background:var(--line);border-radius:999px;margin:0 auto 16px}
 .sheet h3{font-size:18px}
+/* group headings and the paired boxes, inside sheets only */
+.sheet .grp{font-size:12px;font-weight:600;color:var(--ink-3);letter-spacing:.02em;margin:20px 0 4px;padding-top:12px;border-top:1px solid var(--line)}
+.sheet .grp.first{margin-top:8px;padding-top:0;border-top:none}
+.sheet .pair{display:flex;align-items:center;gap:8px}
+.sheet .pair input{flex:1;min-width:0}
+.sheet .pair-sep{color:var(--ink-3);font-size:17px}
 .sheet .lbl{font-size:13px;color:var(--ink-2);font-weight:600;margin:16px 0 8px}
+/* Seven days of four dish names ran as a wall of prose. One day is open, the
+   rest show the day and its first meal and open on a tap. */
+.wk-day{border-bottom:1px solid var(--line)}
+.wk-day:last-child{border-bottom:none}
+.wk-day>summary{display:flex;align-items:center;gap:8px;padding:12px 4px;cursor:pointer;list-style:none}
+.wk-day>summary::-webkit-details-marker{display:none}
+.wk-n{font-size:13px;font-weight:600;color:var(--ink);min-width:46px}
+.wk-peek{flex:1;min-width:0;font-size:12px;color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wk-day[open] .wk-peek{visibility:hidden}
+.wk-day>summary svg{flex:0 0 auto;transition:transform var(--dur-short) var(--ease-out)}
+.wk-day[open]>summary svg{transform:rotate(-90deg)}
+.wk-r{display:flex;gap:12px;padding:4px 4px 4px 0;align-items:baseline}
+.wk-s{flex:0 0 46px;font-size:11px;color:var(--ink-3)}
+.wk-m{flex:1;font-size:13px;line-height:1.45;color:var(--ink)}
 .sub{font-size:13.5px;color:var(--ink-2);margin-top:4px;line-height:1.5}
 .hint{font-size:13px;color:var(--ink-3);line-height:1.55;margin-top:8px}
 .sec{margin:24px 0 8px;font-size:13px;font-weight:600;color:var(--ink-3)}
@@ -288,7 +311,7 @@ svg.ch{direction:ltr}
 svg.ch text.he{direction:rtl}
 /* the legend mirrors the shapes in the chart, so colour is never the only cue */
 .legend i.dot-ate{background:var(--z2-ink);border-radius:999px}
-.legend i.dot-chg{background:none;border:2px solid var(--z1-alert);border-radius:999px}
+.legend i.dot-chg{background:none;border:2px solid var(--st-flag);border-radius:999px}
 .legend i.dot-skip{background:none;border:2px dotted var(--ink-3);border-radius:999px}
 .legend i.dot-none{background:var(--line);border-radius:999px;transform:scale(.45)}
 .na{color:var(--ink-3);font-weight:500;font-size:.78em}
@@ -1397,15 +1420,15 @@ function chRHR(rows,h=150){
   let path='';
   pts.forEach((p,i)=>{ const idx=rows.indexOf(p); path+=(path?'L':'M')+X(idx).toFixed(1)+' '+Y(p.v).toFixed(1); });
   let dots=pts.map(p=>{const idx=rows.indexOf(p);const out=p.v>base+4;
-    return `<circle cx="${X(idx).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="${out?4.5:3}" fill="${out?'var(--z1-alert)':'var(--z1-ink)'}"/>`;}).join('');
+    return `<circle cx="${X(idx).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="${out?4.5:3}" fill="${out?'var(--st-flag)':'var(--z1-ink)'}"/>`;}).join('');
   let ticks=[yMin,Math.round((yMin+yMax)/2),yMax].map(v=>
     `<text x="${L-6}" y="${(Y(v)+4).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--ink-3)">${v}</text>
      <line x1="${L}" x2="${CW-R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="var(--line)" stroke-width="1"/>`).join('');
   const cap=S.directive.hrCeiling;
   let capLine='';
   if(cap!=null && cap>=yMin && cap<=yMax){
-    capLine=`<line x1="${L}" x2="${CW-R}" y1="${Y(cap).toFixed(1)}" y2="${Y(cap).toFixed(1)}" stroke="var(--z1-alert)" stroke-width="1.5" stroke-dasharray="6 4"/>
-      <text class="he" x="${CW-R}" y="${(Y(cap)-7).toFixed(1)}" text-anchor="end" font-size="11" fill="var(--z1-alert)">תקרה ${cap}</text>`;
+    capLine=`<line x1="${L}" x2="${CW-R}" y1="${Y(cap).toFixed(1)}" y2="${Y(cap).toFixed(1)}" stroke="var(--st-flag)" stroke-width="1.5" stroke-dasharray="6 4"/>
+      <text class="he" x="${CW-R}" y="${(Y(cap)-7).toFixed(1)}" text-anchor="end" font-size="11" fill="var(--st-flag)">תקרה ${cap}</text>`;
   }
   return `<svg class="ch" viewBox="0 0 ${CW} ${h}" role="img" aria-label="דופק מנוחה מול הטווח האישי">
    ${ticks}${capLine}
@@ -1611,7 +1634,7 @@ function chDots(rows,h=86){
       if(st==='ate')
         g+=`<circle cx="${cx}" cy="${cy}" r="5.5" fill="var(--z2-ink)"/>`;
       else if(st==='changed')
-        g+=`<circle cx="${cx}" cy="${cy}" r="5.5" fill="none" stroke="var(--z1-alert)" stroke-width="2.2"/>`;
+        g+=`<circle cx="${cx}" cy="${cy}" r="5.5" fill="none" stroke="var(--st-flag)" stroke-width="2.2"/>`;
       else if(st==='skipped')
         g+=`<circle cx="${cx}" cy="${cy}" r="5.5" fill="none" stroke="var(--ink-3)" stroke-width="1.6" stroke-dasharray="2.2 2.2"/>`;
       else
@@ -1657,7 +1680,7 @@ function chLabGrid(h){
   rows.forEach((r,i)=>{
     const y=30+i*26;
     const good=r.off<=0;
-    const col=good?'var(--z2-ink)':'var(--z1-alert)';
+    const col=good?'var(--st-calm)':'var(--st-flag)';
     if(r.offPrev!=null){
       g+=`<line x1="${X(r.offPrev).toFixed(1)}" y1="${y}" x2="${X(r.off).toFixed(1)}" y2="${y}"
             stroke="${col}" stroke-width="2" opacity=".35"/>
@@ -1671,27 +1694,6 @@ function chLabGrid(h){
   return `<svg class="ch" viewBox="0 0 ${CW} ${H}" role="img" aria-label="כל המדדים מול היעד שלהם">${g}</svg>`;
 }
 
-function chLab(k,h=140){
-  const pts=S.labs.filter(p=>p.vals[k]!=null).sort((a,b)=>a.date<b.date?-1:1);
-  if(!pts.length) return emptyChart(h);
-  const an=ANALYTES.find(a=>a.k===k);
-  const tgt=S.targets[k]!=null?+S.targets[k]:null;
-  const vs=pts.map(p=>+p.vals[k]).concat(tgt!=null?[tgt]:[]);
-  let yMin=Math.min(...vs), yMax=Math.max(...vs); const pad0=(yMax-yMin)*.25||Math.max(1,yMax*.15);
-  yMin=Math.max(0,yMin-pad0); yMax=yMax+pad0;
-  const L=40,R=12,T=12,B=22,pw=CW-L-R,ph=h-T-B;
-  const t0=new Date(pts[0].date).getTime(), t1=new Date(pts[pts.length-1].date).getTime();
-  const X=d=>{const t=new Date(d).getTime(); return t1===t0?L+pw/2:L+pw-((t-t0)/(t1-t0))*pw;};
-  const Y=v=>T+ph-((v-yMin)/(yMax-yMin))*ph;
-  let dots=pts.map(p=>`<circle cx="${X(p.date).toFixed(1)}" cy="${Y(+p.vals[k]).toFixed(1)}" r="5" fill="var(--blue)"/>
-    <text x="${X(p.date).toFixed(1)}" y="${(Y(+p.vals[k])-11).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="600" fill="var(--ink)">${p.vals[k]}</text>`).join('');
-  let tl=tgt!=null?`<line x1="${L}" x2="${CW-R}" y1="${Y(tgt).toFixed(1)}" y2="${Y(tgt).toFixed(1)}" stroke="var(--green)" stroke-width="1.4" stroke-dasharray="6 4"/>
-    <text class="he" x="${CW-R}" y="${(Y(tgt)-6).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--green-deep)">יעד ${tgt}</text>`:'';
-  return `<svg class="ch" viewBox="0 0 ${CW} ${h}" role="img" aria-label="מגמת ${an.n}">
-    <line x1="${L}" x2="${CW-R}" y1="${T+ph}" y2="${T+ph}" stroke="var(--line)"/>${tl}${dots}
-    <text x="${CW-R}" y="${h-4}" text-anchor="end" font-size="10.5" fill="var(--ink-3)">${heShort(pts[0].date)}</text>
-    <text x="${L}" y="${h-4}" text-anchor="start" font-size="10.5" fill="var(--ink-3)">${heShort(pts[pts.length-1].date)}</text></svg>`;
-}
 function emptyChart(h){ return `<div style="height:${h}px;display:grid;place-items:center;color:var(--ink-3);font-size:13.5px;font-weight:500">אין נתונים</div>`; }
 function heShort(d){const x=new Date(d+'T12:00');return x.getDate()+'.'+(x.getMonth()+1);}
 
@@ -1754,11 +1756,11 @@ function gauge(val){
   }
   if(R.cap!=null && R.cap<=R.hi){
     const c=gaugeArc(t(R.cap));
-    g+=`<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="3.4" fill="none" stroke="var(--z1-alert)" stroke-width="2.4"/>`;
+    g+=`<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="3.4" fill="none" stroke="var(--st-flag)" stroke-width="2.4"/>`;
   }
   if(val!=null){
     const over=R.cap!=null&&val>R.cap;
-    const col=over?'var(--z1-alert)':'var(--z1-ink)';
+    const col=over?'var(--st-flag)':'var(--z1-ink)';
     const arc=gaugeArc(Math.max(0.02,t(val)));
     g+=`<path d="${arc.d}" fill="none" stroke="${col}" stroke-width="10" stroke-linecap="round"/>
         <circle cx="${arc.x.toFixed(1)}" cy="${arc.y.toFixed(1)}" r="6" fill="var(--surface)" stroke="${col}" stroke-width="3"/>`;
@@ -2166,32 +2168,6 @@ function fib4(){
   return round((age*+ast)/(+plt*Math.sqrt(+alt)),2);
 }
 
-function vArchive(){
-  const n=arcRange, ds=daysBack(n,0);
-  let h=`<div class="seg">
-    ${[[30,'30 יום'],[90,'90 יום'],[365,'שנה']].map(([v,l])=>`<button data-act="arc" data-v="${v}" class="${arcRange===v?'on':''}">${l}</button>`).join('')}</div>`;
-  h+=`<div class="seg">
-    ${[['day','יומי'],['week','שבועי'],['month','חודשי']].map(([v,l])=>`<button data-act="res" data-v="${v}" class="${arcRes===v?'on':''}">${l}</button>`).join('')}</div>`;
-
-  const agg=aggregate(ds,arcRes);
-  h+=`<div class="zone z-measure" style="margin-bottom:8px"><div class="z-head">דופק מנוחה</div>
-    <div class="inner">${chRHR(agg.map(a=>({d:a.d,v:a.rhr})),150)}</div></div>`;
-
-  if(S.labs.length){
-    h+=`<div class="sec">בדיקות דם על אותו ציר</div><div class="card">
-      ${S.labs.sort((a,b)=>a.date<b.date?1:-1).slice(0,6).map(p=>`<div class="list-row">
-        <div class="k">${heShort(p.date)}</div>
-        <div class="v2">${Object.keys(p.vals).filter(k=>p.vals[k]!=null).slice(0,4).map(k=>(ANALYTES.find(a=>a.k===k)||{}).n+' '+p.vals[k]).join(' · ')}</div></div>`).join('')}
-      <div class="hint">כל בדיקה מסומנת על ציר הזמן, כדי שתראה את השבועות שקדמו לה ולא רק את התוצאה.</div></div>`;
-  }
-  h+=`<div class="sec">קפיצה ליום</div><div class="card">
-    <input type="date" id="jump" max="${today()}" value="${today()}">
-    <div class="btns"><button class="btn btn-slate" data-act="jump" style="flex:1">פתח את היום הזה</button></div></div>`;
-  if(!S.demo) h+=`<div class="btns" style="margin-top:16px"><button class="btn" data-act="demo" style="flex:1">טען נתוני הדגמה</button></div>
-    <div class="hint" style="text-align:center">מסומנים כהדגמה וניתן למחוק בלחיצה אחת</div>`;
-  else h+=`<div class="btns" style="margin-top:16px"><button class="btn" data-act="cleardemo" style="flex:1">מחק נתוני הדגמה</button></div>`;
-  return h;
-}
 function aggregate(ds,res){
   if(res==='day') return ds.map(d=>{const x=S.days[d];
     return {d,rhr:x?.metrics?.rhr??null,sleep:x?.metrics?.sleep??null,water:x?.water??null,sym:x?.symptoms?.length||0};});
@@ -2737,10 +2713,11 @@ function zoneFood(){
     <div class="sec">שבעת הימים הקרובים</div>
     ${(()=>{let o='';for(let i=0;i<7;i++){
       const dd=dayAdd(d,i), dow=HE_D[new Date(dd+'T12:00').getDay()];
-      o+=`<div class="list-row" style="display:block;padding:8px 0">
-        <div class="v2">${i===0?'היום':dow}</div>
-        <div class="k" style="font-size:13.5px;font-weight:600;margin-top:4px;line-height:1.5">${
-          SLOTS.map(([sl,nm])=>`${nm}: ${weekDish(dd,sl).n}`).join(' · ')}</div></div>`;}
+      o+=`<details class="wk-day"${i===0?' open':''}>
+        <summary><span class="wk-n">${i===0?'היום':dow}</span>
+          <span class="wk-peek">${weekDish(dd,SLOTS[0][0]).n}</span>${chev(14)}</summary>
+        ${SLOTS.map(([sl,nm])=>`<div class="wk-r"><span class="wk-s">${nm}</span><span class="wk-m">${weekDish(dd,sl).n}</span></div>`).join('')}
+      </details>`;}
       return o;})()}`;
 
   const change=`
@@ -2905,19 +2882,29 @@ function zoneData(){
   door('data','מדידות ובדיקות','מאיפה המספרים, ומה הם שינו בתוכנית',{now,see,change,why:whyB});
 }
 function sheetMetrics(){
-  const x=day(today());
-  openSheet(`<h3>נתוני הבוקר</h3><div class="sub">עד שהסנכרון מהשעון יחובר, אפשר להזין ידנית</div>
-   <div class="lbl">דופק מנוחה</div><input type="number" id="mR" value="${x.metrics.rhr??''}" placeholder="bpm">
-   <div class="lbl">שעות שינה</div><input type="number" step="0.1" id="mS" value="${x.metrics.sleep??''}" placeholder="7.2">
-   <div class="lbl">צעדים</div><input type="number" id="mT" value="${x.metrics.steps??''}" placeholder="1840">
-   <div class="lbl">HRV</div><input type="number" id="mV" value="${x.metrics.hrv??''}" placeholder="ms">
-   <div class="lbl">משקל</div><input type="number" step="0.1" id="mW" value="${x.metrics.weight??''}" placeholder="ק״ג">
-   <div class="lbl">אחוז שומן</div><input type="number" step="0.1" id="mF" value="${x.metrics.fat??''}" placeholder="%">
-   <div class="lbl">לחץ דם, סיסטולי</div><input type="number" id="mBS" value="${x.metrics.sys??''}" placeholder="118">
-   <div class="lbl">לחץ דם, דיאסטולי</div><input type="number" id="mBD" value="${x.metrics.dia??''}" placeholder="74">
-   <div class="lbl">משקאות אלכוהוליים היום</div><input type="number" id="mAL" value="${x.alcohol??''}" placeholder="לא נשאלת">
-   <div class="btns" style="margin-top:16px"><button class="btn btn-slate" data-act="saveMetrics" style="flex:1">שמור</button></div>
-   <div class="hint">אלה נמשכים מהשעון. השדות כאן לתיקון בלבד.</div>`);
+  const x=day(today()), m=x.metrics;
+  /* Nine identical number boxes in one column said nothing about what belongs
+     with what, and blood pressure, which is read and written as one thing, was
+     split across two rows that looked unrelated. */
+  const f=(id,lab,v,ph,step)=>`<div class="lbl">${lab}</div><input type="number" inputmode="decimal"${step?' step="'+step+'"':''} id="${id}" value="${v??''}" placeholder="${ph}">`;
+  openSheet(`<h3>נתוני הבוקר</h3><div class="sub">מה שהשעון לא שלח, או מה שצריך תיקון</div>
+   <div class="grp first">מהשעון</div>
+   ${f('mR','דופק מנוחה',m.rhr,'bpm')}
+   ${f('mS','שעות שינה',m.sleep,'7.2','0.1')}
+   ${f('mT','צעדים',m.steps,'1840')}
+   ${f('mV','HRV',m.hrv,'ms')}
+   <div class="grp">הרכב גוף</div>
+   ${f('mW','משקל',m.weight,'ק״ג','0.1')}
+   ${f('mF','אחוז שומן',m.fat,'%','0.1')}
+   <div class="grp">נמדד בבית</div>
+   <div class="lbl">לחץ דם</div>
+   <div class="pair">
+     <input type="number" inputmode="numeric" id="mBS" value="${m.sys??''}" placeholder="סיסטולי">
+     <span class="pair-sep">/</span>
+     <input type="number" inputmode="numeric" id="mBD" value="${m.dia??''}" placeholder="דיאסטולי">
+   </div>
+   ${f('mAL','משקאות אלכוהוליים היום',x.alcohol,'השאר ריק אם לא נשאלת')}
+   <div class="btns" style="margin-top:16px"><button class="btn btn-slate" data-act="saveMetrics" style="flex:1">שמור</button></div>`);
 }
 function sheetWake(){
   const x=day(today());
