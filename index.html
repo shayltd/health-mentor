@@ -286,6 +286,11 @@ button.card:active,button.zone:active,.list-row:active{transform:scale(.988)}
 h1,h2,h3,.anchor-title,.hd-date{text-wrap:balance}
 svg.ch{direction:ltr}
 svg.ch text.he{direction:rtl}
+/* the legend mirrors the shapes in the chart, so colour is never the only cue */
+.legend i.dot-ate{background:var(--z2-ink);border-radius:999px}
+.legend i.dot-chg{background:none;border:2px solid var(--z1-alert);border-radius:999px}
+.legend i.dot-skip{background:none;border:2px dotted var(--ink-3);border-radius:999px}
+.legend i.dot-none{background:var(--line);border-radius:999px;transform:scale(.45)}
 .na{color:var(--ink-3);font-weight:500;font-size:.78em}
 </style>
 </head>
@@ -313,7 +318,7 @@ svg.ch text.he{direction:rtl}
 </main>
 
 <footer class="dock">
-  <div id="dockVoice"></div>
+  <div id="dockVoice" style="min-height:50px"></div>
   <nav class="tabs">
     <button class="nv on" data-v="today">היום</button>
     <button class="nv" data-v="visit">פגישה</button>
@@ -1185,17 +1190,17 @@ const today=()=>iso(new Date());
 const BLANK_DAY=()=>({wake:null,meds:{},meals:{},mealAt:{},water:0,symptoms:[],notes:[],
   metrics:{rhr:null,sleep:null,steps:null,hrv:null,fat:null,weight:null,sys:null,dia:null,spo2:null,vo2:null,resp:null,temp:null,bmr:null,tdee:null,
     skinTemp:null,stress:null,hrvSdnn:null,sleepEff:null,smm:null,smmPct:null,ffm:null,
-    tbw:null,muscle:null,fatMass:null},alcohol:0,move:null});
+    tbw:null,muscle:null,fatMass:null},alcohol:null,move:null});
 function peek(d){ return S.days[d]||BLANK_DAY(); }
 function day(d){
   if(d>today()) return peek(d);
-  if(!S.days[d]) S.days[d]={wake:null,meds:{},meals:{},water:0,symptoms:[],notes:[],metrics:{rhr:null,sleep:null,steps:null},alcohol:0,move:null};
+  if(!S.days[d]) S.days[d]={wake:null,meds:{},meals:{},water:0,symptoms:[],notes:[],metrics:{rhr:null,sleep:null,steps:null},alcohol:null,move:null};
   const x=S.days[d];
   x.meds=x.meds||{}; x.meals=x.meals||{}; x.mealAt=x.mealAt||{}; x.symptoms=x.symptoms||[]; x.notes=x.notes||[];
   x.metrics=Object.assign({rhr:null,sleep:null,steps:null,hrv:null,fat:null,weight:null,sys:null,dia:null,spo2:null,vo2:null,resp:null,temp:null,bmr:null,tdee:null,
     skinTemp:null,stress:null,hrvSdnn:null,sleepEff:null,smm:null,smmPct:null,ffm:null,
     tbw:null,muscle:null,fatMass:null},x.metrics||{});
-  if(x.alcohol==null) x.alcohol=0;
+  /* null means never asked, which is not the same as none */
   return x;
 }
 
@@ -1588,18 +1593,36 @@ function chWindow(h=150){
       ${miss?miss+' ימים מתחת לחלון':'כל הימים בתוך החלון'}</text>
   </svg>`;
 }
-function chDots(rows,h=58){
+/* Meal adherence. Three faults were reported and all three were real: a
+   skipped meal and an unrecorded one were drawn in the same grey, the day
+   labels were the first letter of the Hebrew day names so four of seven came
+   out the same letter, and the labels were clipped at the bottom edge. Status
+   is now carried by shape as well as colour, which also keeps the status hues
+   away from the zone hues. */
+const DOT_DAY=['א','ב','ג','ד','ה','ו','ש'];
+const DOT_ROW=['ב','צ','ע'];   /* breakfast, lunch, dinner */
+function chDots(rows,h=86){
   const L=34,R=10,pw=CW-L-R,n=rows.length;
   const X=i=>L+pw-((i+0.5)/n)*pw;
-  const col={ate:'var(--green)',changed:'var(--amber)',skipped:'var(--line)',none:'var(--line)'};
   let g='';
   rows.forEach((r,i)=>{
     (r.v||['none','none','none']).slice(0,3).forEach((st,j)=>{
-      g+=`<circle cx="${X(i).toFixed(1)}" cy="${14+j*15}" r="5" fill="${col[st]||col.none}" opacity="${st==='none'?'.45':'1'}"/>`;
+      const cx=X(i).toFixed(1), cy=16+j*18;
+      if(st==='ate')
+        g+=`<circle cx="${cx}" cy="${cy}" r="5.5" fill="var(--z2-ink)"/>`;
+      else if(st==='changed')
+        g+=`<circle cx="${cx}" cy="${cy}" r="5.5" fill="none" stroke="var(--z1-alert)" stroke-width="2.2"/>`;
+      else if(st==='skipped')
+        g+=`<circle cx="${cx}" cy="${cy}" r="5.5" fill="none" stroke="var(--ink-3)" stroke-width="1.6" stroke-dasharray="2.2 2.2"/>`;
+      else
+        g+=`<circle cx="${cx}" cy="${cy}" r="2" fill="var(--line)"/>`;
     });
   });
-  let lbl=rows.map((r,i)=>`<text x="${X(i).toFixed(1)}" y="${h-2}" text-anchor="middle" font-size="10" fill="var(--ink-3)">${HE_D[new Date(r.d+'T12:00').getDay()][0]}</text>`).join('');
-  return `<svg class="ch" viewBox="0 0 ${CW} ${h}" role="img" aria-label="עמידה בעוגני האוכל לפי יום">${g}${lbl}</svg>`;
+  const rowLbl=DOT_ROW.map((t,j)=>
+    `<text class="he" x="${CW-R+2}" y="${(16+j*18+4).toFixed(1)}" text-anchor="start" font-size="10" fill="var(--ink-3)">${t}</text>`).join('');
+  const lbl=rows.map((r,i)=>
+    `<text class="he" x="${X(i).toFixed(1)}" y="${h-8}" text-anchor="middle" font-size="10.5" fill="var(--ink-3)">${DOT_DAY[new Date(r.d+'T12:00').getDay()]}</text>`).join('');
+  return `<svg class="ch" viewBox="0 0 ${CW} ${h}" role="img" aria-label="עמידה בעוגני האוכל לפי יום">${g}${rowLbl}${lbl}</svg>`;
 }
 function chLab(k,h=140){
   const pts=S.labs.filter(p=>p.vals[k]!=null).sort((a,b)=>a.date<b.date?-1:1);
@@ -1642,6 +1665,7 @@ function render(){
   document.body.classList.toggle('dark', S.theme==='dark'||(S.theme==='auto'&&autoDark));
   document.querySelectorAll('.nv').forEach(b=>b.classList.toggle('on',b.dataset.v===view));
   const dv=document.getElementById('dockVoice');
+  dv.style.visibility = view==='today'?'visible':'hidden';
   dv.innerHTML = view==='today'?`<div class="voice-pill">
     <button class="pill-icon" id="mic" aria-label="הקלטה">${ic('mic')}</button>
     <input id="noteIn" placeholder="הערה קולית או קצרה...">
@@ -1657,13 +1681,40 @@ function gaugeArc(t){
   const [x0,y0]=gPt(G_A0), [x1,y1]=gPt(a1);
   return {d:`M ${x0.toFixed(1)} ${y0.toFixed(1)} A ${G_R} ${G_R} 0 ${(G_SPAN*t)>180?1:0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`,x:x1,y:y1};
 }
-function gauge(val,lo,hi){
-  let g=`<svg viewBox="0 0 140 92" role="img" aria-label="דופק מנוחה">
+/* The dial used to run 40 to 100, a range for a population, which put every
+   reading he will ever have in the same quarter of the arc and left the
+   geometry saying nothing. It now spans his own band, so a move of four beats
+   is a move you can see, and it carries the two marks that matter: where his
+   baseline sits and where the clinician's ceiling is. */
+function gaugeRange(){
+  const base=baselineRHR(), cap=hrCeiling();
+  if(base==null) return {lo:40, hi:100, base:null, cap};
+  let lo=base-12, hi=base+12;
+  if(cap!=null){ hi=Math.max(hi, cap+4); lo=Math.min(lo, cap-20); }
+  return {lo:Math.max(30,Math.round(lo)), hi:Math.round(hi), base, cap};
+}
+function gauge(val){
+  const R=gaugeRange(), span=(R.hi-R.lo)||1;
+  const t=v=>Math.max(0,Math.min(1,(v-R.lo)/span));
+  let g=`<svg viewBox="0 0 140 92" role="img" aria-label="דופק מנוחה מול הטווח האישי">
     <path d="${gaugeArc(1).d}" fill="none" stroke="var(--z1-track)" stroke-width="10" stroke-linecap="round"/>`;
+  /* the band he normally sits in, drawn on the arc itself */
+  if(R.base!=null){
+    const a=gaugeArc(t(R.base-4)), b=gaugeArc(t(R.base+4));
+    g+=`<path d="${gaugeArc(t(R.base+4)).d}" fill="none" stroke="var(--z1-ink)" stroke-width="10" stroke-linecap="butt" opacity=".16"/>
+        <path d="${a.d}" fill="none" stroke="var(--z1-track)" stroke-width="10" stroke-linecap="butt"/>
+        <circle cx="${gaugeArc(t(R.base)).x.toFixed(1)}" cy="${gaugeArc(t(R.base)).y.toFixed(1)}" r="2.2" fill="var(--ink-3)"/>`;
+  }
+  if(R.cap!=null && R.cap<=R.hi){
+    const c=gaugeArc(t(R.cap));
+    g+=`<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="3.4" fill="none" stroke="var(--z1-alert)" stroke-width="2.4"/>`;
+  }
   if(val!=null){
-    const arc=gaugeArc(Math.max(0.02,Math.min(1,(val-lo)/(hi-lo))));
-    g+=`<path d="${arc.d}" fill="none" stroke="var(--z1-ink)" stroke-width="10" stroke-linecap="round"/>
-        <circle cx="${arc.x.toFixed(1)}" cy="${arc.y.toFixed(1)}" r="6" fill="var(--surface)" stroke="var(--z1-ink)" stroke-width="3"/>`;
+    const over=R.cap!=null&&val>R.cap;
+    const col=over?'var(--z1-alert)':'var(--z1-ink)';
+    const arc=gaugeArc(Math.max(0.02,t(val)));
+    g+=`<path d="${arc.d}" fill="none" stroke="${col}" stroke-width="10" stroke-linecap="round"/>
+        <circle cx="${arc.x.toFixed(1)}" cy="${arc.y.toFixed(1)}" r="6" fill="var(--surface)" stroke="${col}" stroke-width="3"/>`;
   }
   return g+'</svg>';
 }
@@ -1696,7 +1747,7 @@ function vToday(){
   const duoHtml=`<section class="duo">
     <button class="card z-measure hr-card" data-act="zone" data-z="data" style="display:block;text-align:start;width:100%">
       ${m.rhr!=null?`<div class="gauge-wrap">
-        ${gauge(m.rhr,40,100)}
+        ${gauge(m.rhr)}
         <div class="gauge-center">
           <div class="hr-value ltr">${m.rhr}<span class="hr-unit">bpm</span></div>
           ${cap?`<div class="hr-limit${m.rhr>cap?' alert':''}">תקרה <span class="ltr">${cap}</span></div>`
@@ -1996,7 +2047,7 @@ function vWeek(){
       <div class="stat"><div class="v">${ds.reduce((a,d)=>a+(S.days[d]?.symptoms?.length||0),0)}</div><div class="l">תסמינים</div></div>
     </div></div></div>`;
   h+=`<div class="zone z-food"><div class="z-head">עמידה בעוגני האוכל</div><div class="inner">
-    <div class="legend"><span><i style="background:var(--green)"></i>אכלתי</span><span><i style="background:var(--amber)"></i>שיניתי</span><span><i style="background:var(--line)"></i>דילגתי או ריק</span></div>
+    <div class="legend"><span><i class="dot-ate"></i>אכלתי</span><span><i class="dot-chg"></i>שיניתי</span><span><i class="dot-skip"></i>דילגתי</span><span><i class="dot-none"></i>אין רישום</span></div>
     ${chDots(seriesMeals(ds))}</div></div>`;
 
   const ins=insights(ds);
@@ -2820,7 +2871,7 @@ function sheetMetrics(){
    <div class="lbl">אחוז שומן</div><input type="number" step="0.1" id="mF" value="${x.metrics.fat??''}" placeholder="%">
    <div class="lbl">לחץ דם, סיסטולי</div><input type="number" id="mBS" value="${x.metrics.sys??''}" placeholder="118">
    <div class="lbl">לחץ דם, דיאסטולי</div><input type="number" id="mBD" value="${x.metrics.dia??''}" placeholder="74">
-   <div class="lbl">משקאות אלכוהוליים היום</div><input type="number" id="mAL" value="${x.alcohol||0}" placeholder="0">
+   <div class="lbl">משקאות אלכוהוליים היום</div><input type="number" id="mAL" value="${x.alcohol??''}" placeholder="לא נשאלת">
    <div class="btns" style="margin-top:16px"><button class="btn btn-slate" data-act="saveMetrics" style="flex:1">שמור</button></div>
    <div class="hint">אלה נמשכים מהשעון. השדות כאן לתיקון בלבד.</div>`);
 }
@@ -2920,7 +2971,7 @@ function sheetSettings(){
    `:`
    <div class="hint" style="margin-top:0">זו גרסת הדפדפן ואין לה גישה ל-Health Connect. גרסת האנדרואיד קוראת לבד.</div>
    <div class="lbl">קישור לגיליון, לגרסת הדפדפן בלבד</div><input type="text" id="qS" value="${S.sync.sheet||''}" placeholder="https://docs.google.com/.../pub?output=csv" style="direction:ltr">
-   <div class="btns"><button class="btn" data-act="saveSheet" style="flex:1">שמור</button>
+   <div class="btns"><button class="btn" data-act="saveSheet" style="flex:1">שמור קישור</button>
      <button class="btn" data-act="sheetSync" style="flex:1">משוך</button></div>
    <div class="btns" style="margin-top:8px"><button class="btn" data-act="pasteWatch" style="flex:1">הדבקה ידנית</button></div>
    <div class="btns" style="margin-top:8px"><button class="btn btn-soft" data-act="samsungImport" style="flex:1">ייבוא מהייצוא של סמסונג</button></div>
@@ -3632,7 +3683,7 @@ async function act(ds,el){
       x.metrics.fat=$('#mF').value?+$('#mF').value:null;
       x.metrics.sys=$('#mBS').value?+$('#mBS').value:null;
       x.metrics.dia=$('#mBD').value?+$('#mBD').value:null;
-      x.alcohol=$('#mAL').value?+$('#mAL').value:0;
+      x.alcohol=$('#mAL').value===''?null:+$('#mAL').value;
       closeSheet(); save(); render(); toast('נשמר'); break;}
     case 'editWake': sheetWake(); break;
     case 'saveWake': x.wake=$('#wk').value; closeSheet(); save(); render(); toast('היום חושב מחדש'); break;
