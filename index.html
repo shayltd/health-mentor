@@ -1134,8 +1134,81 @@ function dayIntake(d){
     if(!f) return;
     t.sf+=f.sf||0; t.sg+=f.sg||0; t.fib+=f.fib||0; t.sfib+=f.sfib||0; t.na+=f.na||0; t.pro+=f.pro||0; t.kcal+=f.kcal||0;
   });
+  (x.addons||[]).forEach(id=>{ const a=ADDON.find(a=>a.id===id); if(!a) return;
+    t.sf+=a.sf; t.sg+=a.sg; t.fib+=a.fib; t.sfib+=a.sfib; t.na+=a.na; t.pro+=a.pro; t.kcal+=a.kcal; });
   return t;
 }
+/* The food bank tops out around 1,500 kcal on its biggest possible day, and the
+   energy target sits several hundred above that, so a plan built from dishes
+   alone quietly under-feeds every day. A dietitian closes that gap with
+   additions, not by serving more of the same plate, so the engine does the
+   same: whole-food additions that carry unsaturated fat, fibre or protein and
+   almost no sodium, chosen only up to the headroom the day still has. */
+const ADDON=[
+  {id:'a1', n:'כף שמן זית',            kcal:119, sf:1.9, fib:0,   na:0,   pro:0,    sfib:0,   sg:0, tag:'על הסלט או הירקות'},
+  {id:'a2', n:'חופן שקדים',            kcal:164, sf:1.1, fib:3.5, na:0,   pro:6.0,  sfib:0.3, sg:1, tag:'28 גרם'},
+  {id:'a3', n:'חופן אגוזי מלך',        kcal:185, sf:1.7, fib:1.9, na:1,   pro:4.3,  sfib:0.2, sg:1, tag:'28 גרם'},
+  {id:'a4', n:'חצי אבוקדו',            kcal:160, sf:2.1, fib:6.7, na:7,   pro:2.0,  sfib:1.4, sg:0, tag:'100 גרם'},
+  {id:'a5', n:'כף טחינה גולמית',       kcal:89,  sf:1.2, fib:1.4, na:5,   pro:2.6,  sfib:0.3, sg:0, tag:'15 גרם'},
+  {id:'a6', n:'בננה',                  kcal:105, sf:0.1, fib:3.1, na:1,   pro:1.3,  sfib:0.7, sg:14,tag:'בינונית'},
+  {id:'a7', n:'שני תמרים מג׳הול',      kcal:133, sf:0,   fib:3.2, na:1,   pro:0.8,  sfib:0.4, sg:32,tag:'48 גרם'},
+  {id:'a8', n:'גביע יוגורט יווני 2%',  kcal:100, sf:1.5, fib:0,   na:50,  pro:15.0, sfib:0,   sg:4, tag:'150 גרם'},
+  {id:'a9', n:'פרוסת לחם מלא',         kcal:80,  sf:0.3, fib:2.0, na:150, pro:4.0,  sfib:0.5, sg:1, tag:'שיפון או כוסמין'},
+  {id:'a10',n:'חופן אגוזי קשיו',       kcal:157, sf:2.2, fib:0.9, na:3,   pro:5.2,  sfib:0.1, sg:1, tag:'28 גרם'},
+  {id:'a11',n:'ביצה קשה',              kcal:78,  sf:1.6, fib:0,   na:62,  pro:6.3,  sfib:0,   sg:0, tag:''},
+  {id:'a12',n:'כף חמאת בוטנים',        kcal:94,  sf:1.7, fib:0.8, na:73,  pro:3.6,  sfib:0.2, sg:1, tag:'ללא סוכר'},
+];
+/* How much the day still has room for, after the dishes it already holds. */
+function gapFill(d){
+  d=d||today();
+  const en=energyTarget(), rem=remaining(d), got=dayIntake(d);
+  if(!en||!en.target) return null;
+  /* Only the meals still to come can be scaled, so the gap is measured against
+     what the whole day will hold once every planned meal is eaten. */
+  let planned=0;
+  SLOTS.forEach(([sl])=>{
+    const st=day(d).meals[sl];
+    if(st==='ate'||st==='skipped') return;
+    const f=pickFood(d,sl); if(f) planned+=f.kcal||0;
+  });
+  const will=got.kcal+planned;
+  let gap=Math.round(en.target-will);
+  const avoid=(S.avoid||[]).map(a=>a.trim()).filter(Boolean);
+  const blocked=a=>avoid.some(w=>a.n.includes(w));
+  if(gap<90) return {gap, items:[], will, target:en.target};
+  /* Room left under each ceiling once the planned meals are counted. The
+     ceilings are not suggestions, so nothing is added that would cross one. */
+  let naLeft=rem.sodium, sfLeft=rem.satfat, sgLeft=rem.sugar;
+  SLOTS.forEach(([sl])=>{
+    const st=day(d).meals[sl]; if(st==='ate'||st==='skipped') return;
+    const f=pickFood(d,sl); if(!f) return;
+    naLeft-=f.na||0; sfLeft-=f.sf||0; sgLeft-=f.sg||0;
+  });
+  const fibLeft=rem.fiber, sfibLeft=rem.solfib;
+  const items=[]; const used={};
+  for(let round=0; round<4 && gap>=90; round++){
+    let best=null, bestScore=-1;
+    for(const a of ADDON){
+      if(used[a.id]) continue;
+      if((day(d).addons||[]).includes(a.id)) continue;
+      if(blocked(a)) continue;
+      if(a.na>naLeft || a.sf>sfLeft || a.sg>sgLeft) continue;
+      if(a.kcal>gap+70) continue;
+      /* closing the energy gap comes first; fibre and soluble fibre break ties,
+         because they are the two the plan is usually short of */
+      const fit=1-Math.abs(gap-a.kcal)/Math.max(gap,a.kcal);
+      const help=(fibLeft>0?Math.min(a.fib,fibLeft)/8:0)+(sfibLeft>0?Math.min(a.sfib,sfibLeft)/3:0);
+      const score=fit*2+help;
+      if(score>bestScore){ bestScore=score; best=a; }
+    }
+    if(!best) break;
+    used[best.id]=1; items.push(best);
+    gap-=best.kcal; naLeft-=best.na; sfLeft-=best.sf; sgLeft-=best.sg;
+  }
+  return {gap:Math.round(gap), items, will, target:en.target,
+          short: gap>=120 && items.length<4};
+}
+
 function remaining(d){
   const tg=deriveTargets(), got=dayIntake(d), byK={};
   tg.items.forEach(i=>byK[i.k]=i.value);
@@ -1213,17 +1286,18 @@ const today=()=>iso(new Date());
 const BLANK_DAY=()=>({wake:null,meds:{},meals:{},mealAt:{},water:0,symptoms:[],notes:[],
   metrics:{rhr:null,sleep:null,steps:null,hrv:null,fat:null,weight:null,sys:null,dia:null,spo2:null,vo2:null,resp:null,temp:null,bmr:null,tdee:null,
     skinTemp:null,stress:null,hrvSdnn:null,sleepEff:null,smm:null,smmPct:null,ffm:null,
-    tbw:null,muscle:null,fatMass:null},alcohol:null,move:null});
+    tbw:null,muscle:null,fatMass:null},alcohol:null,move:null,addons:[]});
 function peek(d){ return S.days[d]||BLANK_DAY(); }
 function day(d){
   if(d>today()) return peek(d);
-  if(!S.days[d]) S.days[d]={wake:null,meds:{},meals:{},water:0,symptoms:[],notes:[],metrics:{rhr:null,sleep:null,steps:null},alcohol:null,move:null};
+  if(!S.days[d]) S.days[d]={wake:null,meds:{},meals:{},water:0,symptoms:[],notes:[],metrics:{rhr:null,sleep:null,steps:null},alcohol:null,move:null,addons:[]};
   const x=S.days[d];
   x.meds=x.meds||{}; x.meals=x.meals||{}; x.mealAt=x.mealAt||{}; x.symptoms=x.symptoms||[]; x.notes=x.notes||[];
   x.metrics=Object.assign({rhr:null,sleep:null,steps:null,hrv:null,fat:null,weight:null,sys:null,dia:null,spo2:null,vo2:null,resp:null,temp:null,bmr:null,tdee:null,
     skinTemp:null,stress:null,hrvSdnn:null,sleepEff:null,smm:null,smmPct:null,ffm:null,
     tbw:null,muscle:null,fatMass:null},x.metrics||{});
   /* null means never asked, which is not the same as none */
+  if(!Array.isArray(x.addons)) x.addons=[];
   return x;
 }
 
@@ -2704,6 +2778,24 @@ function zoneFood(){
       <div class="stat"><div class="v">${g(rem.satfat,'')}</div><div class="l">שומן רווי</div></div>
     </div>
 
+    ${(()=>{const gf=gapFill(d); if(!gf) return '';
+      const taken=(x.addons||[]).map(id=>ADDON.find(a=>a.id===id)).filter(Boolean);
+      if(!gf.items.length && !taken.length) return '';
+      const got=gf.items.reduce((a,b)=>a+b.kcal,0);
+      return `<div class="sec">להשלמת היום</div>
+      <div class="grid3">
+        <div class="stat"><div class="v">${gf.will}</div><div class="l">מהמנות</div></div>
+        <div class="stat"><div class="v">${got}</div><div class="l">מהתוספות</div></div>
+        <div class="stat"><div class="v">${gf.target}</div><div class="l">היעד</div></div>
+      </div>
+      ${taken.map(a=>`<div class="list-row"><div><div class="k">${a.n}</div>
+        <div class="hint" style="margin-top:2px"><span class="ltr">${a.kcal}</span> קל׳${a.tag?' · '+a.tag:''}</div></div>
+        <button class="btn sm btn-sage" data-act="addon" data-a="${a.id}">נלקח</button></div>`).join('')}
+      ${gf.items.map(a=>`<div class="list-row"><div><div class="k">${a.n}</div>
+        <div class="hint" style="margin-top:2px"><span class="ltr">${a.kcal}</span> קל׳${a.fib?' · '+a.fib+' גרם סיבים':''}${a.tag?' · '+a.tag:''}</div></div>
+        <button class="btn sm" data-act="addon" data-a="${a.id}">לקחתי</button></div>`).join('')}
+      ${gf.short?`<div class="hint">נשאר פער פתוח. שווה להעלות את זה בפגישה.</div>`:''}`;})()}
+
     <div class="sec">מים · <span class="ltr">${(x.water/1000).toFixed(1)}</span> מתוך ${(WATER_ML/1000).toFixed(1)} ליטר</div>
     <div class="bar"><i style="--v:${Math.min(1,x.water/WATER_ML).toFixed(3)}"></i></div>
     ${doorAct([['water','חצי ליטר']])}`;
@@ -3624,6 +3716,13 @@ async function act(ds,el){
       break;}
     case 'change': sheetChange(ds.slot,ds.mslot); break;
     case 'pick': x.meals[ds.slot.replace(/_pick$/,'')+'_pick']=ds.f; closeSheet(); save(); render(); toast('הוחלף'); break;
+    /* An addition is taken or put back; either way the day's totals and the
+       remaining gap are recomputed from the record, never kept on the side. */
+    case 'addon':{ const id=ds.a; if(!Array.isArray(x.addons)) x.addons=[];
+      const i=x.addons.indexOf(id);
+      if(i>=0) x.addons.splice(i,1); else x.addons.push(id);
+      save(); render(); if($('#sheet').classList.contains('on')) zoneFood();
+      toast(i>=0?'הוסר':'נרשם'); break;}
     case 'water':{ const prev=x.water; x.water=Math.min(3000,x.water+500); save(); render(); toast('+0.5 ליטר',()=>{x.water=prev;}); break;}
     case 'moveStopWhy':{
       x.stopReason=ds.v; save(); closeSheet(); render();
