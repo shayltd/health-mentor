@@ -8,6 +8,13 @@ apply plugin: 'com.android.application'
 def buildNumber = (System.getenv("BUILD_NUMBER") ?: "1") as Integer
 def buildName = System.getenv("BUILD_NAME") ?: "1.0"
 
+/* Samsung's licence forbids redistributing the Data SDK and it is not on Maven,
+   so the aar is supplied out of band: locally in app/libs, or in CI from a
+   repository secret. When it is absent the build is exactly as it was. */
+def samsungAar = fileTree(dir: 'libs', include: ['samsung-health-data-api*.aar']).files
+def hasSamsung = !samsungAar.isEmpty()
+
+
 android {
     namespace "co.shayltd.healthmentor"
     compileSdk rootProject.ext.compileSdkVersion
@@ -56,12 +63,6 @@ repositories {
         dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
     }
 }
-
-/* Samsung's licence forbids redistributing the Data SDK and it is not on Maven,
-   so the aar is supplied out of band: locally in app/libs, or in CI from a
-   repository secret. When it is absent the build is exactly as it was. */
-def samsungAar = fileTree(dir: 'libs', include: ['samsung-health-data-api*.aar']).files
-def hasSamsung = !samsungAar.isEmpty()
 
 dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
