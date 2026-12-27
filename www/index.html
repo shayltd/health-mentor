@@ -4856,27 +4856,9 @@ function sheetSettings(){
 
    <div class="btns" style="margin-top:16px"><button class="btn btn-sage" data-act="saveSettings" style="flex:1">שמור</button></div>
    <div class="lbl">חיבור השעון</div>
-   ${NATIVE?`
-   ${(()=>{
-     /* Three buttons side by side with no order between them, and the primary
-        one unable to work until another had been pressed. One button that
-        knows which step is next; the rest appear only when they are needed. */
-     const never=!S.sync.last;
-     const c=S.sync.counts||null, tot=c?Object.values(c).reduce((a,b)=>a+(b||0),0):null;
-     if(never) return `<div class="hint" style="margin-top:0">לחיצה אחת. אנדרואיד תשאל על ההרשאות, ומיד אחרי זה הנתונים נמשכים.</div>
-       <div class="btns"><button class="btn btn-sage" data-act="nativeAuth" style="flex:1">חבר את השעון</button></div>`;
-     if(tot===0) return `<div class="hint" style="margin-top:0"><b style="color:var(--amber)">סונכרן ב-${S.sync.last} וחזרו אפס דגימות.</b>
-       כמעט תמיד זה אומר שההרשאות לא אושרו, או שהשעון עוד לא העלה ל-Health Connect.</div>
-       <div class="btns"><button class="btn btn-sage" data-act="nativeAuth" style="flex:1">אשר הרשאות שוב</button></div>
-       <div class="btns" style="margin-top:8px"><button class="btn btn-soft" data-act="diag" style="flex:1">מה חסר כאן</button></div>`;
-     return `<div class="hint" style="margin-top:0">מחובר. נקרא מ-Health Connect בכל פתיחה, בלי שתצטרך לעשות כלום.</div>
-       <div class="btns"><button class="btn btn-slate" data-act="nativeSync" style="flex:1">קרא מהשעון עכשיו</button></div>
-       <div class="hint">סונכרן ב-${S.sync.last}${c?`. דופק ${c.hr}, שינה ${c.sleep}, צעדים ${c.steps}, משקל ${c.weight}`:''}.</div>
-       <div class="btns" style="margin-top:8px"><button class="btn btn-soft sm" data-act="diag" style="flex:1">בדיקת חיבור</button></div>`;
-   })()}
-   `:`
-   <div class="hint" style="margin-top:0">זו גרסת הדפדפן ואין לה גישה ל-Health Connect. גרסת האנדרואיד קוראת לבד.</div>
-   <div class="lbl">קישור לגיליון, לגרסת הדפדפן בלבד</div><input type="text" id="qS" value="${S.sync.sheet||''}" placeholder="https://docs.google.com/.../pub?output=csv" style="direction:ltr">
+   ${watchCard()}
+   ${NATIVE?'':`
+   <div class="lbl">קישור לגיליון, לגרסת הדפדפן בלבד</div><input type="text" id="qS" value="${S.sync.sheet||''}" placeholder="https://docs.google.com/...">
    <div class="btns"><button class="btn" data-act="saveSheet" style="flex:1">שמור קישור</button>
      <button class="btn" data-act="sheetSync" style="flex:1">משוך</button></div>
    <div class="btns" style="margin-top:8px"><button class="btn" data-act="pasteWatch" style="flex:1">הדבקה ידנית</button></div>
@@ -5290,6 +5272,47 @@ async function nativeSync(days){
   save();
   return touched;
 }
+
+/* The watch reaches this app through three links: the watch writes to its own
+   phone app, that app syncs to Health Connect, and this app reads Health
+   Connect. Only the third is mine. When nothing arrives, the person should be
+   told which link is broken and what to do about it, in words, instead of
+   being handed a table of raw fields and left to guess. */
+function watchVerdict(){
+  const d=S.diag||{}, sy=S.sync||{};
+  if(!NATIVE) return {bad:1,t:'זו גרסת הדפדפן',
+    w:'לדפדפן אין גישה ל-Health Connect בכל מקרה. פתח את האפליקציה המותקנת ונסה שם.',
+    act:null};
+  if(d.plugin==='חסר') return {bad:1,t:'הרכיב שקורא מ-Health Connect לא נטען',
+    w:'זה באג אצלי, לא אצלך. שלח לי צילום של המסך הזה.',act:null};
+  if(d.available && d.available!=='כן') return {bad:1,t:'Health Connect לא זמין במכשיר',
+    w:'ב-Android 14 ומעלה הוא מובנה בהגדרות. מתחת לזה צריך להתקין את האפליקציה "Health Connect" מחנות Play. '+
+      'הסיבה שהמכשיר מחזיר: '+d.available,act:null};
+  if(d.authorized==='אין') return {bad:1,t:'ההרשאות לא אושרו',
+    w:'בלי אישור קריאה אין מה למשוך. לחיצה על הכפתור פותחת את מסך ההרשאות של אנדרואיד, שם צריך לאשר הכל.',
+    act:{a:'nativeAuth',n:'פתח את מסך ההרשאות'}};
+  const c=sy.counts, tot=c?Object.values(c).reduce((a,b)=>a+(b||0),0):null;
+  if(sy.last && tot===0) return {bad:1,t:'ההרשאות בסדר, אבל Health Connect ריק',
+    w:'זאת החוליה השנייה: אפליקציית השעון לא מעלה ל-Health Connect. '+
+      'בסמסונג הלת\': הגדרות, Health Connect, ושם להפעיל את הסנכרון ולסמן דופק, שינה, צעדים ומשקל. '+
+      'אחרי זה לפתוח את סמסונג הלת\' פעם אחת כדי שתעלה את מה שיש.',
+    act:{a:'nativeSync',n:'נסה למשוך שוב'}};
+  if(!sy.last) return {bad:0,t:'עוד לא ניסינו',
+    w:'לחיצה אחת. אנדרואיד תשאל על ההרשאות, ומיד אחרי זה הנתונים נמשכים.',
+    act:{a:'nativeAuth',n:'חבר את השעון'}};
+  return {bad:0,t:'מחובר',
+    w:'נקרא בכל פתיחה, בלי שתצטרך לעשות כלום.'+(c?` בסנכרון האחרון: דופק ${c.hr}, שינה ${c.sleep}, צעדים ${c.steps}, משקל ${c.weight}.`:''),
+    act:{a:'nativeSync',n:'קרא מהשעון עכשיו'}};
+}
+function watchCard(){
+  const v=watchVerdict();
+  return `<div class="hint" style="margin-top:0">
+      <b${v.bad?' style="color:var(--amber)"':''}>${v.t}.</b> ${v.w}</div>
+    ${v.act?`<div class="btns"><button class="btn ${v.bad?'btn-sage':'btn-slate'}"
+      data-act="${v.act.a}" style="flex:1">${v.act.n}</button></div>`:''}
+    <div class="btns" style="margin-top:8px"><button class="btn btn-soft sm" data-act="diag" style="flex:1">בדיקת חיבור מלאה</button></div>`;
+}
+
 async function nativeAuthAndSync(force){
   const H=HCP();
   S.diag={platform: NATIVE?'אפליקציה':'דפדפן', plugin: H?'נטען':'חסר'};
@@ -5312,8 +5335,11 @@ async function nativeAuthAndSync(force){
   toast('קורא מ-Health Connect...');
   let n=0;
   try{ n=await nativeSync(30); }
-  catch(e){ S.diag.sync='שגיאה: '+(e&&(e.message||e.errorMessage)||e); save(); render(); toast('הקריאה נכשלה'); return; }
+  catch(e){ S.diag.sync='שגיאה: '+(e&&(e.message||e.errorMessage)||e); save(); render();
+    if(document.getElementById('sheet').classList.contains('on')) sheetSettings();
+    toast('הקריאה נכשלה'); return; }
   render();
+  if(document.getElementById('sheet').classList.contains('on')) sheetSettings();
   toast(n?n+' ערכים עודכנו':'אין נתונים זמינים');
 }
 
