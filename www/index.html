@@ -188,6 +188,10 @@ header{display:flex;align-items:flex-start;justify-content:space-between;padding
 .handle{width:38px;height:4px;background:var(--line);border-radius:999px;margin:0 auto 16px}
 .sheet h3{font-size:18px}
 /* group headings and the paired boxes, inside sheets only */
+.nodata{border:1px solid var(--st-flag);border-radius:var(--r-s);padding:12px;margin:8px 0 4px;background:color-mix(in srgb,var(--st-flag) 7%,transparent)}
+.nodata-k{font-size:13px;font-weight:600;color:var(--st-flag);margin-bottom:4px}
+.nodata-v{font-size:12.5px;line-height:1.5;color:var(--ink-2)}
+.nodata-b{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .sheet .grp{font-size:12px;font-weight:600;color:var(--ink-3);letter-spacing:.02em;margin:20px 0 4px;padding-top:12px;border-top:1px solid var(--line)}
 .sheet .grp.first{margin-top:8px;padding-top:0;border-top:none}
 .sheet .pair{display:flex;align-items:center;gap:8px}
@@ -1209,6 +1213,36 @@ function gapFill(d){
           short: gap>=120 && items.length<4};
 }
 
+/* The engine already knows when it is guessing: deriveTargets returns flags
+   saying there are no blood tests and no weight, so the numbers are generic.
+   Those flags never reached the screen, so a default menu was presented in the
+   same voice as a tailored one, which is worse than showing nothing. */
+function calib(){
+  const haveLab=(S.labs||[]).length>0;
+  const haveWeight=medianMetric('weight',60)!=null;
+  const haveAge=!!(S.profile&&S.profile.birthYear);
+  const haveIntake=!!(S.intake&&S.intake.done);
+  const miss=[];
+  if(!haveLab)    miss.push(['בדיקת דם','addLab']);
+  if(!haveWeight) miss.push(['משקל','editMetrics']);
+  if(!haveAge)    miss.push(['שנת לידה','setEmerg']);
+  /* The intake sharpens the plan but does not make its numbers generic: with a
+     blood panel, a weight and a year of birth the targets are already his, so a
+     missing intake is a prompt of its own and not a warning on every number. */
+  if(!haveIntake && miss.length) miss.push(['פגישת ההיכרות','goVisit']);
+  return {ok:miss.length===0, haveLab, haveWeight, haveAge, haveIntake, miss};
+}
+/* One banner, used wherever the plan is shown, so the same absence is said the
+   same way everywhere rather than being left out of some screens. */
+function calibNote(){
+  const c=calib(); if(c.ok) return '';
+  return `<div class="nodata">
+    <div class="nodata-k">התפריט כאן הוא ברירת מחדל כללית</div>
+    <div class="nodata-v">${c.haveLab?'':'אין בדיקות דם. '}${c.haveWeight?'':'אין משקל, אז אין יעד קלוריות או חלבון. '}${c.haveAge?'':'אין שנת לידה, אז יעד הסיבים הוא ברירת מחדל. '}עד שזה מוזן, אלה המלצות לאדם ממוצע ולא לך.</div>
+    <div class="nodata-b">${c.miss.map(([n,a])=>`<button class="btn sm" data-act="${a}">${n}</button>`).join('')}</div>
+  </div>`;
+}
+
 function remaining(d){
   const tg=deriveTargets(), got=dayIntake(d), byK={};
   tg.items.forEach(i=>byK[i.k]=i.value);
@@ -1355,15 +1389,22 @@ function pickFood(d,slot,extraAgo){
   const kcalLeft=rem.targets.energy?Math.max(0,rem.targets.energy.target-dayIntake(d).kcal):0;
   const wantKcal=kcalLeft*share;
 
+  const cal=calib();
   let best=null;
   for(const f of pool){
     let score=0; const reasons=[];
     if(want.fib>0){ const g=Math.min(f.fib||0,want.fib)/want.fib; score+=g*20*nFib;
-      if(g>.55 && (f.fib||0)>=4) reasons.push(`${f.fib} גרם סיבים, וחסרים לך ${Math.round(rem.fiber)} להיום`); }
+      if(g>.55 && (f.fib||0)>=4) reasons.push(cal.haveLab||cal.haveAge
+        ?`${f.fib} גרם סיבים, וחסרים לך ${Math.round(rem.fiber)} להיום`
+        :`${f.fib} גרם סיבים`); }
     if(want.sfib>0){ const g=Math.min(f.sfib||0,want.sfib)/want.sfib; score+=g*24*nSfib;
-      if(g>.6 && (f.sfib||0)>=1.5) reasons.push(`${f.sfib} גרם סיבים מסיסים, החלק שבאמת מוריד LDL`); }
+      if(g>.6 && (f.sfib||0)>=1.5) reasons.push(cal.haveLab
+        ?`${f.sfib} גרם סיבים מסיסים, החלק שבאמת מוריד LDL`
+        :`${f.sfib} גרם סיבים מסיסים`); }
     if(want.pro>0){ const g=Math.min(f.pro||0,want.pro)/want.pro; score+=g*34*nPro;
-      if(g>.7 && (f.pro||0)>=20) reasons.push(`${f.pro} גרם חלבון, ונשארו לך ${Math.round(rem.protein)}`); }
+      if(g>.7 && (f.pro||0)>=20) reasons.push(cal.haveWeight
+        ?`${f.pro} גרם חלבון, ונשארו לך ${Math.round(rem.protein)}`
+        :`${f.pro} גרם חלבון`); }
     if((f.sf||0)>want.sf){ const over=f.sf-want.sf; score-=over*9;
       if(over>2.5) reasons.push('גבוה יחסית בשומן רווי לארוחה הזאת'); }
     if((f.na||0)>want.na) score-=((f.na-want.na)/100)*3.5;
@@ -1947,6 +1988,7 @@ function vToday(){
   } else {
     const key=cur.slot==='bridge'?cur.id:cur.slot;
     const f=pickFood(d,cur.slot), st=x.meals[key];
+    h+=calibNote();
     h+=`<div class="anchor-title">${f.n}</div>
       <div class="anchor-sub">${f.reason||f.why||''}</div>
       ${st?`<div class="anchor-sub" style="margin-top:12px;font-weight:600;color:var(--z2-ink)">${st==='ate'?'נרשם שאכלת':st==='skipped'?'דילגת':'שינית'}</div>`:
@@ -2778,6 +2820,7 @@ function zoneFood(){
       <div class="stat"><div class="v">${g(rem.satfat,'')}</div><div class="l">שומן רווי</div></div>
     </div>
 
+    ${calibNote()}
     ${(()=>{const gf=gapFill(d); if(!gf) return '';
       const taken=(x.addons||[]).map(id=>ADDON.find(a=>a.id===id)).filter(Boolean);
       if(!gf.items.length && !taken.length) return '';
