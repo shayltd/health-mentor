@@ -174,6 +174,20 @@ header{display:flex;align-items:flex-start;justify-content:space-between;padding
 .pill-icon.rec{background:var(--red);color:var(--white);animation:pulse 1.1s infinite}
 @keyframes pulse{50%{opacity:.55}}
 .tabs{display:grid;grid-template-columns:repeat(3,1fr);padding-top:2px}
+/* the file has six bands, more than a fixed grid can hold on a phone */
+.tabs.scroll{display:flex;gap:4px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
+.tabs.scroll::-webkit-scrollbar{display:none}
+.tabs.scroll .tab{flex:0 0 auto;padding-inline:16px;white-space:nowrap}
+.sum>summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;padding:2px}
+.sum>summary::-webkit-details-marker{display:none}
+.sum-k{font-size:14px;font-weight:700;color:var(--ink);flex:1}
+.sum-d{font-size:12px;color:var(--ink-3)}
+.sum>summary svg{transition:transform var(--dur-short) var(--ease-out)}
+.sum[open]>summary svg{transform:rotate(-90deg)}
+.sum-s{font-size:11.5px;font-weight:600;color:var(--ink-3);margin:16px 0 8px;letter-spacing:.02em}
+.sum-l{font-size:13px;line-height:1.55;color:var(--ink-2);padding:4px 0}
+.sum-l::before{content:'';display:inline-block;width:4px;height:4px;border-radius:50%;background:var(--ink-3);vertical-align:middle;margin-inline-end:8px}
+.exp{width:100%;min-height:200px;margin-top:12px;padding:12px;border-radius:var(--r-s);border:1px solid var(--line);background:var(--bg);color:var(--ink);font:12px/1.5 ui-monospace,monospace;direction:rtl;resize:vertical}
 .nv{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:13px;font-weight:500;
   color:var(--ink-3);padding:8px 0;min-height:44px}
 .nv.on{color:var(--ink);font-weight:700}
@@ -188,6 +202,17 @@ header{display:flex;align-items:flex-start;justify-content:space-between;padding
 .handle{width:38px;height:4px;background:var(--line);border-radius:999px;margin:0 auto 16px}
 .sheet h3{font-size:18px}
 /* group headings and the paired boxes, inside sheets only */
+.due-more{margin-top:12px;border-top:1px solid var(--line);padding-top:4px}
+.due-more>summary{list-style:none;cursor:pointer;font-size:12.5px;color:var(--ink-3);padding:8px 2px}
+.due-more>summary::-webkit-details-marker{display:none}
+.due-r{display:flex;align-items:center;gap:12px;padding:12px 4px;border-top:1px solid var(--line)}
+.due-r>div:first-child{flex:1;min-width:0}
+.stp.ok{opacity:.62}
+.stp.nxt{box-shadow:0 0 0 1.5px var(--st-flag) inset}
+.stp-tag{font-size:11px;font-weight:600;color:var(--ink-3);white-space:nowrap}
+.stp.ok .stp-tag{color:var(--z2-ink)}
+.stp.nxt .stp-tag{color:var(--st-flag)}
+.stp-how{font-size:12.5px;line-height:1.55;color:var(--ink-2);margin-top:12px;padding:12px;border-radius:var(--r-s);background:var(--bg)}
 .nodata{border:1px solid var(--st-flag);border-radius:var(--r-s);padding:12px;margin:8px 0 4px;background:color-mix(in srgb,var(--st-flag) 7%,transparent)}
 .nodata-k{font-size:13px;font-weight:600;color:var(--st-flag);margin-bottom:4px}
 .nodata-v{font-size:12.5px;line-height:1.5;color:var(--ink-2)}
@@ -349,7 +374,7 @@ svg.ch text.he{direction:rtl}
   <nav class="tabs">
     <button class="nv on" data-v="today">היום</button>
     <button class="nv" data-v="visit">פגישה</button>
-    <button class="nv" data-v="history">היסטוריה</button>
+    <button class="nv" data-v="history">תיק</button>
   </nav>
 </footer>
 
@@ -1280,6 +1305,7 @@ function allFoods(){ return FOOD.concat(S.foods||[]).filter(f=>!(S.foodOff||[]).
 const NA='<span class="na">אין</span>';
 const SLOTS=[['breakfast','בוקר'],['bridge','גשר'],['lunch','צהריים'],['dinner','ערב']];
 const slotName=s=>({bridge1:'גשר הבוקר',bridge2:'גשר הערב'}[s])||(SLOTS.find(x=>x[0]===s)||[,s])[1];
+let setupShow=false;
 let S=load();
 MEDS=S.meds||[];
 /* Only the medicines actually being taken drive the day and the rules. A
@@ -1811,6 +1837,13 @@ function chLabGrid(h){
 
 function emptyChart(h){ return `<div style="height:${h}px;display:grid;place-items:center;color:var(--ink-3);font-size:13.5px;font-weight:500">אין נתונים</div>`; }
 function heShort(d){const x=new Date(d+'T12:00');return x.getDate()+'.'+(x.getMonth()+1);}
+function heFull(d){const x=new Date(d+'T12:00');return x.getDate()+'.'+(x.getMonth()+1)+'.'+x.getFullYear();}
+/* The most recent value of a metric, however many days back it sits. */
+function lastMetric(k){
+  const ds=Object.keys(S.days||{}).sort().reverse();
+  for(const dd of ds){ const m=S.days[dd]&&S.days[dd].metrics; if(m&&m[k]!=null) return m[k]; }
+  return null;
+}
 
 /* ---------- views ---------- */
 let view='today', weekOff=0, monthOff=0, arcRange=30, arcRes='day';
@@ -1819,7 +1852,7 @@ function render(){
   const d=today(), x=day(d), now=new Date();
   $('#hdDate').textContent=(view==='today'?HE_D[now.getDay()]+', '+now.getDate()+' ב'+HE_M[now.getMonth()]:
     view==='week'?'סקירה שבועית':view==='month'?'סקירה חודשית':
-    view==='visit'?'פגישה':view==='history'?'סקירה':'ארכיון');
+    view==='visit'?'פגישה':view==='history'?'תיק רפואי':'ארכיון');
   const since=(typeof monthsSinceEvent==='function')?monthsSinceEvent():null;
   const tplus=since==null?'':' · שבוע '+(Math.floor(since*30.44/7)+1);
   $('#hdSub').textContent=view==='today'?(x.wake||S.profile.wakeDefault)+' יקיצה'+tplus:'';
@@ -1834,7 +1867,10 @@ function render(){
     <button class="pill-icon" id="mic" aria-label="הקלטה">${ic('mic')}</button>
     <input id="noteIn" placeholder="הערה קולית או קצרה...">
     <button class="pill-icon send" data-act="note" aria-label="שליחה">${ic('send')}</button></div>`:'';
-  app.innerHTML = view==='today'?vToday():view==='visit'?(intakeDue()?vIntake():(intakeShow?intakePicture():vVisit())):vHistory();
+  app.innerHTML = view==='today'?vToday()
+    :view==='visit'?(setupShow||!setupState().complete?vSetup()
+      :intakeDue()?vIntake():(intakeShow?intakePicture():vVisit()))
+    :vHistory();
   bind();
 }
 
@@ -1946,8 +1982,10 @@ function vToday(){
   </section>`;
 
 
+  h+=dueCard();
+
   /* the appointment, when it is due, sits above everything */
-  if(typeof visitDue==='function' && visitDue() && S.visit?.doneOn!==today()){
+  if(false && typeof visitDue==='function' && visitDue() && S.visit?.doneOn!==today()){
     const w=unstable();
     h+=`<button class="card z-measure" data-v="visit" data-act="goVisit" style="width:100%;text-align:right;display:block;margin-bottom:4px">
       <div class="z-head">${ic('heart')}הגיע הזמן לפגישה</div>
@@ -1988,7 +2026,7 @@ function vToday(){
   } else {
     const key=cur.slot==='bridge'?cur.id:cur.slot;
     const f=pickFood(d,cur.slot), st=x.meals[key];
-    h+=calibNote();
+
     h+=`<div class="anchor-title">${f.n}</div>
       <div class="anchor-sub">${f.reason||f.why||''}</div>
       ${st?`<div class="anchor-sub" style="margin-top:12px;font-weight:600;color:var(--z2-ink)">${st==='ate'?'נרשם שאכלת':st==='skipped'?'דילגת':'שינית'}</div>`:
@@ -2125,6 +2163,360 @@ function visitQuestions(){
   return q.slice(0,5);
 }
 
+/* Everything the plan needs before it stops guessing, in the order a clinic
+   would ask for it: who you are, what the watch says, what the blood says,
+   what happened and what was cleared, what you take, and only then the
+   conversation. Each step reads the real record rather than a flag, so a step
+   cannot be ticked off by visiting it. */
+const SETUP=[
+  {k:'who', n:'מי אתה', icon:'heart', zone:'z-measure',
+   why:'שנת לידה וגובה קובעות את יעד הסיבים ואת חישוב הקלוריות. בלעדיהן כל מספר באפליקציה הוא של אדם ממוצע.',
+   how:'בהגדרות, שני השדות הראשונים: שנת לידה וגובה.',
+   act:'setEmerg', btn:'פתח הגדרות',
+   done:()=>!!(S.profile&&S.profile.birthYear&&S.profile.height)},
+
+  {k:'watch', n:'הנתונים מהשעון', icon:'footprints', zone:'z-measure',
+   why:'משקל, אחוז שומן, דופק מנוחה ושינה. המשקל לבדו פותח את יעד החלבון ואת יעד הקלוריות.',
+   how:()=>NATIVE?'בדלת המדידות, כפתור הסנכרון. בפעם הראשונה אנדרואיד ישאל אילו הרשאות לתת, צריך לאשר הכל.'
+                :'בדלת המדידות, ייבוא מקובץ. מייצאים מ-Samsung Health בהגדרות, הורדת נתונים אישיים, ומדביקים כאן.',
+   act:'zone', data:{z:'data'}, btn:'לדלת המדידות',
+   done:()=>medianMetric('weight',60)!=null},
+
+  {k:'lab', n:'בדיקת הדם האחרונה', icon:'heart', zone:'z-measure',
+   why:'זה הדבר היחיד שהופך את יעדי השומן הרווי, הסיבים והסוכר ליעדים שלך. בלי זה הם תקרות כלליות.',
+   how:'הפאנל האחרון שלך. מספיק LDL, טריגליצרידים, A1C ו-ALT כדי להתחיל.',
+   act:'addLab', btn:'הזן בדיקה',
+   done:()=>(S.labs||[]).length>0},
+
+  {k:'event', n:'האירוע ובדיקות החזרה', icon:'heart', zone:'z-move',
+   why:'שער החזרה לפעילות נעול עד שהמידע הזה קיים, והוא לא נפתח לבד. התאריך קובע את חלון המנוחה, וארבע הבדיקות קובעות מה מותר אחריו.',
+   how:'תאריך האירוע, אם הוא הוגדר קל או לא, ואיזה מארבע הבדיקות כבר נעשו: מדדי דלקת, אקו לב, ארגומטריה והולטר.',
+   act:'setEmerg', btn:'פתח הגדרות',
+   done:()=>!!(S.plan&&S.plan.event&&S.plan.event.date)},
+
+  {k:'meds', n:'התרופות', icon:'pill', zone:'z-measure',
+   why:'חלון ההפרדה בבוקר, האזהרות על שילובים, והתזכורות ביום בנויים על הרשימה הזאת.',
+   how:'שם, מינון ומתי לוקחים. אם אין לך תרופות, אפשר לדלג.',
+   act:'meds', btn:'רשימת תרופות',
+   skip:true,
+   done:()=>(S.meds||[]).length>0 || !!(S.setup&&S.setup.skipped&&S.setup.skipped.meds)},
+
+  {k:'intake', n:'פגישת ההיכרות', icon:'utensils', zone:'z-food',
+   why:'שלושים ושש שאלות לשלושה אנשי מקצוע. זה מה שהופך תפריט סביר לתפריט שאתה באמת תאכל, וזה מה שמייצר את הסיכום הראשון.',
+   how:'אפשר לעצור באמצע, התשובות נשמרות. אם יש לך סיכומים מרופא, דיאטנית או פיזיותרפיסט אמיתיים, יש שם מקום להדביק אותם.',
+   act:'inOpen', btn:'התחל פגישה',
+   done:()=>!!(S.intake&&S.intake.done)},
+];
+function setupState(){
+  if(!S.setup) S.setup={skipped:{},dismissed:false};
+  if(!S.setup.skipped) S.setup.skipped={};
+  const steps=SETUP.map(s=>Object.assign({},s,{ok:!!s.done()}));
+  const next=steps.find(s=>!s.ok)||null;
+  return {steps, next, doneN:steps.filter(s=>s.ok).length, total:steps.length,
+          complete:steps.every(s=>s.ok)};
+}
+/* The wizard is the whole of the appointment tab until the record is there,
+   because a follow-up appointment on no data is a conversation about nothing. */
+/* What is actually owed right now, worked out from the record and not from a
+   calendar of reminders, so nothing is nagged for twice and nothing that
+   matters is left unsaid. Each item carries the instruction, not just the
+   title, because "time for a blood test" without saying which panel is a
+   reminder to do nothing in particular. */
+/* A real visit ends with a letter, and the letter is what you still have six
+   months later. Every appointment the app holds writes one: what was looked
+   at, what was found, what changes, and when to come back. It is stored, not
+   regenerated, because a summary that rewrites itself as the data moves is a
+   record of nothing. */
+function writeSummary(kind){
+  if(!Array.isArray(S.summaries)) S.summaries=[];
+  const d=today(), t=deriveTargets(), en=energyTarget();
+  const labs=[...(S.labs||[])].sort((a,b)=>a.date<b.date?1:-1);
+  const last=labs[0];
+  const seen=[], findings=[], plan=[];
+
+  if(kind==='intake'){
+    const v=intakeState(), ans=v.answers||{};
+    const answered=INTAKE_CH.reduce((n,c)=>n+c.q.filter(q=>{const x=ans[q.id];
+      return !(x==null||x===''||(Array.isArray(x)&&!x.length));}).length,0);
+    const total=INTAKE_CH.reduce((n,c)=>n+c.q.length,0);
+    seen.push(`פגישת היכרות, ${answered} תשובות מתוך ${total}`);
+    (v.sources||[]).forEach(s=>seen.push(`סיכום מ${s.who}${s.name?', '+s.name:''}${s.date?', '+heFull(s.date):''}`));
+    crossFindings().forEach(f=>findings.push(`${f.t} ${f.why}`));
+  } else {
+    const rv=weeklyReview(d), vs=visitState();
+    const days=Math.max(1,Math.round((new Date(d)-new Date(vs.from))/864e5));
+    seen.push(`פגישת מעקב על ${days} הימים האחרונים`);
+    observations().forEach(o=>findings.push(o));
+    (vs.decided||[]).forEach(t2=>plan.push(t2));
+  }
+
+  if(last){
+    seen.push(`בדיקת דם מ${heFull(last.date)}`);
+    ANALYTES.forEach(a=>{ const vv=last.vals[a.k], g=labGoal(a.k);
+      if(vv==null||g==null||a.dir==='flat') return;
+      const off=a.dir==='down'?vv>g:vv<g;
+      if(off) findings.push(`${a.n} ${vv} ${a.u||''} מול יעד ${g}`);
+    });
+  } else seen.push('אין בדיקת דם במערכת');
+
+  const w=medianMetric('weight',60);
+  if(w!=null) seen.push(`משקל ${w} ק״ג`);
+  const bp=lastMetric('sys'), bpd=lastMetric('dia');
+  if(bp!=null) seen.push(`לחץ דם ${bp}/${bpd!=null?bpd:'?'}`);
+
+  (t.items||[]).forEach(i=>plan.push(`${i.label}: ${i.value} ${i.unit}`));
+  if(en&&en.target) plan.push(`קלוריות: ${en.target} ליום`);
+  const miss=clearanceMissing();
+  if(miss.length) plan.push(`בדיקות חזרה שחסרות: ${miss.join(', ')}`);
+  const dir=S.directive;
+  if(dir&&dir.text) plan.push(`פעילות: ${dir.text}`);
+
+  const rec={date:d, kind, seen, findings, plan,
+             next:kind==='intake'?dayAdd(d,visitWindow()):dayAdd(d,visitWindow()),
+             flags:(t.flags||[]).slice()};
+  S.summaries.unshift(rec);
+  if(S.summaries.length>60) S.summaries.length=60;
+  return rec;
+}
+const SUM_KIND={intake:'פגישת היכרות', visit:'פגישת מעקב'};
+function sumCard(r,i){
+  const sec=(ttl,arr)=>arr&&arr.length?`<div class="sum-s">${ttl}</div>
+    ${arr.map(t=>`<div class="sum-l">${t}</div>`).join('')}`:'';
+  return `<details class="card z-measure sum"${i===0?' open':''} style="margin-bottom:10px">
+    <summary><span class="sum-k">${SUM_KIND[r.kind]||'פגישה'}</span>
+      <span class="sum-d ltr">${heFull(r.date)}</span>${chev(14)}</summary>
+    ${sec('מה נבדק',r.seen)}
+    ${sec('ממצאים',r.findings.length?r.findings:['לא נמצאה חריגה.'])}
+    ${sec('ההמלצה',r.plan)}
+    ${r.flags&&r.flags.length?sec('מה היה חסר',r.flags):''}
+    <div class="sum-s">מעקב</div><div class="sum-l">הפגישה הבאה בסביבות ${heFull(r.next)}</div>
+  </details>`;
+}
+/* The third tab: everything the app holds about him in one place, because a
+   plan you cannot audit is a plan you have to take on faith. */
+const FILE_BANDS=[['sum','סיכומים'],['labs','בדיקות דם'],['metrics','מדדים'],
+                  ['meds','תרופות'],['plan','הנחיות פעילות'],['out','ייצוא']];
+let fileBand='sum';
+function vFile(){
+  let h=`<div class="tabs scroll" style="margin-bottom:12px">${FILE_BANDS.map(([k,n])=>
+    `<button class="tab${fileBand===k?' on':''}" data-act="fileBand" data-k="${k}">${n}</button>`).join('')}</div>`;
+  const S2=S.summaries||[];
+  if(fileBand==='sum'){
+    h+=S2.length?S2.map(sumCard).join('')
+      :`<div class="card z-measure"><div class="empty">אין עדיין סיכומי פגישות. הראשון נכתב בסוף פגישת ההיכרות.</div>
+        <button class="btn btn-sage" data-act="goVisit" style="width:100%;margin-top:12px">לפגישה</button></div>`;
+  }
+  if(fileBand==='labs'){
+    const labs=[...(S.labs||[])].sort((a,b)=>a.date<b.date?1:-1);
+    h+=labs.length?`<div class="card z-measure" style="margin-bottom:10px">
+      <div class="ttl" style="font-size:15px;margin-bottom:4px">כל הסמנים מול היעד שלהם</div>${chLabGrid()}</div>`
+      +labs.map(p=>`<details class="card z-measure sum" style="margin-bottom:10px">
+        <summary><span class="sum-k">פאנל</span><span class="sum-d ltr">${heFull(p.date)}</span>${chev(14)}</summary>
+        ${ANALYTES.filter(a=>p.vals[a.k]!=null).map(a=>`<div class="due-r"><div class="k">${a.n}</div>
+          <div class="v2 ltr">${p.vals[a.k]} ${a.u||''}</div></div>`).join('')}
+      </details>`).join('')
+      :`<div class="card z-measure"><div class="empty">אין בדיקות דם.</div>
+        <button class="btn btn-sage" data-act="addLab" style="width:100%;margin-top:12px">הזן בדיקה</button></div>`;
+  }
+  if(fileBand==='metrics') h+=vWeek()+vMonth();
+  if(fileBand==='meds'){
+    const all=S.meds||[];
+    h+=all.length?all.map(m=>`<div class="card z-measure" style="margin-bottom:10px">
+        <div class="row"><div class="k">${m.name}</div>
+          <div class="v2" style="color:${m.to?'var(--ink-3)':'var(--z2-ink)'}">${m.to?'הופסק':'פעיל'}</div></div>
+        <div class="hint" style="margin-top:4px">${m.dose||''} · ${slotName(m.slot)||''}${
+          m.from?' · מאז '+heShort(m.from):''}${m.to?' · עד '+heShort(m.to):''}</div>
+      </div>`).join('')
+      :'<div class="card z-measure"><div class="empty">אין תרופות רשומות.</div></div>';
+    h+=`<button class="btn btn-soft" data-act="meds" style="width:100%">ערוך רשימה</button>`;
+  }
+  if(fileBand==='plan'){
+    const t=deriveTargets(), en=energyTarget(), dir=S.directive;
+    h+=`<div class="card z-move" style="margin-bottom:10px">
+      <div class="z-head">${ic('standing')}פעילות</div>
+      <div class="anchor-title" style="font-size:17px">${dir&&dir.text||'לא הוגדר'}</div>
+      <div class="hint">${dir&&dir.source?dir.source:''}${dir&&dir.setOn?' · נקבע '+heShort(dir.setOn):''}</div>
+      ${clearanceMissing().length?`<div class="hint" style="margin-top:8px">חסרות: ${clearanceMissing().join(', ')}</div>`:''}
+    </div>
+    <div class="card z-food">
+      <div class="z-head">${ic('utensils')}יעדים יומיים</div>
+      ${(t.items||[]).map(i=>`<div class="due-r"><div><div class="k">${i.label}</div>
+        <div class="hint" style="margin-top:2px">${i.why}</div></div>
+        <div class="v2 ltr" style="white-space:nowrap">${i.value} ${i.unit}</div></div>`).join('')}
+      ${en&&en.target?`<div class="due-r"><div class="k">קלוריות</div><div class="v2 ltr">${en.target}</div></div>`:''}
+      ${(t.flags||[]).map(f=>`<div class="hint" style="margin-top:8px">${f}</div>`).join('')}
+    </div>`;
+  }
+  if(fileBand==='out'){
+    h+=`<div class="card z-measure">
+      <div class="z-head">${ic('file')}לקחת לרופא</div>
+      <div class="anchor-sub">כל מה שבתיק, כטקסט אחד. אפשר להעתיק ולהדביק בהודעה, במייל או להדפיס.</div>
+      <button class="btn btn-sage" data-act="fileExport" style="width:100%;margin-top:12px">צור טקסט</button>
+      <textarea id="expOut" class="exp" readonly placeholder="הטקסט יופיע כאן"></textarea>
+      <button class="btn btn-soft" data-act="fileCopy" style="width:100%;margin-top:8px">העתק</button>
+    </div>`;
+  }
+  return h;
+}
+function fileText(){
+  const L=[], p=S.profile||{};
+  L.push('תיק רפואי · מנטור בריאות');
+  L.push('נוצר '+heFull(today()));
+  if(p.birthYear) L.push('שנת לידה '+p.birthYear+(p.height?' · גובה '+p.height+' ס״מ':''));
+  const w=medianMetric('weight',60); if(w!=null) L.push('משקל '+w+' ק״ג');
+  const bp=lastMetric('sys'); if(bp!=null) L.push('לחץ דם '+bp+'/'+(lastMetric('dia')??'?'));
+  if((p.conditions||[]).length) L.push('רקע: '+p.conditions.join(', '));
+  const ev=S.plan&&S.plan.event;
+  if(ev&&ev.date) L.push('אירוע: '+heFull(ev.date)+' · '+((SEVERITY[ev.severity]||{}).n||'לא סווג'));
+  const miss=clearanceMissing();
+  L.push('בדיקות חזרה שחסרות: '+(miss.length?miss.join(', '):'אין'));
+  L.push('');
+  L.push('תרופות');
+  const live=liveMeds();
+  if(live.length) live.forEach(m=>L.push('  '+m.name+' '+(m.dose||'')+' · '+(slotName(m.slot)||'')));
+  else L.push('  אין');
+  L.push('');
+  L.push('בדיקות דם');
+  const labs=[...(S.labs||[])].sort((a,b)=>a.date<b.date?1:-1).slice(0,4);
+  if(labs.length) labs.forEach(pn=>{
+    L.push('  '+heFull(pn.date));
+    ANALYTES.filter(a=>pn.vals[a.k]!=null).forEach(a=>L.push('    '+a.n+' '+pn.vals[a.k]+' '+(a.u||'')));
+  }); else L.push('  אין');
+  L.push('');
+  L.push('סיכומי פגישות');
+  (S.summaries||[]).slice(0,6).forEach(r=>{
+    L.push('  '+(SUM_KIND[r.kind]||'פגישה')+' · '+heFull(r.date));
+    r.findings.slice(0,6).forEach(f=>L.push('    '+f));
+  });
+  if(!(S.summaries||[]).length) L.push('  אין');
+  return L.join('\n');
+}
+
+function dueList(){
+  const out=[], d=today(), dayN=s=>s?Math.floor((new Date(d)-new Date(s))/864e5):null;
+  const push=(p,k,n,what,act,data)=>out.push({p,k,n,what,act,data});
+
+  /* setup first: nothing else is worth saying while the plan is generic */
+  const su=setupState();
+  if(!su.complete && su.next)
+    push(0,'setup','להשלים את ההקמה',
+      `השלב הבא הוא ${su.next.n}. נשארו ${su.total-su.doneN} שלבים.`,'goVisit');
+
+  /* the blood panel is the whole basis of the food targets */
+  const labs=[...(S.labs||[])].sort((a,b)=>a.date<b.date?1:-1);
+  const labAge=labs[0]?dayN(labs[0].date):null;
+  if(labs.length && labAge>=120)
+    push(1,'lab','בדיקת דם חדשה',
+      `הפאנל האחרון מלפני ${Math.round(labAge/30)} חודשים. כשמשנים תזונה, שלושה עד ארבעה חודשים זה המרווח שבו רואים אם זה עבד. בקש LDL, טריגליצרידים, A1C ו-ALT.`,
+      'addLab');
+
+  /* the cardiac gate: a rest window that has passed and tests nobody ordered */
+  const ev=S.plan&&S.plan.event;
+  if(ev&&ev.date){
+    const months=restWindowMonths(), since=monthsSinceEvent(d)||0;
+    const miss=clearanceMissing();
+    if(since>=months && miss.length)
+      push(1,'clear','לקבוע את בדיקות החזרה',
+        `עברו ${Math.floor(since)} חודשים מהאירוע, מעבר לחלון ההמתנה. חסרות: ${miss.join(', ')}. בלעדיהן שער החזרה לפעילות נשאר נעול.`,
+        'setEmerg');
+  }
+
+  /* measurements the plan reads every day */
+  const wAge=dayN(lastMetricDate('weight'));
+  if((S.labs||[]).length && (wAge==null||wAge>=14))
+    push(2,'weigh','לעלות על המשקל',
+      wAge==null?'אין משקל במערכת, אז אין יעד קלוריות ואין יעד חלבון.'
+                :`המשקל האחרון מלפני ${wAge} ימים. יעד הקלוריות נגזר ממנו.`,
+      NATIVE?'nativeSync':'editMetrics');
+  const bpAge=dayN(lastMetricDate('sys'));
+  if(bpAge==null||bpAge>=14)
+    push(2,'bp','למדוד לחץ דם',
+      bpAge==null?'אין מדידת לחץ דם. בבוקר, בישיבה, אחרי חמש דקות מנוחה.'
+                 :`המדידה האחרונה מלפני ${bpAge} ימים. בבוקר, בישיבה, אחרי חמש דקות מנוחה.`,
+      'editMetrics');
+
+  /* the follow-up appointment */
+  if(su.complete && typeof visitDue==='function' && visitDue() && S.visit?.doneOn!==d)
+    push(1,'visit','פגישת מעקב',
+      'עברו מספיק ימים מהפגישה הקודמת. בערך שלוש דקות, והיא מסתיימת בהחלטה.','goVisit');
+
+  /* the medicine list goes stale quietly */
+  const medSeen=S.setup&&S.setup.medsSeen;
+  if((S.meds||[]).length && dayN(medSeen)>=180)
+    push(3,'meds','לעבור על רשימת התרופות',
+      'חצי שנה מאז שעברת על הרשימה. מינון שהשתנה או תרופה שהופסקה משנים את חלון ההפרדה ואת האזהרות.',
+      'meds');
+
+  return out.sort((a,b)=>a.p-b.p);
+}
+function lastMetricDate(k){
+  const ds=Object.keys(S.days||{}).sort().reverse();
+  for(const dd of ds){ const m=S.days[dd]&&S.days[dd].metrics; if(m&&m[k]!=null) return dd; }
+  return null;
+}
+/* One card, highest first, with the rest folded away: a list of six equal
+   nags is read as noise and a single line is read as the next thing to do. */
+function dueCard(){
+  const L=dueList(); if(!L.length) return '';
+  const top=L[0], rest=L.slice(1);
+  return `<section class="card z-measure due" style="margin-bottom:12px">
+    <div class="z-head">${ic('heart')}הגיע הזמן</div>
+    <div class="anchor-title">${top.n}</div>
+    <div class="anchor-sub">${top.what}</div>
+    <div class="btns" style="margin-top:12px">
+      <button class="btn btn-sage" data-act="${top.act}" style="flex:1">בוא נעשה את זה</button>
+    </div>
+    ${rest.length?`<details class="due-more"><summary>ועוד ${rest.length}</summary>
+      ${rest.map(r=>`<div class="due-r"><div><div class="k">${r.n}</div>
+        <div class="hint" style="margin-top:2px">${r.what}</div></div>
+        <button class="btn sm" data-act="${r.act}">לכאן</button></div>`).join('')}
+    </details>`:''}
+  </section>`;
+}
+
+function vSetup(){
+  const st=setupState();
+  let h=`<div class="card z-measure" style="margin-bottom:12px">
+    <div class="z-head">${ic('heart')}הקמה</div>
+    <div class="anchor-title">${st.complete?'הכל מוזן':'נתחיל מההתחלה'}</div>
+    <div class="anchor-sub">${st.complete?'אפשר לעבור לפגישה.'
+      :'בלי החלק הזה האפליקציה עובדת על ברירות מחדל. הסדר כאן הוא הסדר ההגיוני, אבל אפשר לקפוץ.'}</div>
+    ${chSteps(st)}
+  </div>`;
+  st.steps.forEach((s,i)=>{
+    const how=typeof s.how==='function'?s.how():s.how;
+    const isNext=st.next&&st.next.k===s.k;
+    h+=`<div class="card ${s.zone} stp${s.ok?' ok':''}${isNext?' nxt':''}" style="margin-bottom:10px">
+      <div class="z-head" style="justify-content:space-between;width:100%">
+        <span style="display:inline-flex;align-items:center;gap:8px">${ic(s.icon)}${i+1}. ${s.n}</span>
+        <span class="stp-tag">${s.ok?'הושלם':isNext?'הבא בתור':'ממתין'}</span>
+      </div>
+      ${s.ok?'':`<div class="anchor-sub" style="margin-top:2px">${s.why}</div>
+      <div class="stp-how">${how}</div>
+      <div class="btns" style="margin-top:12px">
+        <button class="btn ${isNext?'btn-sage':'btn-soft'}" data-act="${s.act}"${
+          s.data?Object.entries(s.data).map(([k,v])=>` data-${k}="${v}"`).join(''):''} style="flex:1">${s.btn}</button>
+        ${s.skip?`<button class="btn btn-soft" data-act="setupSkip" data-k="${s.k}">אין לי</button>`:''}
+      </div>`}
+    </div>`;
+  });
+  return h;
+}
+/* Progress as a row of segments rather than a bar, because the steps are
+   separate things done one at a time and not one quantity filling up. */
+function chSteps(st){
+  const W=CW, n=st.total, gap=6, w=(W-gap*(n-1))/n;
+  let g='';
+  st.steps.forEach((s,i)=>{
+    const x=i*(w+gap);
+    const isNext=st.next&&st.next.k===s.k;
+    g+=`<rect x="${x.toFixed(1)}" y="4" width="${w.toFixed(1)}" height="8" rx="4"
+      fill="${s.ok?'var(--z2-ink)':isNext?'var(--st-flag)':'var(--line)'}"/>`;
+  });
+  return `<svg class="ch" viewBox="0 0 ${W} 16" role="img" aria-label="${st.doneN} מתוך ${st.total} שלבים">${g}</svg>
+    <div class="hint" style="margin-top:6px">${st.doneN} מתוך ${st.total} שלבים</div>`;
+}
+
 function vVisit(){
   const v=visitState(), qs=visitQuestions(), rv=weeklyReview(today());
   const days=Math.max(1,Math.round((new Date(today())-new Date(v.from))/864e5));
@@ -2180,7 +2572,7 @@ function vVisit(){
   </div>`;
 }
 
-function vHistory(){ return vWeek()+vMonth(); }
+function vHistory(){ return vFile(); }
 
 function vWeek(){
   const ds=daysBack(7,weekOff), rhr=seriesRHR(ds), sl=seriesSleep(ds);
@@ -3789,6 +4181,17 @@ async function act(ds,el){
     case 'swapTo':{
       x.meals[ds.slot+'_pick']=ds.id; save(); closeSheet(); render(); toast('הוחלף');
       break;}
+    case 'fileBand': fileBand=ds.k; render(); window.scrollTo(0,0); break;
+    case 'fileExport':{ const el=$('#expOut'); if(el){ el.value=fileText(); el.scrollTop=0; } break;}
+    case 'fileCopy':{ const el=$('#expOut');
+      if(el&&el.value){ el.select();
+        (navigator.clipboard?navigator.clipboard.writeText(el.value):Promise.reject())
+          .then(()=>toast('הועתק')).catch(()=>{ try{document.execCommand('copy'); toast('הועתק');}catch(e){ toast('בחר והעתק ידנית'); } });
+      } else toast('קודם צור טקסט');
+      break;}
+    case 'setupSkip':{ if(!S.setup) S.setup={skipped:{}};
+      if(!S.setup.skipped) S.setup.skipped={};
+      S.setup.skipped[ds.k]=true; save(); render(); break;}
     case 'goVisit': view='visit'; render(); window.scrollTo(0,0); break;
     case 'inOpen':{ const v=intakeState(); v.ch=+ds.c; v.i=0; intakeShow=false; save(); render(); break;}
     case 'inList':{ const v=intakeState(); v.i=-1; intakeShow=false; save(); render(); break;}
@@ -3809,8 +4212,9 @@ async function act(ds,el){
     case 'delSrc':{ const v=intakeState(); v.sources.splice(+ds.i,1); save(); sheetSources(); render(); break;}
     case 'inFinish':{ const v=intakeState(); v.i=-1; intakeApply(); intakeShow=true; save(); render(); break;}
     case 'inView':{ intakeShow=true; render(); break;}
-    case 'inClose':{ const v=intakeState(); v.done=today(); intakeShow=false; intakeApply(); save(); render();
-      toast('הפגישה נסגרה'); break;}
+    case 'inClose':{ const v=intakeState(); v.done=today(); intakeShow=false; intakeApply();
+      writeSummary('intake'); save(); fileBand='sum'; view='history'; render(); window.scrollTo(0,0);
+      toast('הסיכום נשמר בתיק'); break;}
     case 'inReopen':{ const v=intakeState(); v.done=null; v.i=-1; intakeShow=false; save(); closeSheet(); view='visit'; render(); window.scrollTo(0,0); break;}
     case 'visitGo': visitState().step=1; save(); render(); break;
     case 'visitSkip': visitState().step++; save(); render(); window.scrollTo(0,0); break;
@@ -3827,7 +4231,7 @@ async function act(ds,el){
       dec.forEach((d,i)=>{ if(!(v.veto||[]).includes(i)){ applyDecision(d.act); v.decided.push(d.title); } });
       if(ds.act==='visitAuto' && !v.decided.length) v.decided=['לא נדרש שינוי בתקופה הזאת.'];
       v.doneOn=today(); v.step=0; v.from=today(); v.veto=[];
-      S.plan.lastReview=today(); save(); render(); window.scrollTo(0,0);
+      S.plan.lastReview=today(); writeSummary('visit'); save(); render(); window.scrollTo(0,0);
       toast(ds.act==='visitAuto'?'החלטתי בלי לשאול':'הפגישה נסגרה');
       break;}
     case 'visitReset':{ S.visit={step:0,answers:{},from:dayAdd(today(),-visitWindow()),doneOn:null}; save(); render(); break;}
