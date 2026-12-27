@@ -5,8 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>מנטור בריאות והתאוששות</title>
 <meta name="description" content="מנטור אישי לתזונה, אימון ובדיקות דם: תוכנית שבועית, מעקב יומי וניתוח מגמות, עובד גם בלי רשת.">
-<meta name="theme-color" content="#F8F8F6" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#11161B" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#F8F8F6">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="מנטור">
@@ -41,26 +40,6 @@
   --ease-out:cubic-bezier(.23,1,.32,1); --ease-in:cubic-bezier(.6,0,.9,.3);
   --ease-in-out:cubic-bezier(.77,0,.175,1);
   --focus:#2F6BA6; --white:#FFFEFC;
-  /* dark values, declared here so every literal lives in one block */
-  --d-bg:#141A20; --d-body:#0E1318; --d-surface:#1B232B; --d-line:#28323C;
-  --d-ink:#ECF1F5; --d-ink-2:#A6B4C0; --d-ink-3:#76858F; --d-z1:#19222B;
-  --d-z1-line:#26313D; --d-z1-ink:#9FB8CB; --d-z1-track:#26313D; --d-z2:#17241D;
-  --d-z2-line:#24362B; --d-z2-ink:#8FBFA0; --d-z2-track:#24362B; --d-z3:#241B16;
-  --d-z3-line:#382A22; --d-z3-ink:#D79B7C; --d-amber:#D7A45C; --d-red:#C9796E;
-  --d-blue:#9FB8CB; --d-green:#8FBFA0; --d-terra:#D79B7C; --d-green-deep:#6F9F80;
-  --d-st-flag:#D7A45C; --d-st-calm:#A6B4C0; --d-terra-deep:#B87B5E; --d-sh:none; --d-focus:#8FB6D8; --d-white:#0E1318;
-  --d-scrim:rgba(0,0,0,.55); --d-wash:rgba(255,255,255,.06); --d-sh-f:0 8px 24px rgba(0,0,0,.4);
-}
-.dark{
-  --bg:var(--d-bg); --body:var(--d-body); --surface:var(--d-surface); --line:var(--d-line);
-  --ink:var(--d-ink); --ink-2:var(--d-ink-2); --ink-3:var(--d-ink-3); --z1:var(--d-z1);
-  --st-flag:var(--d-st-flag); --st-calm:var(--d-st-calm);
-  --z1-line:var(--d-z1-line); --z1-ink:var(--d-z1-ink); --z1-track:var(--d-z1-track); --z2:var(--d-z2);
-  --z2-line:var(--d-z2-line); --z2-ink:var(--d-z2-ink); --z2-track:var(--d-z2-track); --z3:var(--d-z3);
-  --z3-line:var(--d-z3-line); --z3-ink:var(--d-z3-ink); --amber:var(--d-amber); --red:var(--d-red);
-  --blue:var(--d-blue); --green:var(--d-green); --terra:var(--d-terra); --green-deep:var(--d-green-deep);
-  --terra-deep:var(--d-terra-deep); --sh:var(--d-sh); --focus:var(--d-focus); --white:var(--d-white);
-  --scrim:var(--d-scrim); --wash:var(--d-wash); --sh-f:var(--d-sh-f);
 }
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 html,body{overflow-x:clip}
@@ -147,7 +126,6 @@ header{display:flex;align-items:flex-start;justify-content:space-between;padding
 .z-food .btn-soft{border-color:var(--z2-line)}
 .z-move .btn-soft{border-color:var(--z3-line);background:var(--wash);color:var(--z3-ink);
   margin-top:16px;width:100%}
-.dark .z-move .btn-soft{background:var(--wash)}
 .water-row{display:flex;align-items:center;gap:12px;margin-top:16px;padding-top:16px;border-top:1px solid var(--z2-line)}
 .water-info{flex:1;display:flex;flex-direction:column;gap:8px}
 .water-label{display:flex;align-items:center;justify-content:space-between;font-size:12.5px;font-weight:600;color:var(--z2-ink)}
@@ -164,7 +142,6 @@ header{display:flex;align-items:flex-start;justify-content:space-between;padding
   background:linear-gradient(to top,var(--bg) 72%,transparent);display:flex;flex-direction:column;gap:8px}
 .voice-pill{height:50px;background:var(--surface);border:none;border-radius:999px;
   box-shadow:var(--sh-f);display:flex;align-items:center;padding:0 8px 0 8px;gap:8px}
-.dark .voice-pill{border:1px solid var(--line);box-shadow:none}
 .voice-pill input{flex:1;border:none;outline:none;background:transparent;font-family:inherit;
   font-size:14px;color:var(--ink);min-width:0}
 .voice-pill input::placeholder{color:var(--ink-3)}
@@ -209,6 +186,16 @@ header{display:flex;align-items:flex-start;justify-content:space-between;padding
 .due-r>div:first-child{flex:1;min-width:0}
 .pill.unset{opacity:.7}
 .hd-wake{background:none;border:none;padding:8px 0;font:inherit;color:inherit;min-height:44px;cursor:pointer;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
+.due-strip{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:8px 12px;margin-bottom:12px;
+  background:var(--surface);border:1px solid var(--st-flag);border-radius:999px;text-align:start;cursor:pointer}
+.due-dot{flex:0 0 auto;width:7px;height:7px;border-radius:50%;background:var(--st-flag)}
+.due-n{flex:1;min-width:0;font-size:13.5px;font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.due-more-n{flex:0 0 auto;font-size:12px;color:var(--ink-3)}
+.m-row{display:flex;gap:8px;margin-top:12px}
+.m-cell{flex:1;min-width:0;padding:8px 4px;text-align:center}
+.m-k{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--ink-3)}
+.m-v{font-size:19px;font-weight:600;color:var(--ink);margin-top:4px}
+.m-v.empty{font-size:14px;font-weight:400;color:var(--ink-3)}
 .pill-icon.flag{color:var(--st-flag)}
 .pill-icon.flag:active{transform:scale(.94)}
 .age{font-size:10.5px;color:var(--ink-3);margin-inline-start:6px;white-space:nowrap}
@@ -363,9 +350,6 @@ svg.ch text.he{direction:rtl}
       </div>
     </div>
     <div style="display:flex;gap:8px;flex:none">
-      <button class="icon-btn" id="btnTheme" aria-label="תצוגה בהירה או כהה">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
-      </button>
       <button class="icon-btn" id="btnSettings" aria-label="הגדרות">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c0 .66.39 1.26 1 1.51H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
       </button>
@@ -1438,7 +1422,7 @@ const DEFAULT={
   goalsText:'',
   avoid:[],
   targets:{},
-  days:{}, labs:[], demo:false, theme:'auto', plan:null,
+  days:{}, labs:[], demo:false, plan:null,
   foods:[], foodOff:[], fav:[], menu:{}, weekPlan:null, pantry:{}, sync:{url:'',key:'',sheet:'',last:'',counts:null}
 };
 /* A state saved before these fields existed must gain them, or every rule that
@@ -1459,9 +1443,20 @@ function allFoods(){ return FOOD.concat(S.foods||[]).filter(f=>!(S.foodOff||[]).
 const NA='<span class="na">אין</span>';
 const SLOTS=[['breakfast','בוקר'],['bridge','גשר'],['lunch','צהריים'],['dinner','ערב']];
 const slotName=s=>({bridge1:'גשר הבוקר',bridge2:'גשר הערב'}[s])||(SLOTS.find(x=>x[0]===s)||[,s])[1];
-let setupShow=false;
-/* true while he is inside the first appointment, so the wizard steps aside */
-let intakeOpen=false;
+/* The wizard is an overlay, so it has no bearing on which view is drawn. It
+   opens by itself once per session while the record is incomplete, and it
+   closes for good when he says so. */
+let setupSeen=false;
+/* Offered once per session while the record is incomplete, unless he has
+   closed it for good. Not on the very first paint, so the screen behind it is
+   there to come back to. */
+function maybeOfferSetup(){
+  if(setupSeen) return;
+  setupSeen=true;
+  if(setupState().complete) return;
+  if(S.setup && S.setup.dismissed) return;
+  setTimeout(()=>{ try{ openSheet(vSetup()); }catch(e){} }, 600);
+}
 let S=load();
 MEDS=S.meds||[];
 /* Only the medicines actually being taken drive the day and the rules. A
@@ -1916,7 +1911,7 @@ function chChapter(k,compact){
   const cums=S1.rows.filter(r=>r.cum!=null).map(r=>r.cum);
   let lower='';
   if(cums.length<2){
-    lower=`<text class="he" x="${(L+R)/2}" y="${(BOT[0]+BOT[1])/2}" text-anchor="middle" font-size="12" fill="var(--ink-3)">אין נתונים</text>`;
+    lower=`<text class="he" x="${(L+R)/2}" y="${(BOT[0]+BOT[1])/2}" text-anchor="middle" font-size="11" fill="var(--ink-3)">לא נרשמו ארוחות בתקופה הזאת</text>`;
   } else {
     const cl=Math.min(0,...cums), chh=Math.max(0,...cums), cs=(chh-cl)||1;
     const CY=v=>BOT[1]-((v-cl)/cs)*(BOT[1]-BOT[0]);
@@ -1941,7 +1936,7 @@ function chChapter(k,compact){
     ${goal?(goalOut
       ? `<line x1="${L}" y1="${(TOP[1]+1).toFixed(1)}" x2="${R}" y2="${(TOP[1]+1).toFixed(1)}"
            stroke="var(--z2-ink)" stroke-width="2"/>
-         <text class="he" x="${L}" y="${(TOP[1]-4).toFixed(1)}" text-anchor="start" font-size="10" fill="var(--z2-ink)">יעד ${goal} ↓</text>`
+         <text class="he" x="${R}" y="${(TOP[1]-4).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--z2-ink)">יעד ${goal} ↓</text>`
       : `<line x1="${L}" y1="${Y(goal).toFixed(1)}" x2="${R}" y2="${Y(goal).toFixed(1)}"
            stroke="var(--ink-3)" stroke-width="1" stroke-dasharray="4 4"/>
          <text class="he" x="${R}" y="${(Y(goal)-5).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--ink-3)">יעד ${goal}</text>`):''}
@@ -2115,8 +2110,6 @@ function render(){
   const p=$('#hdPill'); const dk=S.directive.kind;
   p.textContent = dk==='unset'?'לא הוגדר' : dk==='rest'?'מנוחה' : S.directive.text;
   p.className='pill'+(dk==='rest'?' rest':'')+(dk==='unset'?' unset':'');
-  const autoDark=now.getHours()>=17||now.getHours()<6;
-  document.body.classList.toggle('dark', S.theme==='dark'||(S.theme==='auto'&&autoDark));
   document.querySelectorAll('.nv').forEach(b=>b.classList.toggle('on',b.dataset.v===view));
   const dv=document.getElementById('dockVoice');
   dv.style.visibility = view==='today'?'visible':'hidden';
@@ -2126,10 +2119,7 @@ function render(){
     <button class="pill-icon send" data-act="note" aria-label="שליחה">${ic('send')}</button>
     <button class="pill-icon flag" data-act="quick" aria-label="דיווח על תסמין">${ic('heart')}</button></div>`:'';
   app.innerHTML = view==='today'?vToday()
-    :view==='visit'?(intakeOpen?(intakeShow?intakePicture():vIntake())
-      :(!setupShow&&setupState().complete
-        ?(intakeDue()?vIntake():(intakeShow?intakePicture():vVisit()))
-        :vSetup()))
+    :view==='visit'?(intakeDue()?vIntake():(intakeShow?intakePicture():vVisit()))
     :vHistory();
   bind();
 }
@@ -2219,46 +2209,46 @@ function vToday(){
   else if(m.rhr>base+4) gcap='מעל הטווח האישי';
   else gcap='דופק מנוחה יציב';
 
-  const duoHtml=`<section class="duo">
-    <button class="card z-measure hr-card" data-act="zone" data-z="data" style="display:block;text-align:start;width:100%">
-      ${m.rhr!=null?`<div class="gauge-wrap">
-        ${gauge(m.rhr)}
-        <div class="gauge-center">
-          <div class="hr-value ltr">${m.rhr}<span class="hr-unit">bpm</span></div>
-          ${cap?`<div class="hr-limit${m.rhr>cap?' alert':''}">תקרה <span class="ltr">${cap}</span></div>`
-               :(base!=null?`<div class="hr-limit">בסיס <span class="ltr">${Math.round(base)}</span></div>`:'')}
-          ${ageTag('rhr')}
-        </div>
-      </div>`:`<div class="hr-empty">
-        <div class="hr-empty-k">דופק מנוחה</div>
-        <div class="hr-empty-v">אין נתונים</div>
-        <button class="btn sm" ${NATIVE?'data-act="nativeSync"':'data-act="zone" data-z="data"'}>${NATIVE?'סנכרן מהשעון':'איך מחברים'}</button>
-      </div>`}
-      <div class="hr-caption">${gcap}</div>
-    </button>
-
-    <button class="card z-measure side-metrics" data-act="zone" data-z="data"
-      style="width:100%;text-align:right">
-      <div class="z-head" style="justify-content:space-between;width:100%">
-        <span style="display:inline-flex;align-items:center;gap:8px">${ic('heart',16)}מדידות ובדיקות</span><span style="display:inline-flex">${chev(17)}</span></div>
-      <div>
-        <div class="metric-row">
-          <span class="metric-label">${ic('moon')}שינה</span>
-          <span class="metric-num${sleepTxt?' ltr':' empty'}">${sleepTxt||'אין'}</span>${ageTag('sleep')}
-        </div>
-        <div class="divider"></div>
-        <div class="metric-row">
-          <span class="metric-label">${ic('footprints')}צעדים</span>
-          <span class="metric-num${m.steps!=null?' ltr':' empty'}">${m.steps!=null?m.steps.toLocaleString('he-IL'):NA}</span>${ageTag('steps')}
-        </div>
-        ${m.steps!=null?`<div class="steps-bar"><span style="--v:${(Math.min(100,Math.round(m.steps/60))/100).toFixed(3)}"></span></div>`:'<div class="steps-bar none"></div>'}
+  /* One zone, one card. The measurements were two cards side by side, which
+     read as two places and broke the shape the other two zones keep: a tag
+     you press to open the world, the one thing that matters now, and the rest
+     beneath it. */
+  const duoHtml=`<section class="card z-measure">
+    <button class="zone-tag" data-act="zone" data-z="data" style="width:100%;justify-content:space-between">
+      <span style="display:inline-flex;align-items:center;gap:8px">${ic('heart')}מדידות ובדיקות</span>
+      <span style="display:inline-flex">${chev(17)}</span></button>
+    ${m.rhr!=null?`<div class="gauge-wrap">
+      ${gauge(m.rhr)}
+      <div class="gauge-center">
+        <div class="hr-value ltr">${m.rhr}<span class="hr-unit">bpm</span></div>
+        ${cap?`<div class="hr-limit${m.rhr>cap?' alert':''}">תקרה <span class="ltr">${cap}</span></div>`
+             :(base!=null?`<div class="hr-limit">בסיס <span class="ltr">${Math.round(base)}</span></div>`:'')}
+        ${ageTag('rhr')}
       </div>
-      <div class="hr-caption">${S.sync.last?'עודכן '+S.sync.last:'אין סנכרון'}</div>
-    </button>
+    </div>
+    <div class="hr-caption" style="text-align:center">${gcap}</div>`
+    :`<div class="hr-empty">
+      <div class="hr-empty-k">דופק מנוחה</div>
+      <div class="hr-empty-v">אין נתונים</div>
+      <button class="btn sm" ${NATIVE?'data-act="nativeSync"':'data-act="setupOpen"'}>${NATIVE?'סנכרן מהשעון':'איך מחברים'}</button>
+    </div>`}
+    <div class="m-row">
+      <div class="m-cell"><div class="m-k">${ic('moon',15)}שינה</div>
+        <div class="m-v${sleepTxt?' ltr':' empty'}">${sleepTxt||'אין'}</div>${ageTag('sleep')}</div>
+      <div class="m-cell"><div class="m-k">${ic('footprints',15)}צעדים</div>
+        <div class="m-v${m.steps!=null?' ltr':' empty'}">${m.steps!=null?m.steps.toLocaleString('he-IL'):'אין'}</div>${ageTag('steps')}</div>
+    </div>
+    ${m.steps!=null?`<div class="steps-bar"><span style="--v:${(Math.min(100,Math.round(m.steps/60))/100).toFixed(3)}"></span></div>`:''}
+    ${homeChapter()}
+    <div class="linkrow">
+      <button data-act="editMetrics">הזן מדידה</button>
+      <button data-act="addLab">הזן בדיקת דם</button>
+      <button data-act="quick">דיווח על תסמין</button>
+    </div>
   </section>`;
 
 
-  h+=dueCard();
+  h+=dueStrip();
 
   /* the appointment, when it is due, sits above everything */
   if(false && typeof visitDue==='function' && visitDue() && S.visit?.doneOn!==today()){
@@ -2337,7 +2327,6 @@ function vToday(){
     </div>
   </section>`;
 
-  h+=homeChapter();
   h+=duoHtml;
 
   const tr=trainingToday(d);
@@ -2802,7 +2791,7 @@ function dueList(){
   const su=setupState();
   if(!su.complete && su.next)
     push(0,'setup','להשלים את ההקמה',
-      `השלב הבא הוא ${su.next.n}. ${su.total-su.doneN===1?'זה האחרון.':'נשארו '+(su.total-su.doneN)+' שלבים.'}`,'goVisit');
+      `השלב הבא הוא ${su.next.n}. ${su.total-su.doneN===1?'זה האחרון.':'נשארו '+(su.total-su.doneN)+' שלבים.'}`,'setupOpen');
 
   /* the blood panel is the whole basis of the food targets */
   const labs=[...(S.labs||[])].sort((a,b)=>a.date<b.date?1:-1);
@@ -2869,28 +2858,24 @@ function lastMetricDate(k){
 }
 /* One card, highest first, with the rest folded away: a list of six equal
    nags is read as noise and a single line is read as the next thing to do. */
-function dueCard(){
+function dueStrip(){
   const L=dueList(); if(!L.length) return '';
-  const top=L[0], rest=L.slice(1);
-  return `<section class="card z-measure due" style="margin-bottom:12px">
-    <div class="z-head">${ic('heart')}הגיע הזמן</div>
-    <div class="anchor-title">${top.n}</div>
-    <div class="anchor-sub">${top.what}</div>
-    <div class="btns" style="margin-top:12px">
-      <button class="btn btn-sage" data-act="${top.act}" style="flex:1">בוא נעשה את זה</button>
-    </div>
-    ${rest.length?`<details class="due-more"><summary>ועוד ${rest.length}</summary>
-      ${rest.map(r=>`<div class="due-r"><div><div class="k">${r.n}</div>
-        <div class="hint" style="margin-top:2px">${r.what}</div></div>
-        <button class="btn sm" data-act="${r.act}">לכאן</button></div>`).join('')}
-    </details>`:''}
-  </section>`;
+  const top=L[0], more=L.length-1;
+  return `<button class="due-strip" data-act="${top.act}">
+    <span class="due-dot"></span>
+    <span class="due-n">${top.n}</span>
+    ${more?`<span class="due-more-n">ועוד ${more}</span>`:''}
+    ${chev(15)}
+  </button>`;
 }
 
 function vSetup(){
   const st=setupState();
-  let h=`<div class="card z-measure" style="margin-bottom:12px">
-    <div class="z-head">${ic('heart')}הקמה</div>
+  let h=`<div class="row" style="margin-bottom:8px">
+      <h3 style="margin:0">הקמה</h3>
+      <button class="btn sm btn-soft" data-act="setupHide">לא עכשיו</button>
+    </div>
+    <div class="card z-measure" style="margin-bottom:12px">
     <div class="anchor-title">${st.complete?'הכל מוזן':'נתחיל מההתחלה'}</div>
     <div class="anchor-sub">${st.complete?'אפשר לעבור לפגישה.'
       :'בלי החלק הזה האפליקציה עובדת על ברירות מחדל. הסדר כאן הוא הסדר ההגיוני, אבל אפשר לקפוץ.'}</div>
@@ -3378,7 +3363,7 @@ function vIntake(){
     return `<div class="card z-measure">
       <div class="z-head" style="justify-content:space-between;width:100%">
         <span style="display:inline-flex;align-items:center;gap:8px">${ic('heart')}פגישת היכרות</span>
-        ${setupState().complete?'':`<button class="btn sm btn-soft" data-act="setupBack">חזרה להקמה</button>`}</div>
+        ${setupState().complete?'':`<button class="btn sm btn-soft" data-act="setupOpen">מה עוד חסר</button>`}</div>
       <div class="anchor-title">עוד לא נפגשנו</div>
       <div class="anchor-sub" style="margin-top:6px">שלושה אנשי מקצוע, כל אחד שואל על התחום שלו. אפשר לעצור באמצע ולחזור, והתשובות נשמרות תוך כדי. אחרי זה אני מרכיב את התמונה המלאה, וזה החלק שאף אחד מהם לא עושה לבד.</div>
       <div style="margin-top:16px">${rows}</div>
@@ -4641,11 +4626,6 @@ document.addEventListener('click', e=>{
 });
 document.querySelectorAll('.nv').forEach(b=>b.onclick=()=>{view=b.dataset.v;render();window.scrollTo(0,0);});
 $('#btnSettings').onclick=sheetSettings;
-$('#btnTheme').onclick=()=>{
-  S.theme=S.theme==='auto'?'light':S.theme==='light'?'dark':'auto';
-  save(); render();
-  toast(S.theme==='auto'?'תצוגה אוטומטית, כהה אחרי השקיעה':S.theme==='light'?'תצוגה בהירה':'תצוגה כהה');
-};
 
 async function act(ds,el){
   const d=today(), x=day(d);
@@ -4725,11 +4705,14 @@ async function act(ds,el){
       if(!S.setup.skipped) S.setup.skipped={};
       S.setup.skipped[ds.k]=true; save(); render(); break;}
     case 'goVisit': view='visit'; render(); window.scrollTo(0,0); break;
-    case 'setupIntake':{ const v=intakeState(); v.i=-1; intakeOpen=true; intakeShow=false;
-      setupShow=false; save(); render(); window.scrollTo(0,0); break;}
-    case 'setupBack': intakeOpen=false; setupShow=true; render(); window.scrollTo(0,0); break;
-    case 'inOpen':{ const v=intakeState(); v.ch=+ds.c; v.i=0; intakeOpen=true; intakeShow=false; save(); render(); break;}
-    case 'inList':{ const v=intakeState(); v.i=-1; intakeOpen=true; intakeShow=false; save(); render(); break;}
+    case 'setupOpen': setupSeen=true; openSheet(vSetup()); break;
+    case 'setupIntake':{ const v=intakeState(); v.i=-1; intakeShow=false;
+      closeSheet(); view='visit'; save(); render(); window.scrollTo(0,0); break;}
+    case 'setupHide':{ setupSeen=true;
+      if(!S.setup) S.setup={skipped:{}};
+      S.setup.dismissed=true; save(); closeSheet(); render(); break;}
+    case 'inOpen':{ const v=intakeState(); v.ch=+ds.c; v.i=0; intakeShow=false; save(); render(); break;}
+    case 'inList':{ const v=intakeState(); v.i=-1; intakeShow=false; save(); render(); break;}
     case 'inOne':{ const v=intakeState(); v.answers[ds.q]=ds.a; save(); render(); break;}
     case 'inMany':{ const v=intakeState(); const cur=Array.isArray(v.answers[ds.q])?v.answers[ds.q]:[];
       v.answers[ds.q]=cur.includes(ds.a)?cur.filter(x=>x!==ds.a):cur.concat([ds.a]); save(); render(); break;}
@@ -4767,10 +4750,10 @@ async function act(ds,el){
     case 'delSrc':{ const v=intakeState(); v.sources.splice(+ds.i,1); save(); sheetSources(); render(); break;}
     case 'inFinish':{ const v=intakeState(); v.i=-1; intakeApply(); intakeShow=true; save(); render(); break;}
     case 'inView':{ intakeShow=true; render(); break;}
-    case 'inClose':{ const v=intakeState(); v.done=today(); intakeShow=false; intakeOpen=false; setupShow=false; intakeApply();
+    case 'inClose':{ const v=intakeState(); v.done=today(); intakeShow=false; intakeApply();
       writeSummary('intake'); save(); fileBand='sum'; view='history'; render(); window.scrollTo(0,0);
       toast('הסיכום נשמר בתיק'); break;}
-    case 'inReopen':{ const v=intakeState(); v.done=null; v.i=-1; intakeShow=false; intakeOpen=true; save(); closeSheet(); view='visit'; render(); window.scrollTo(0,0); break;}
+    case 'inReopen':{ const v=intakeState(); v.done=null; v.i=-1; intakeShow=false; save(); closeSheet(); view='visit'; render(); window.scrollTo(0,0); break;}
     case 'visitGo': visitState().step=1; save(); render(); break;
     case 'visitSkip': visitState().step++; save(); render(); window.scrollTo(0,0); break;
     case 'visitAns':{
@@ -5091,6 +5074,11 @@ function startVoice(){
 
 /* demo data, clearly labelled */
 function loadDemo(){
+  /* The fixture has to fill everything the plan needs, or it exercises the
+     empty-state path instead of the one being looked at. */
+  S.profile.birthYear=S.profile.birthYear||1985;
+  S.profile.height=S.profile.height||178;
+  S.profile.sex=S.profile.sex||'m';
   const base=61;
   const t=day(today());
   if(t.metrics.rhr==null){ t.metrics={rhr:62,sleep:7.25,steps:1840,hrv:41,weight:87.6,fat:27.4}; t.wake=t.wake||'06:45'; }
@@ -5138,6 +5126,7 @@ if('serviceWorker' in navigator){
 if(NATIVE) setTimeout(()=>nativeAuthAndSync(false),600);
 else if(S.sync.sheet) setTimeout(sheetSync,800);
 render();
+maybeOfferSetup();
 setInterval(()=>{ if(NATIVE) nativeSync(7).then(()=>render()).catch(()=>{}); else if(S.sync.sheet) sheetSync(); },3600000);
 setInterval(()=>{ if(view==='today') render(); },60000);
 </script>
