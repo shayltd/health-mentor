@@ -131,7 +131,7 @@ header{display:flex;align-items:flex-start;justify-content:space-between;padding
 .btn-terra{background:var(--terra-deep);color:var(--white)}
 .btn-slate{background:var(--z1-ink);color:var(--white)}
 .btn-soft{background:var(--surface);color:var(--ink);border:1px solid var(--line)}
-.btn.sm{height:38px;padding:0 16px;font-size:13.5px;background:var(--surface);border:1px solid var(--line)}
+.btn.sm{height:44px;padding:0 16px;font-size:13.5px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .z-food .btn-soft{border-color:var(--z2-line)}
 .z-move .btn-soft{border-color:var(--z3-line);background:var(--wash);color:var(--z3-ink);
@@ -4885,8 +4885,7 @@ function sheetSettings(){
    </select>
 
    <div class="btns" style="margin-top:16px"><button class="btn btn-sage" data-act="saveSettings" style="flex:1">שמור</button></div>
-   <div class="lbl">חיבור השעון</div>
-   ${watchCard()}
+   ${connView()}
    <div class="lbl">קובץ הייצוא של סמסונג</div>
    <div class="hint" style="margin-top:0">${shcNote()}</div>
    <div class="btns"><button class="btn ${shcDue()?'btn-sage':'btn-soft'}" data-act="samsungImport" style="flex:1">${S.sync.shLast?'ייבוא חדש':'ייבוא ראשון'}</button></div>
@@ -5305,44 +5304,95 @@ async function nativeSync(days){
   return touched;
 }
 
-/* The watch reaches this app through three links: the watch writes to its own
-   phone app, that app syncs to Health Connect, and this app reads Health
-   Connect. Only the third is mine. When nothing arrives, the person should be
-   told which link is broken and what to do about it, in words, instead of
-   being handed a table of raw fields and left to guess. */
-function watchVerdict(){
-  const d=S.diag||{}, sy=S.sync||{};
-  if(!NATIVE) return {bad:1,t:'זו גרסת הדפדפן',
-    w:'לדפדפן אין גישה ל-Health Connect בכל מקרה. פתח את האפליקציה המותקנת ונסה שם.',
-    act:null};
-  if(d.plugin==='חסר') return {bad:1,t:'הרכיב שקורא מ-Health Connect לא נטען',
-    w:'זה באג אצלי, לא אצלך. שלח לי צילום של המסך הזה.',act:null};
-  if(d.available && d.available!=='כן') return {bad:1,t:'Health Connect לא זמין במכשיר',
-    w:'ב-Android 14 ומעלה הוא מובנה בהגדרות. מתחת לזה צריך להתקין את האפליקציה "Health Connect" מחנות Play. '+
-      'הסיבה שהמכשיר מחזיר: '+d.available,act:null};
-  if(d.authorized==='אין') return {bad:1,t:'ההרשאות לא אושרו',
-    w:'בלי אישור קריאה אין מה למשוך. לחיצה על הכפתור פותחת את מסך ההרשאות של אנדרואיד, שם צריך לאשר הכל.',
-    act:{a:'nativeAuth',n:'פתח את מסך ההרשאות'}};
-  const c=sy.counts, tot=c?Object.values(c).reduce((a,b)=>a+(b||0),0):null;
-  if(sy.last && tot===0) return {bad:1,t:'ההרשאות בסדר, אבל Health Connect ריק',
-    w:'זאת החוליה השנייה: אפליקציית השעון לא מעלה ל-Health Connect. '+
-      'בסמסונג הלת\': הגדרות, Health Connect, ושם להפעיל את הסנכרון ולסמן דופק, שינה, צעדים ומשקל. '+
-      'אחרי זה לפתוח את סמסונג הלת\' פעם אחת כדי שתעלה את מה שיש.',
-    act:{a:'nativeSync',n:'נסה למשוך שוב'}};
-  if(!sy.last) return {bad:0,t:'עוד לא ניסינו',
-    w:'לחיצה אחת. אנדרואיד תשאל על ההרשאות, ומיד אחרי זה הנתונים נמשכים.',
-    act:{a:'nativeAuth',n:'חבר את השעון'}};
-  return {bad:0,t:'מחובר',
-    w:'נקרא בכל פתיחה, בלי שתצטרך לעשות כלום.'+(c?` בסנכרון האחרון: דופק ${c.hr}, שינה ${c.sleep}, צעדים ${c.steps}, משקל ${c.weight}.`:''),
-    act:{a:'nativeSync',n:'קרא מהשעון עכשיו'}};
+
+
+/* ---------- connecting the watch, step by step ---------- */
+/* The watch reaches this app through three links, and when nothing arrives
+   only one of them is broken. Naming the broken one in prose was an
+   improvement on a table of raw fields, but it still left him to go and find
+   the screen. Each step here knows its own state and opens its own screen.
+   Telling someone where a screen is and taking them to it are not the same
+   thing, and the difference is where people give up. */
+let CONN=null;                 // what the device last told us
+async function connScan(){
+  const C=(window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.Connect)||null;
+  const H=HCP();
+  const r={native:NATIVE, plugin:!!H, info:null, avail:null, auth:null, counts:S.sync&&S.sync.counts};
+  if(C){ try{ r.info=await C.info(); }catch(e){ r.err='info: '+(e&&e.message||e); } }
+  if(H){
+    try{ r.avail=await H.isAvailable(); }catch(e){ r.avail={available:false,reason:String(e&&e.message||e)}; }
+    try{ const st=await H.checkAuthorization({read:READ_TYPES});
+      r.auth={granted:(st.readAuthorized||[]).length, asked:READ_TYPES.length}; }
+    catch(e){ r.auth=null; r.authErr=String(e&&e.message||e); }
+  }
+  CONN=r; return r;
 }
-function watchCard(){
-  const v=watchVerdict();
-  return `<div class="hint" style="margin-top:0">
-      <b${v.bad?' style="color:var(--amber)"':''}>${v.t}.</b> ${v.w}</div>
-    ${v.act?`<div class="btns"><button class="btn ${v.bad?'btn-sage':'btn-slate'}"
-      data-act="${v.act.a}" style="flex:1">${v.act.n}</button></div>`:''}
-    <div class="btns" style="margin-top:8px"><button class="btn btn-soft sm" data-act="diag" style="flex:1">בדיקת חיבור מלאה</button></div>`;
+/* Each step: where it stands, what it means, and the one thing to press. */
+function connSteps(){
+  const c=CONN, sy=S.sync||{};
+  const tot=sy.counts?Object.values(sy.counts).reduce((a,b)=>a+(b||0),0):null;
+  const unknown={ok:null,note:'עוד לא נבדק'};
+  if(!c) return [{n:'בדיקה',...unknown,act:null}];
+
+  const steps=[];
+  steps.push(c.native
+    ? {n:'האפליקציה המותקנת', ok:true, note:'אתה בגרסה הנכונה.'}
+    : {n:'האפליקציה המותקנת', ok:false,
+       note:'אתה בדפדפן. לדפדפן אין גישה ל-Health Connect בשום מצב, אז כאן זה נעצר. פתח את האפליקציה שהתקנת.'});
+  if(!c.native) return steps;
+
+  const hcThere = c.avail ? c.avail.available : null;
+  const builtIn = c.info && c.info.builtIn;
+  steps.push(hcThere
+    ? {n:'Health Connect', ok:true, note:builtIn?'מובנה במכשיר.':'מותקן.'}
+    : {n:'Health Connect', ok:false,
+       note:builtIn?('המערכת מדווחת שהוא לא זמין'+(c.avail&&c.avail.reason?': '+c.avail.reason:'')+'.')
+                   :'לא מותקן. באנדרואיד מתחת ל-14 הוא אפליקציה נפרדת מחנות Play.',
+       act:builtIn?{m:'openHealthConnect',n:'פתח את Health Connect'}
+                  :{m:'installHealthConnect',n:'התקן מחנות Play'}});
+  if(!hcThere) return steps;
+
+  const a=c.auth;
+  steps.push(a&&a.granted>=a.asked
+    ? {n:'הרשאות קריאה', ok:true, note:`כל ${a.asked} הסוגים אושרו.`}
+    : {n:'הרשאות קריאה', ok:false,
+       note:a?`אושרו ${a.granted} מתוך ${a.asked}. חסרות הרשאות, ומה שלא אושר פשוט לא נקרא.`
+             :'לא הצלחתי לבדוק. אפשר לאשר ידנית במסך של Health Connect.',
+       act:{m:'openPermissions',n:'פתח את מסך ההרשאות'}, also:{a:'nativeAuth',n:'בקש מתוך האפליקציה'}});
+  if(!(a&&a.granted>=a.asked)) return steps;
+
+  const sam=c.info&&c.info.samsungHealth;
+  steps.push(sam
+    ? {n:'סמסונג הלת\' מזינה את Health Connect', ok:tot===null?null:tot>0,
+       note:tot===null?'עוד לא משכנו, אז אי אפשר לדעת.'
+            :tot>0?'מגיעים נתונים.'
+            :'ההרשאות בסדר אבל Health Connect ריק, כלומר סמסונג הלת\' לא מעלה אליו. בתוך סמסונג הלת\': הגדרות, Health Connect, להפעיל ולסמן דופק, שינה, צעדים ומשקל.',
+       act:tot===0?{m:'openSamsungHealth',n:'פתח את סמסונג הלת\''}:null}
+    : {n:'אפליקציית השעון', ok:false,
+       note:'סמסונג הלת\' לא מותקנת. בלעדיה השעון לא כותב לשום מקום שאפשר לקרוא ממנו.'});
+
+  steps.push({n:'משיכה', ok:tot>0, note:tot>0
+    ? `בסנכרון האחרון: דופק ${sy.counts.hr}, שינה ${sy.counts.sleep}, צעדים ${sy.counts.steps}, משקל ${sy.counts.weight}.`
+    : 'עוד לא הגיע כלום.', also:{a:'nativeSync',n:'משוך עכשיו'}});
+  return steps;
+}
+function connView(){
+  const steps=connSteps();
+  const mark=ok=>ok===true?'<span style="color:var(--sage)">✓</span>'
+    :ok===false?'<span style="color:var(--amber)">•</span>':'<span style="opacity:.5">·</span>';
+  return `<div class="card z-measure">
+    <div class="z-head">${ic('heart')}חיבור השעון</div>
+    ${CONN?'':'<div class="hint" style="margin-top:0">לחץ בדוק כדי שאראה איפה זה עומד.</div>'}
+    ${steps.map((st,i)=>`<div class="due-r" style="align-items:flex-start">
+      <div class="k">${mark(st.ok)} ${i+1}. ${st.n}</div></div>
+      <div class="hint" style="margin:-6px 0 8px">${st.note}</div>
+      ${st.act?`<div class="btns" style="margin-bottom:8px"><button class="btn btn-sage sm"
+        data-act="connDo" data-m="${st.act.m}" style="flex:1">${st.act.n}</button></div>`:''}
+      ${st.also?`<div class="btns" style="margin-bottom:8px"><button class="btn btn-soft sm"
+        data-act="${st.also.a}" style="flex:1">${st.also.n}</button></div>`:''}`).join('')}
+    <div class="btns" style="margin-top:12px"><button class="btn ${CONN?'btn-soft':'btn-sage'}"
+      data-act="connScan" style="flex:1">${CONN?'בדוק שוב':'בדוק איפה זה עומד'}</button></div>
+  </div>`;
 }
 
 async function nativeAuthAndSync(force){
@@ -5865,6 +5915,17 @@ async function act(ds,el){
         source:'נרשם לפי דיווחך שהרופא הורה כך', text:S.directive.text, endedOn:null});
       if(k!=='rest' && !S.plan.training.unlockedOn){ S.plan.training.unlockedOn=today(); S.plan.training.startedOn=today(); }
       closeSheet(); save(); render(); toast('ההנחיה עודכנה'); break;}
+    case 'connScan':{ toast('בודק...'); await connScan();
+      if(document.getElementById('sheet').classList.contains('on')) sheetSettings();
+      render(); break;}
+    case 'connDo':{
+      const C=(window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.Connect)||null;
+      if(!C||!C[ds.m]){ toast('זמין רק באפליקציה המותקנת'); break; }
+      try{ const r=await C[ds.m]();
+        /* a screen that did not open has to say so, or he presses and waits */
+        if(r&&r.opened===false) toast(r.reason||'המסך לא נפתח');
+      }catch(e){ toast('לא הצלחתי לפתוח: '+(e&&e.message||e)); }
+      break;}
     case 'nativeSync': nativeAuthAndSync(false); break;
     case 'nativeAuth': nativeAuthAndSync(true); break;
     case 'diag':{
