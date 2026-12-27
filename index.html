@@ -2821,9 +2821,9 @@ const SETUP=[
 
   {k:'watch', n:'הנתונים מהשעון', icon:'footprints', zone:'z-measure',
    why:'משקל, אחוז שומן, דופק מנוחה ושינה. המשקל לבדו פותח את יעד החלבון ואת יעד הקלוריות.',
-   how:()=>NATIVE?'הכפתור כאן פותח את הסנכרון. בפעם הראשונה אנדרואיד ישאל אילו הרשאות לתת, וכדאי לאשר הכל.'
+   how:()=>NATIVE?'הכפתור כאן עובר על החיבור שלב אחר שלב, אומר איפה הוא נעצר ופותח את המסך שצריך. וכדאי לאשר הכל.'
                 :'ב-Samsung Health: My page, הגדרות, הורדת נתונים אישיים. מדביקים את הקבצים בחלון שייפתח כאן.',
-   act:()=>NATIVE?'nativeSync':'samsungImport', btn:()=>NATIVE?'סנכרן מהשעון':'ייבוא מקובץ',
+   act:()=>NATIVE?'connOpen':'samsungImport', btn:()=>NATIVE?'חבר את השעון':'ייבוא מקובץ',
    done:()=>lastMetric('weight')!=null},
 
   {k:'lab', n:'בדיקת הדם האחרונה', icon:'heart', zone:'z-measure',
@@ -4842,6 +4842,7 @@ function sheetTargets(){
    <div class="btns" style="margin-top:16px"><button class="btn btn-sage" data-act="saveTargets" style="flex:1">שמור</button></div>`);
 }
 function sheetSettings(){
+  connOwnSheet=false;
   openSheet(`<h3>הגדרות</h3><div class="sub">זו פגישת הייעוץ. מה שתכתוב כאן קובע איך נבנה היום</div>
    <div class="inner" style="margin-top:16px">
      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
@@ -5314,6 +5315,7 @@ async function nativeSync(days){
    Telling someone where a screen is and taking them to it are not the same
    thing, and the difference is where people give up. */
 let CONN=null;                 // what the device last told us
+let connOwnSheet=false;        // is the list in a sheet of its own, or inside settings
 async function connScan(){
   const C=(window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.Connect)||null;
   const H=HCP();
@@ -5915,8 +5917,12 @@ async function act(ds,el){
         source:'נרשם לפי דיווחך שהרופא הורה כך', text:S.directive.text, endedOn:null});
       if(k!=='rest' && !S.plan.training.unlockedOn){ S.plan.training.unlockedOn=today(); S.plan.training.startedOn=today(); }
       closeSheet(); save(); render(); toast('ההנחיה עודכנה'); break;}
+    case 'connOpen':{ await connScan(); connOwnSheet=true; openSheet(connView()); break;}
     case 'connScan':{ toast('בודק...'); await connScan();
-      if(document.getElementById('sheet').classList.contains('on')) sheetSettings();
+      /* the same list is shown from two places; redraw the one it came from */
+      if(document.getElementById('sheet').classList.contains('on')){
+        if(connOwnSheet) openSheet(connView()); else sheetSettings();
+      }
       render(); break;}
     case 'connDo':{
       const C=(window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.Connect)||null;
