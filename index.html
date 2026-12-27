@@ -621,8 +621,11 @@ function restWindowMonths(){
 }
 function clearanceMissing(){
   if(noEvent()) return [];
-  const c=(S.plan&&S.plan.clearance)||{};
-  return CLEARANCE.filter(([k])=>!c[k]).map(([,n])=>n);
+  const c=(S.plan&&S.plan.clearance)||{}, r=(S.plan&&S.plan.clearRes)||{};
+  /* A date is not clearance. Clearance is a clinician saying the result
+     permits it, so anything other than a stated "fine" counts as missing,
+     including the common and honest case of not having been told. */
+  return CLEARANCE.filter(([k])=>!c[k] || r[k]!=='ok').map(([,n])=>n);
 }
 
 /* A constraint is something that overrides the plan while it is in force.
@@ -2852,6 +2855,10 @@ const SETUP=[
    how:()=>NATIVE?'הכפתור כאן עובר על החיבור שלב אחר שלב, אומר איפה הוא נעצר ופותח את המסך שצריך. וכדאי לאשר הכל.'
                 :'ב-Samsung Health: My page, הגדרות, הורדת נתונים אישיים. מדביקים את הקבצים בחלון שייפתח כאן.',
    act:()=>NATIVE?'connOpen':'samsungImport', btn:()=>NATIVE?'חבר את השעון':'ייבוא מקובץ',
+   /* Everything the engine needs from this step is one weight. Offering only
+      the pairing, which is the step most likely to fail, left a man with a
+      bathroom scale and no Samsung watch unable to answer at all. */
+   alt:{act:'editMetrics', btn:'או הזן משקל ידנית'},
    skip:true, skipLabel:'אין לי שעון',
    done:()=>lastMetric('weight')!=null || !!(S.setup&&S.setup.skipped&&S.setup.skipped.watch)},
 
@@ -3451,7 +3458,9 @@ function vSetup(){
         <button class="btn ${isNext?'btn-sage':'btn-soft'}" data-act="${act}"${
           s.data?Object.entries(s.data).map(([k,v])=>` data-${k}="${v}"`).join(''):''} style="flex:1">${btn}</button>
         ${s.skip?`<button class="btn btn-soft" data-act="setupSkip" data-k="${s.k}">${s.skipLabel||'אין לי'}</button>`:''}
-      </div>`}
+      </div>
+      ${s.alt?`<div class="btns" style="margin-top:8px"><button class="btn btn-soft sm"
+        data-act="${s.alt.act}" style="flex:1">${s.alt.btn}</button></div>`:''}`}
     </div>`;
   });
   return h;
@@ -3825,8 +3834,8 @@ const INTAKE_CH=[
      t:'באיזו שעה מתחיל היום?', type:'time'},
    {id:'bedT', core:1, t:'באיזו שעה נגמר היום?', type:'time'},
    {id:'smoke', core:1,t:'עישון?', a:['מעולם לא','הפסקתי','מעשן']},
-   {id:'sleepQ',t:'איך השינה?', a:['טובה','מקוטעת','קצרה','גרועה']},
-   {id:'stress',t:'רמת הלחץ בדרך כלל?', a:['נמוכה','בינונית','גבוהה','מאוד גבוהה']},
+   {id:'sleepQ', core:1,t:'איך השינה?', a:['טובה','מקוטעת','קצרה','גרועה']},
+   {id:'stress', core:1,t:'רמת הלחץ בדרך כלל?', a:['נמוכה','בינונית','גבוהה','מאוד גבוהה']},
    {id:'famhx',t:'מחלות לב, שבץ, סוכרת או סרטן אצל הורים או אחים?', type:'many',
      a:['מחלת לב מוקדמת','שבץ','סוכרת','כולסטרול גבוה משפחתי','סרטן','אף אחת','לא ידוע']},
    {id:'drugAllergy',t:'אלרגיה לתרופה כלשהי?', type:'text', ph:'שם התרופה ומה קרה, או "אין"'},
@@ -3864,9 +3873,9 @@ const INTAKE_CH=[
    {id:'allergy', core:1,t:'אלרגיה או רגישות למזון?', type:'text', ph:'או "אין"'},
    {id:'never',t:'מה לא נכנס לצלחת בשום אופן?', type:'text', ph:'דברים שלא ייכנסו לתפריט, שורה לכל אחד'},
    {id:'love', t:'מה הכי אהוב עליך לאכול?', type:'text', ph:'תפריט שאין בו את זה לא ישרוד'},
-   {id:'break',t:'איפה בדרך כלל זה נשבר?', a:['בערב בבית','בשטח כשאין מה','בלחץ או עייפות','בארוחות משפחה','לא ממש נשבר']},
+   {id:'break', core:1,t:'איפה בדרך כלל זה נשבר?', a:['בערב בבית','בשטח כשאין מה','בלחץ או עייפות','בארוחות משפחה','לא ממש נשבר']},
    {id:'coffee',t:'קפה: כמה ביום ומתי הראשון?', type:'text', ph:'למשל: שלוש, הראשון ב-6:30'},
-   {id:'alc',  t:'אלכוהול?', a:['לא שותה','לעיתים רחוקות','בסוף שבוע','כמעט כל יום']},
+   {id:'alc', core:1,  t:'אלכוהול?', a:['לא שותה','לעיתים רחוקות','בסוף שבוע','כמעט כל יום']},
    {id:'drinks', when:a=>a.alc&&a.alc!=='לא שותה',t:'כמה משקאות אלכוהוליים בשבוע, בממוצע?', a:['אף אחד','עד 3','4 עד 7','8 עד 14','יותר מ-14']},
    {id:'past', t:'ניסית לשנות תזונה בעבר? מה קרה?', type:'text'},
   ]}
@@ -4965,12 +4974,26 @@ function sheetSettings(focus){
    <div class="lbl">חומרה, כפי שהרופא הגדיר</div>
    <select id="sES">
      <option value="">לא נקבע</option>
-     ${Object.entries(SEVERITY).map(([k,v])=>`<option value="${k}" ${S.plan.event&&S.plan.event.severity===k?'selected':''}>${v.n} · המתנה של ${v.months} חודשים</option>`).join('')}
+     ${Object.entries(SEVERITY).map(([k,v])=>`<option value="${k}" ${S.plan.event&&S.plan.event.severity===k?'selected':''}>${v.n}</option>`).join('')}
    </select>
+   <div class="hint" style="margin-top:0">${(()=>{ const sv=S.plan.event&&S.plan.event.severity;
+     const m=(SEVERITY[sv]||SEVERITY.other).months;
+     return sv? `לפי זה חלון המנוחה הוא ${m} חודשים.`
+              : `עד שייקבע, חלון המנוחה הוא ${SEVERITY.other.months} חודשים, שזה הזהיר מבין השניים.`; })()}</div>
    <div class="lbl">בדיקות לפני חזרה לעצימות בינונית ומעלה</div>
-   ${CLEARANCE.map(([k,n])=>`<div class="list-row"><div class="k">${n}</div>
-     <input type="date" id="sC_${k}" value="${(S.plan.clearance&&S.plan.clearance[k])||''}" style="max-width:150px"></div>`).join('')}
-   <div class="hint">נייר העמדה של האיגוד הקרדיולוגי הישראלי מבקש את ארבע אלה לפני חזרה לפעילות מלאה. תאריך ריק נחשב כבדיקה שלא נעשתה.</div>
+   ${CLEARANCE.map(([k,n])=>{
+     const c=(S.plan.clearance&&S.plan.clearance[k])||'';
+     const r=(S.plan.clearRes&&S.plan.clearRes[k])||'';
+     return `<div class="lbl" style="margin-top:12px">${n}</div>
+     <div class="list-row"><div class="k">מתי</div>
+       <input type="date" id="sC_${k}" value="${c}" style="max-width:150px"></div>
+     <div class="list-row"><div class="k">מה נאמר לך על התוצאה</div>
+       <select id="sR_${k}" style="max-width:170px">
+         <option value="" ${r===''?'selected':''}>לא נמסר לי</option>
+         <option value="ok" ${r==='ok'?'selected':''}>תקין, אפשר להתקדם</option>
+         <option value="bad" ${r==='bad'?'selected':''}>לא תקין, או עם הסתייגות</option>
+       </select></div>`;}).join('')}
+   <div class="hint">נייר העמדה של האיגוד הקרדיולוגי הישראלי מבקש את ארבע אלה לפני חזרה לפעילות מלאה. תאריך לבדו אומר שהבדיקה נעשתה, לא שהיא התירה משהו, ולכן השער נפתח רק על תוצאה שנמסרה לך כתקינה. אם לא נמסרה לך תוצאה, זה בדיוק מה שכדאי לשאול.</div>
 
    <div class="lbl">יעד LDL, לפי קטגוריית הסיכון שהרופא קבע</div>
    <select id="sLDL">
@@ -6236,6 +6259,8 @@ async function act(ds,el){
       if(has('sES'))  S.plan.event.severity=v('sES')||null;
       S.plan.clearance=S.plan.clearance||{};
       CLEARANCE.forEach(([k])=>{ const el=$('#sC_'+k); if(el) S.plan.clearance[k]=el.value||null; });
+      S.plan.clearRes=S.plan.clearRes||{};
+      CLEARANCE.forEach(([k])=>{ const el=$('#sR_'+k); if(el) S.plan.clearRes[k]=el.value||null; });
       /* This was written to plan.ldlTarget, which labGoal never reads, and
          copied into targets only on an upgrade and only when empty: the first
          choice took effect after a restart and every later one was dropped. */
