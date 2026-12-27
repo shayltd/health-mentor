@@ -55,6 +55,7 @@ jobs:
       - name: Stamp the build into the page
         run: |
           STAMP="b${{ github.run_number }} · $(date -u '+%d.%m.%Y %H:%M') UTC"
+          mkdir -p www/vendor && cp vendor/*.mjs www/vendor/
           for f in index.html www/index.html; do
             sed -i "s|const BUILD='[^']*'|const BUILD='$STAMP'|" "$f"
             sed -i "s|const BUILD_N=[0-9]*|const BUILD_N=${{ github.run_number }}|" "$f"

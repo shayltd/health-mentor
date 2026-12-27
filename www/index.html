@@ -1271,8 +1271,27 @@ function curBlock(){
   const st=(upTo.length?upTo[upTo.length-1]:allowed[0]);
   /* The stage is the same for everyone; the session is not. Only what he has
      the means for and is not banned from. */
-  const usable=(st.ex||[]).filter(exUsable);
-  return Object.assign({}, st, {ex:usable, exAll:(st.ex||[]).length, exDropped:(st.ex||[]).length-usable.length});
+  let usable=(st.ex||[]).filter(exUsable);
+  /* He said how long a session can realistically be. Six exercises offered to
+     someone with ten minutes is a session he does not start, so the list is
+     cut to fit the time, keeping the order the stage put them in. Never below
+     two, or there is no session left to do. */
+  const P=(S.plan&&S.plan.intake)||{};
+  const mins=P.sessionMin||null;
+  let exCut=0;
+  if(mins && usable.length>2){
+    const room=Math.max(2,Math.round(mins/6));   // about six minutes an exercise, set-up included
+    if(usable.length>room){ exCut=usable.length-room; usable=usable.slice(0,room); }
+  }
+  /* And of those, what he said he enjoys comes first: same session, better odds
+     he does it. */
+  const likes=Array.isArray(P.likes)?P.likes:[];
+  if(likes.length){
+    const liked=f=>likes.some(w=>w&&w.length>2&&((f.n||'').includes(w)||(f.needs||[]).some(g=>w.includes(g))));
+    usable=[...usable.filter(liked), ...usable.filter(f=>!liked(f))];
+  }
+  return Object.assign({}, st, {ex:usable, exAll:(st.ex||[]).length,
+    exDropped:(st.ex||[]).length-usable.length-exCut, exCut, sessionMin:mins});
 }
 
 /* sessions logged in the seven days ending on d */
@@ -1824,9 +1843,25 @@ function pickFood(d,slot,extraAgo){
   const wantKcal=kcalLeft*share;
 
   const cal=calib();
-  let best=null;
+  /* He named what he likes to eat. A plan built only on targets is a plan he
+     abandons in a week, so a liked dish wins between dishes that score the
+     same. It is a nudge, not an override: it never outweighs a real gap. */
+  const isLoved=f=>{
+    const ing=(typeof RECIPE!=='undefined'&&RECIPE[f.id])||[];
+    const names=f.n+' '+ing.map(k=>(typeof ING!=='undefined'&&ING[k]&&ING[k].n)||'').join(' ');
+    return loved.some(w=>names.includes(w));
+  };
+  const loved=(()=>{
+    const t=(S.plan&&S.plan.intake&&S.plan.intake.love)||'';
+    if(!t) return [];
+    return t.split(/[,\u060C\n]|\s+ו(?=[\u0590-\u05ff])|\s+או\s+/)
+      .map(w=>w.replace(/^[\s"'\u05d4\u05d1\u05db\u05dc\u05de]+/,'').trim())
+      .filter(w=>w.length>=3);
+  })();
+  let best=null, bestLoved=null;
   for(const f of pool){
     let score=0; const reasons=[];
+
     if(want.fib>0){ const g=Math.min(f.fib||0,want.fib)/want.fib; score+=g*20*nFib;
       if(g>.55 && (f.fib||0)>=4) reasons.push(cal.haveLab||cal.haveAge
         ?`${f.fib} גרם סיבים, וחסרים לך ${Math.round(rem.fiber)} להיום`
@@ -1862,7 +1897,16 @@ function pickFood(d,slot,extraAgo){
     if(ings.length && typeof haveIt==='function' && ings.every(k=>haveIt(k))) score+=6;
     if((S.fav||[]).includes(f.id)) score+=5;
     if(!best||score>best.score) best={f,score,reasons};
+    if(loved.length && isLoved(f) && (!bestLoved||score>bestLoved.score)) bestLoved={f,score,reasons};
   }
+  /* The food he said he likes wins only when it is genuinely close to the best
+     dish for today. Within a tenth of the score the difference is noise, and a
+     plan he enjoys is a plan he keeps; beyond that the gap decides, because
+     liking a food does not make it the right one for today. */
+  if(bestLoved && best && bestLoved.f.id!==best.f.id &&
+     bestLoved.score >= best.score - Math.abs(best.score)*0.10)
+    best={f:bestLoved.f, score:bestLoved.score,
+          reasons:['מהדברים שאמרת שאתה אוהב', ...bestLoved.reasons]};
   return withReason(best.f, best.reasons.slice(0,2).join(' · ') || null);
 }
 function withReason(f,reason){ return f?Object.assign({},f,{reason}):f; }
@@ -1939,7 +1983,11 @@ function avoidHit(test,avoid){
   return (avoid||[]).some(line=>avoidTerms(line).some(t=>test(t)));
 }
 function poolFor(slot){
-  const full=poolRaw(slot,99);
+  /* He said how long he has in the morning. A ten-minute breakfast offered to
+     someone with five minutes is a breakfast he skips. Only breakfast: lunch
+     and dinner are not fought against the clock in the same way. */
+  const pm=(S.plan&&S.plan.intake&&S.plan.intake.prepMin)||99;
+  const full=poolRaw(slot, slot==='breakfast'?pm:99);
   /* He said who cooks, and offering an hour at the stove to someone who buys
      ready food is a menu he will not use. But a preference must never empty a
      meal: if filtering leaves too little to choose from, the whole pool
@@ -3887,6 +3935,12 @@ function intakeApply2(){
   if(Array.isArray(a.enjoy)) P.likes=a.enjoy.filter(x=>x!=='שום דבר מזה');
   if(a.before) P.fitnessBefore=a.before;
   if(a.strap) P.hrSource=a.strap;
+  /* Three answers he gave that used to be dropped on the floor: how long he
+     has in the morning, what he actually likes to eat, and how long a session
+     can realistically be. Each one changes a choice below. */
+  if(a.prep) P.prepMin=({'עד חמש דקות':5,'עשר דקות':10,'עשרים דקות':20,'יש לי זמן':99})[a.prep]||null;
+  if(a.love && !/^\s*(אין|לא|כלום)\s*$/.test(a.love)) P.love=String(a.love).trim();
+  if(a.time) P.sessionMin=({'עשר דקות':10,'עשרים':20,'שלושים':30,'ארבעים וחמש':45,'שעה':60})[a.time]||null;
   if(Array.isArray(a.gear)){
     const back={}; GEAR_OPTS.forEach(([k,n])=>back[n]=k);
     P.gear=a.gear.map(n=>back[n]).filter(k=>k&&k!=='none');
@@ -4536,9 +4590,115 @@ function parseLabText(txt){
   if(!date && iso2 && !checkDate(iso2[0],'תאריך',{maxYearsBack:30})) date=iso2[0];
   return {vals:found, keys:seen, date};
 }
+
+/* ---------- reading a lab report from a file ---------- */
+/* Most results arrive as the PDF the clinic's portal produces, or as a photo of
+   the page. Typing twenty-three numbers off a screen is the work this avoids.
+   A PDF made by a portal carries its own text layer, so nothing has to be
+   recognised: the text is read straight out and the parser above does the rest.
+   pdf.js is fetched only when a PDF is actually chosen, so the app still opens
+   at the same speed. */
+let PDFLIB=null;
+async function pdfLib(){
+  if(PDFLIB) return PDFLIB;
+  const m=await import('./vendor/pdf.min.mjs');
+  m.GlobalWorkerOptions.workerSrc='./vendor/pdf.worker.min.mjs';
+  PDFLIB=m; return m;
+}
+/* one line per printed line, so "LDL 141 mg/dL (up to 100)" stays one line and
+   the value keeps its name */
+async function pdfText(buf){
+  const pdfjs=await pdfLib();
+  const doc=await pdfjs.getDocument({data:new Uint8Array(buf),isEvalSupported:false}).promise;
+  let out='';
+  const pages=Math.min(doc.numPages,20);
+  for(let i=1;i<=pages;i++){
+    const c=await (await doc.getPage(i)).getTextContent();
+    let lastY=null, line=[];
+    for(const it of c.items){
+      const y=Math.round(it.transform[5]);
+      if(lastY!==null && Math.abs(y-lastY)>3){ out+=line.join(' ')+'\n'; line=[]; }
+      line.push(it.str); lastY=y;
+    }
+    out+=line.join(' ')+'\n';
+  }
+  try{ doc.destroy(); }catch(e){}
+  return out;
+}
+/* The original belongs in the medical file whatever happens next: a value read
+   wrong can be checked against the page it came from. localStorage cannot hold
+   a photo, so the files live in their own store. */
+const DOC_DB='hmDocs';
+function docStore(mode){
+  return new Promise((res,rej)=>{
+    let rq; try{ rq=indexedDB.open(DOC_DB,1); }catch(e){ return rej(e); }
+    rq.onupgradeneeded=()=>{ const db=rq.result;
+      if(!db.objectStoreNames.contains('docs')) db.createObjectStore('docs',{keyPath:'id'}); };
+    rq.onerror=()=>rej(rq.error);
+    rq.onsuccess=()=>{ const db=rq.result;
+      res(db.transaction('docs',mode).objectStore('docs')); };
+  });
+}
+async function docPut(rec){
+  const st=await docStore('readwrite');
+  return new Promise((res,rej)=>{ const r=st.put(rec); r.onsuccess=()=>res(rec.id); r.onerror=()=>rej(r.error); });
+}
+async function docList(){
+  try{
+    const st=await docStore('readonly');
+    return await new Promise((res,rej)=>{ const r=st.getAll(); r.onsuccess=()=>res(r.result||[]); r.onerror=()=>rej(r.error); });
+  }catch(e){ return []; }
+}
+async function docGet(id){
+  try{
+    const st=await docStore('readonly');
+    return await new Promise((res,rej)=>{ const r=st.get(id); r.onsuccess=()=>res(r.result||null); r.onerror=()=>rej(r.error); });
+  }catch(e){ return null; }
+}
+async function docDel(id){
+  try{
+    const st=await docStore('readwrite');
+    return await new Promise((res,rej)=>{ const r=st.delete(id); r.onsuccess=()=>res(1); r.onerror=()=>rej(r.error); });
+  }catch(e){ return 0; }
+}
+
+
+/* What was recognised, shown before anything is stored, whether it came from a
+   file or from pasted text. A parser that writes silently is a parser you
+   cannot check. */
+function lpShow(r){
+  const el=$('#lpOut'); if(!el) return;
+  el.innerHTML=`<div class="grp first">מה שזוהה</div>
+    ${r.keys.map(k=>{const a=ANALYTES.find(x=>x.k===k)||{n:k};
+      return `<div class="due-r"><div class="k">${a.n}</div><div class="v2"><span class="ltr">${r.vals[k]}</span> ${a.u||''}</div></div>`;}).join('')}
+    <div class="lbl">תאריך הבדיקה</div>
+    <input type="date" id="lpD" value="${r.date||today()}">
+    <div class="hint">${r.keys.length} ערכים. מה שלא זוהה אפשר להשלים אחר כך בעריכה.</div>
+    <div class="btns" style="margin-top:12px">
+      <button class="btn btn-sage" data-act="lpSave" style="flex:1">שמור</button></div>`;
+}
+/* Reading a photograph needs the installed app: the recogniser is part of it and
+   works without a network. In a browser the picture is kept as the source and
+   the numbers are typed. */
+async function ocrImage(buf,type){
+  const P=(window.Capacitor&&Capacitor.Plugins)||{};
+  if(!P.Ocr||!P.Ocr.recognize) return {text:'',why:'קריאת צילומים זמינה באפליקציה המותקנת בלבד.'};
+  try{
+    let bin=''; const b=new Uint8Array(buf);
+    for(let i=0;i<b.length;i+=8192) bin+=String.fromCharCode.apply(null,b.subarray(i,i+8192));
+    const res=await P.Ocr.recognize({data:btoa(bin)});
+    return {text:(res&&res.text)||'',why:(res&&res.text)?'':'לא זוהה טקסט בצילום.'};
+  }catch(e){ return {text:'',why:'קריאת הצילום נכשלה.'}; }
+}
+
 function sheetLabPaste(){
   openSheet(`<h3>הדבקת בדיקת דם</h3>
-   <div class="sub">העתק את הטבלה מאתר הקופה או מה-PDF והדבק כאן. אני אזהה מה שאפשר ואראה לך לפני ששומרים</div>
+   <div class="sub">בחר את קובץ הבדיקה, או הדבק את הטבלה. בכל מקרה אראה לך מה זוהה לפני ששומרים</div>
+   <input type="file" id="lpF" accept="application/pdf,image/*" style="display:none">
+   <div class="btns" style="margin-top:8px">
+     <button class="btn btn-sage" data-act="lpPick" style="flex:1">בחר קובץ בדיקה</button></div>
+   <div id="lpFile"></div>
+   <div class="lbl" style="margin-top:14px">או הדבקה ידנית</div>
    <textarea id="lpIn" style="min-height:200px" placeholder="LDL 141&#10;HDL 52&#10;Triglycerides 165&#10;ALT 29&#10;HbA1c 5.8"></textarea>
    <div class="btns" style="margin-top:12px"><button class="btn btn-sage" data-act="lpGo" style="flex:1">זהה</button></div>
    <div id="lpOut"></div>`);
@@ -5277,27 +5437,65 @@ async function act(ds,el){
     case 'fileOut': view='history'; fileBand='out'; render(); window.scrollTo(0,0);
       setTimeout(()=>{ const el=$('#expOut'); if(el) el.value=fileText(); },0); break;
     case 'labPaste': sheetLabPaste(); break;
+    case 'lpPick':{
+      const f=$('#lpF'); if(!f) break;
+      f.onchange=async()=>{
+        const file=f.files&&f.files[0]; if(!file) return;
+        const out=$('#lpFile'); const say=h=>{ if(out) out.innerHTML=h; };
+        const big=file.size>12*1024*1024;
+        if(big){ say('<div class="hint">הקובץ גדול מדי (מעל 12MB). נסה צילום מסך במקום צילום מצלמה.</div>'); return; }
+        say('<div class="hint">קורא את הקובץ...</div>');
+        let buf; try{ buf=await file.arrayBuffer(); }
+        catch(e){ say('<div class="hint">לא הצלחתי לקרוא את הקובץ.</div>'); return; }
+        const isPdf=/pdf$/i.test(file.type)||/\.pdf$/i.test(file.name);
+        /* the original is kept whatever happens next, so a value can be checked
+           against the page it was read from */
+        const id='d'+Date.now();
+        let saved=false;
+        try{ await docPut({id,name:file.name,type:file.type||(isPdf?'application/pdf':'image/*'),
+                           added:today(),bytes:file.size,blob:new Blob([buf],{type:file.type||'application/octet-stream'})});
+             saved=true; }catch(e){}
+        if(!isPdf){
+          const r=await ocrImage(buf,file.type);
+          if(r&&r.text){
+            const pr=parseLabText(r.text);
+            if(pr.keys.length){ lpPending=Object.assign({},pr,{docId:saved?id:null});
+              say(`<div class="hint">נקראו ${pr.keys.length} ערכים מהצילום. בדוק אותם למטה.</div>`);
+              lpShow(pr); return; }
+          }
+          say(`<div class="hint">${saved?'הצילום נשמר בתיק הרפואי. ':''}${r&&r.why?r.why:'קריאת צילומים זמינה באפליקציה המותקנת בלבד.'} את הערכים צריך להזין ידנית למטה, והצילום יישאר כמקור.</div>`);
+          return;
+        }
+        let txt=''; try{ txt=await pdfText(buf); }
+        catch(e){ say('<div class="hint">לא הצלחתי לקרוא את ה-PDF. אפשר להדביק את הטבלה ידנית למטה.</div>'); return; }
+        if(!txt.replace(/\s/g,'')){
+          say(`<div class="hint">${saved?'הקובץ נשמר בתיק הרפואי. ':''}ה-PDF הזה סרוק ואין בו שכבת טקסט, אז אין מה לקרוא ממנו. אפשר להדביק ידנית למטה.</div>`);
+          return; }
+        const pr=parseLabText(txt);
+        if(!pr.keys.length){
+          say('<div class="hint">קראתי את ה-PDF אבל לא זיהיתי בו ערכים מוכרים. אפשר להדביק את הטבלה ידנית למטה.</div>');
+          const ta=$('#lpIn'); if(ta) ta.value=txt.slice(0,4000);
+          return; }
+        lpPending=Object.assign({},pr,{docId:saved?id:null});
+        say(`<div class="hint">נקראו ${pr.keys.length} ערכים מהקובץ. בדוק אותם למטה.</div>`);
+        lpShow(pr);
+      };
+      f.click(); break;}
     case 'lpGo':{
       const r=parseLabText(($('#lpIn')&&$('#lpIn').value)||'');
       const el=$('#lpOut'); if(!el) break;
       if(!r.keys.length){ el.innerHTML='<div class="hint">לא זוהה אף ערך. אפשר להזין ידנית.</div>'; break; }
-      el.innerHTML=`<div class="grp first">מה שזוהה</div>
-        ${r.keys.map(k=>{const a=ANALYTES.find(x=>x.k===k)||{n:k};
-          return `<div class="due-r"><div class="k">${a.n}</div><div class="v2"><span class="ltr">${r.vals[k]}</span> ${a.u||''}</div></div>`;}).join('')}
-        <div class="lbl">תאריך הבדיקה</div>
-        <input type="date" id="lpD" value="${r.date||today()}">
-        <div class="hint">${r.keys.length} ערכים. מה שלא זוהה אפשר להשלים אחר כך בעריכה.</div>
-        <div class="btns" style="margin-top:12px">
-          <button class="btn btn-sage" data-act="lpSave" style="flex:1">שמור</button></div>`;
-      lpPending=r; break;}
+      lpPending=r; lpShow(r); break;}
     case 'lpSave':{
       if(!lpPending||!lpPending.keys.length){ toast('אין מה לשמור'); break; }
       const dt=($('#lpD')&&$('#lpD').value)||today();
       const de=checkDate(dt,'תאריך הבדיקה',{maxYearsBack:30});
       if(de){ toast(de); break; }
       const i=(S.labs||[]).findIndex(pn=>pn.date===dt);
-      if(i>=0) S.labs[i]={date:dt,vals:Object.assign({},S.labs[i].vals,lpPending.vals)};
-      else S.labs.push({date:dt,vals:Object.assign({},lpPending.vals)});
+      const doc=lpPending.docId||null;
+      if(i>=0) S.labs[i]=Object.assign({},S.labs[i],{date:dt,
+        vals:Object.assign({},S.labs[i].vals,lpPending.vals)},doc?{doc}:{});
+      else S.labs.push(Object.assign({date:dt,vals:Object.assign({},lpPending.vals)},doc?{doc}:{}));
       lpPending=null; save(); closeSheet(); render();
       toast(i>=0?'הבדיקה מאותו תאריך עודכנה':'הבדיקה נשמרה'); break;}
     case 'labEdit': sheetLab(ds.d); break;
