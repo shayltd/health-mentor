@@ -2816,7 +2816,7 @@ const SETUP=[
   {k:'who', n:'הפרטים שלך', icon:'heart', zone:'z-measure',
    why:'שנת לידה, גובה ומין קובעים את יעד הסיבים, את חישוב הקלוריות ואת ערכי הייחוס של המעבדה. בלעדיהם כל מספר באפליקציה הוא של אדם ממוצע.',
    how:'בהגדרות, שלושת השדות הראשונים: שנת לידה, גובה ומין.',
-   act:'setEmerg', btn:'פתח הגדרות',
+   act:'setMe', btn:'מלא את הפרטים',
    done:()=>!!(S.profile&&S.profile.birthYear&&S.profile.height&&S.profile.sex)},
 
   {k:'watch', n:'הנתונים מהשעון', icon:'footprints', zone:'z-measure',
@@ -3300,6 +3300,19 @@ function dueList(){
       'samsungImport');
   }
 
+  /* The app tells him smoking outweighs everything else on the list, says it
+     once in the first summary, and then never mentions it again. Saying a
+     thing is the most important and then dropping it is worse than not
+     asking. */
+  if((intakeState().answers||{}).smoke==='מעשן'){
+    const q=S.quit||{};
+    if(!q.hidden) push(2,'smoke','עישון',
+      q.since
+        ? `סימנת ${heShort(q.since)} כיום שבו הפסקת. ${dayN(q.since)} ימים.`
+        : 'זה הגורם היחיד ברשימה שמשנה יותר מכל השאר ביחד. אם תסמן יום הפסקה, אספור אותו איתך.',
+      q.since?'quitShow':'quitStart');
+  }
+
   const su=setupState();
   if(!su.complete && su.next)
     push(0,'setup','להשלים את ההקמה',
@@ -3340,11 +3353,19 @@ function dueList(){
       wAge==null?'אין משקל במערכת, אז אין יעד קלוריות ואין יעד חלבון.'
                 :`המשקל האחרון מלפני ${wAge} ימים. יעד הקלוריות נגזר ממנו.`,
       NATIVE?'nativeSync':'editMetrics');
-  const bpAge=dayN(lastMetricDate('sys'));
-  if(bpAge==null||bpAge>=14)
-    push(2,'bp','למדוד לחץ דם',
-      bpAge==null?'אין מדידת לחץ דם. בבוקר, בישיבה, אחרי חמש דקות מנוחה.'
-                 :`המדידה האחרונה מלפני ${bpAge} ימים. בבוקר, בישיבה, אחרי חמש דקות מנוחה.`,
+  /* Fourteen days is a reasonable interval for someone watching a number.
+     For someone whose own list says hypertension it is not watching at all,
+     and a first reading is not a reminder, it is a missing input. */
+  const bpD2=lastMetricDate('sys'), bpAge=dayN(bpD2);
+  const htn=(()=>{ const c=(intakeState().answers||{}).cond;
+    return Array.isArray(c)&&c.includes('יתר לחץ דם'); })();
+  const bpEvery = htn?7:14;
+  if(bpAge==null||bpAge>=bpEvery)
+    push(bpAge==null&&htn?1:2,'bp', bpAge==null?'לחץ דם, אין אף מדידה':'הגיע הזמן למדידת לחץ דם',
+      bpAge==null
+        ? (htn?'יתר לחץ דם ברשימת האבחנות שלך, וזה המספר היומי שהכי מגיב למה שאתה עושה. בלי מדידה אחת אין למה להשוות. בבוקר, בישיבה, אחרי חמש דקות מנוחה.'
+              :'אין מדידת לחץ דם. בבוקר, בישיבה, אחרי חמש דקות מנוחה.')
+        : `המדידה האחרונה מלפני ${bpAge} ימים${htn?', ועם יתר לחץ דם שבוע זה כבר לא מעקב':''}. בבוקר, בישיבה, אחרי חמש דקות מנוחה.`,
       'editMetrics');
 
   /* the follow-up appointment */
@@ -3772,12 +3793,21 @@ const INTAKE_CH=[
   q:[
    {id:'hasEv', core:1,t:'מה מביא אותך לכאן?',
      a:['אני מתאושש מאירוע רפואי','אני רוצה פשוט להיות במצב טוב יותר']},
-   {id:'evDate', core:1,when:a=>a.hasEv==='אני מתאושש מאירוע רפואי',
+   {id:'evDate', core:1,
+     /* It can already have been filled in settings during setup, and asking
+        the same thing twice makes the questionnaire feel careless. */
+     when:a=>a.hasEv==='אני מתאושש מאירוע רפואי' && !(S.plan&&S.plan.event&&S.plan.event.date),
      t:'מתי זה היה?', type:'date'},
-   {id:'evWhat', core:1, when:a=>!!a.evDate,t:'מה קרה, במילים שלך?', type:'text'},
-   {id:'sev', core:1, when:a=>!!a.evDate,  t:'איך הרופא הגדיר את החומרה?', a:['קלה','לא קלה','לא נאמר לי']},
+   {id:'evWhat', core:1, when:a=>!!a.evDate||!!(S.plan&&S.plan.event&&S.plan.event.date),
+     t:'מה קרה, במילים שלך?', type:'text'},
+   {id:'sev', core:1, when:a=>!!a.evDate||!!(S.plan&&S.plan.event&&S.plan.event.date),
+     t:'איך הרופא הגדיר את החומרה?', a:['קלה','לא קלה','לא נאמר לי']},
    {id:'cond', core:1, t:'אילו אבחנות קיימות אצלך?', type:'many',
-     a:['תת-פעילות של בלוטת התריס','כבד שומני','כולסטרול גבוה','יתר לחץ דם','סוכרת או טרום סוכרת','מחלת לב איסכמית','ארתרוזיס','אף אחת מאלה']},
+     a:['תת-פעילות של בלוטת התריס','כבד שומני','כולסטרול גבוה','יתר לחץ דם','סוכרת או טרום סוכרת','מחלת לב איסכמית','ארתרוזיס','משהו אחר','אף אחת מאלה']},
+   /* Eight options and "none of these" told anyone with asthma or kidney
+      disease that the app was not meant for them. */
+   {id:'condOther', core:1, when:a=>Array.isArray(a.cond)&&a.cond.includes('משהו אחר'),
+    t:'מה עוד?', type:'text', ph:'אבחנה או מצב שלא הופיע ברשימה'},
    {id:'wakeT', core:1,t:'באיזו שעה מתחיל היום?', type:'time'},
    {id:'bedT', core:1, t:'באיזו שעה נגמר היום?', type:'time'},
    {id:'smoke', core:1,t:'עישון?', a:['מעולם לא','הפסקתי','מעשן']},
@@ -3878,6 +3908,9 @@ function intakeApply(){
              'מחלת לב איסכמית':'cad','ארתרוזיס':'oa'};
   if(Array.isArray(a.cond)){
     const c=a.cond.map(x=>map[x]).filter(Boolean);
+    /* A condition the list did not offer has no rule behind it, but it still
+       belongs in the record a doctor reads, so it is kept by name. */
+    if(a.condOther && String(a.condOther).trim()) c.push(String(a.condOther).trim());
     if(c.length) S.profile.conditions=Array.from(new Set((S.profile.conditions||[]).concat(c)));
   }
   /* A drug allergy is not a food to leave off the menu: it belongs with the
@@ -4132,6 +4165,13 @@ function crossFindings(){
 
   if(a.smoke==='מעשן')
     add('יועץ הבריאות','עישון','זה הגורם היחיד ברשימה שמשנה יותר מכל השאר ביחד. כל שיחה אחרת משנית לו.');
+
+  /* He was asked what worries him most about going back to moving, and the
+     answer went nowhere. It belongs with the trainer's part of the picture:
+     the ladder exists because of exactly that worry. */
+  if(a.fear && !/^\s*(אין|לא|כלום)\s*$/.test(a.fear))
+    add('מאמן הכושר','מה שמדאיג אותך',
+      `רשמת "${String(a.fear).slice(0,80)}". הסולם כאן בנוי בדיוק בשביל זה: כל שלב נפתח רק אחרי שהקודם עבר, ואף שלב לא נפתח לבד.`);
 
   if(a.love)
     add('הדיאטנית','מה שאתה אוהב',`נרשם "${String(a.love).slice(0,80)}". תפריט בלי זה לא שורד חודש. אני אבדוק מה מזה נכנס לבנק כמו שהוא ומה צריך גרסה אחרת.`);
@@ -4841,9 +4881,14 @@ function sheetTargets(){
      <input type="number" step="0.01" id="T_${a.k}" value="${S.targets[a.k]??''}" style="width:110px" placeholder="אין"></div>`).join('')}
    <div class="btns" style="margin-top:16px"><button class="btn btn-sage" data-act="saveTargets" style="flex:1">שמור</button></div>`);
 }
-function sheetSettings(){
+/* A setup step that needs three fields used to open the whole thirteen-part
+   settings sheet at the top and leave the person to find their own part. Each
+   step now opens only its own, with one line back to everything. */
+function sheetSettings(focus){
   connOwnSheet=false;
-  openSheet(`<h3>הגדרות</h3><div class="sub">זו פגישת הייעוץ. מה שתכתוב כאן קובע איך נבנה היום</div>
+  const TITLE={me:'הפרטים שלך', event:'האירוע ובדיקות החזרה'};
+  openSheet(`<h3>${TITLE[focus]||'הגדרות'}</h3><div class="sub">${focus==='me'?'שנת לידה, גובה ומין הם מה שההקמה צריכה. מהם נגזרים יעד הסיבים, חישוב הקלוריות וערכי הייחוס של המעבדה.':focus==='event'?'התאריך קובע את חלון המנוחה, והבדיקות קובעות מתי נפתחת עצימות בינונית.':'זו פגישת הייעוץ. מה שתכתוב כאן קובע איך נבנה היום'}</div>
+   ${focus?'':`
    <div class="inner" style="margin-top:16px">
      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
        <div style="font-size:14px;font-weight:600;min-width:0">גרסה <span class="ltr">${BUILD}</span></div>
@@ -4854,6 +4899,8 @@ function sheetSettings(){
    <button class="btn btn-soft" data-act="inReopen" style="width:100%;margin-top:8px">פגישת ההיכרות (${intakeAnswered()} מתוך ${intakeTotal()})</button>
 
    <div class="lbl">מה אני רוצה מהתוכנית</div><textarea id="sG">${S.goalsText}</textarea>
+   `}
+   ${focus&&focus!=='me'?'':`
    <div class="lbl">שנת לידה, לחישוב FIB-4 וליעד הסיבים</div><input type="number" id="sB" inputmode="numeric" value="${S.profile.birthYear??''}" placeholder="1985">
    <div class="lbl">גובה, לחישוב הקלוריות</div><input type="number" id="sH" inputmode="numeric" value="${S.profile.height??''}" placeholder="ס״מ">
    <div class="lbl">מין, ליעדי הסיבים ולערכי הייחוס של המעבדה</div>
@@ -4869,6 +4916,8 @@ function sheetSettings(){
 
    <div class="sec" style="margin-top:20px">נקודת ההתחלה</div>
    <div class="hint" style="margin-top:0">בלי התאריך הזה אין לאפליקציה דרך לדעת כמה רחוק אתה מהאירוע, והיא לא תציע שום שלב מעבר להסרת הגבלה.</div>
+   `}
+   ${focus&&focus!=='event'?'':`
    <div class="lbl">תאריך האירוע</div><input type="date" id="sED" value="${(S.plan.event&&S.plan.event.date)||''}">
    <div class="lbl">חומרה, כפי שהרופא הגדיר</div>
    <select id="sES">
@@ -4885,7 +4934,9 @@ function sheetSettings(){
      ${LDL_TARGETS.map(([v,n])=>`<option value="${v}" ${(S.plan.ldlTarget||100)===v?'selected':''}>${v} · ${n}</option>`).join('')}
    </select>
 
+   `}
    <div class="btns" style="margin-top:16px"><button class="btn btn-sage" data-act="saveSettings" style="flex:1">שמור</button></div>
+   ${focus?`<div class="btns" style="margin-top:8px"><button class="btn btn-soft sm" data-act="setEmerg" style="flex:1">כל ההגדרות</button></div>`:`
    ${connView()}
    <div class="lbl">קובץ הייצוא של סמסונג</div>
    <div class="hint" style="margin-top:0">${shcNote()}</div>
@@ -4897,7 +4948,8 @@ function sheetSettings(){
    <div class="btns" style="margin-top:8px"><button class="btn" data-act="pasteWatch" style="flex:1">הדבקה ידנית</button></div>
    `}
    <div class="btns" style="margin-top:16px"><button class="btn" data-act="export" style="flex:1">ייצוא</button>
-     <button class="btn" data-act="importAll" style="flex:1">שחזור מגיבוי</button></div>`);
+     <button class="btn" data-act="importAll" style="flex:1">שחזור מגיבוי</button></div>   `}
+`);
 }
 
 
@@ -5835,6 +5887,29 @@ async function act(ds,el){
       S.meds=MEDS; save(); sheetMeds(); render(); break;}
     case 'delMed':{
       MEDS=MEDS.filter(m=>m.id!==ds.id); S.meds=MEDS; save(); sheetMeds(); render(); break;}
+    case 'quitStart':
+      openSheet(`<h3>יום ההפסקה</h3>
+        <div class="sub">אסמן את התאריך ואספור ממנו. אם זה לא הזמן, אפשר לבקש שלא אעלה את זה.</div>
+        <div class="lbl">מאיזה יום</div><input type="date" id="qD" value="${today()}">
+        <div class="btns" style="margin-top:14px">
+          <button class="btn btn-sage" data-act="quitSave" style="flex:1">סמן</button></div>
+        <div class="btns" style="margin-top:8px">
+          <button class="btn btn-soft" data-act="quitHide" style="flex:1">לא עכשיו, אל תעלה את זה שוב</button></div>`);
+      break;
+    case 'quitSave':{
+      const d=$('#qD')&&$('#qD').value;
+      const e=checkDate(d,'יום ההפסקה',{maxYearsBack:30}); if(e){ toast(e); break; }
+      S.quit={since:d}; save(); closeSheet(); render(); toast('נספר מכאן'); break;}
+    case 'quitHide': S.quit=Object.assign({},S.quit,{hidden:true}); save(); closeSheet(); render(); break;
+    case 'quitShow':{
+      const q=S.quit||{}; const n=q.since?Math.floor((new Date(today())-new Date(q.since))/864e5):0;
+      openSheet(`<h3>בלי עישון</h3>
+        <div class="anchor-title" style="margin-top:8px"><span class="ltr">${n}</span> ימים</div>
+        <div class="sub" style="margin-top:8px">מאז ${heFull(q.since)}. זה הדבר היחיד ברשימה שמשנה יותר מכל השאר ביחד.</div>
+        <div class="btns" style="margin-top:16px">
+          <button class="btn btn-soft" data-act="quitClear" style="flex:1">התחלתי שוב</button></div>`);
+      break;}
+    case 'quitClear': S.quit={}; save(); closeSheet(); render(); toast('אופס'); break;
     case 'editMetrics': sheetMetrics(); break;
     /* A single reading can need attention today, which a fortnightly average
        will never catch. The thresholds are the ones that change what a person
@@ -6074,19 +6149,27 @@ async function act(ds,el){
       CLEARANCE.forEach(([k,n])=>{ const e=$('#sC_'+k); if(!e||!e.value) return;
         const b=checkDate(e.value,n,{maxYearsBack:60}); if(b) errs.push(b); });
       if(refuse(errs)) break;
-      S.goalsText=$('#sG').value; S.profile.birthYear=$('#sB').value?+$('#sB').value:null;
-      S.profile.height=$('#sH').value?+$('#sH').value:null;
-      S.profile.sex=$('#sSex').value||null;
-      if($('#sW').value) S.profile.wakeDefault=$('#sW').value;
-      S.profile.emergency=$('#sE').value.trim();
-      S.avoid=$('#sA').value.split('\n').map(s=>s.trim()).filter(Boolean);
+      /* A field that is not on the screen was not edited, so it must keep its
+         value. Reading every id unconditionally meant a screen showing half
+         the fields would blank the other half on save. */
+      const v=id=>{ const e=$('#'+id); return e?e.value:null; };
+      const has=id=>!!$('#'+id);
+      if(has('sG'))   S.goalsText=v('sG');
+      if(has('sB'))   S.profile.birthYear=v('sB')?+v('sB'):null;
+      if(has('sH'))   S.profile.height=v('sH')?+v('sH'):null;
+      if(has('sSex')) S.profile.sex=v('sSex')||null;
+      if(v('sW'))     S.profile.wakeDefault=v('sW');
+      if(has('sE'))   S.profile.emergency=(v('sE')||'').trim();
+      if(has('sA'))   S.avoid=(v('sA')||'').split('\n').map(s=>s.trim()).filter(Boolean);
       S.plan.event=S.plan.event||{};
-      S.plan.event.date=$('#sED').value||null;
-      S.plan.event.severity=$('#sES').value||null;
+      if(has('sED'))  S.plan.event.date=v('sED')||null;
+      if(has('sES'))  S.plan.event.severity=v('sES')||null;
       S.plan.clearance=S.plan.clearance||{};
-      CLEARANCE.forEach(([k])=>{ const el=$('#sC_'+k); S.plan.clearance[k]=el&&el.value?el.value:null; });
-      S.plan.ldlTarget=$('#sLDL')&&$('#sLDL').value?+$('#sLDL').value:null;
+      CLEARANCE.forEach(([k])=>{ const el=$('#sC_'+k); if(el) S.plan.clearance[k]=el.value||null; });
+      if(has('sLDL')) S.plan.ldlTarget=v('sLDL')?+v('sLDL'):null;
       closeSheet(); save(); render(); toast('נשמר'); break;}
+    case 'setMe': sheetSettings('me'); break;
+    case 'setEvent': sheetSettings('event'); break;
     case 'setEmerg': sheetSettings(); break;
     case 'importAll':
       openSheet(`<h3>שחזור מגיבוי</h3><div class="sub">מדביקים את מה שהעתקתם בייצוא. זה מחליף את כל מה שיש כאן</div>
