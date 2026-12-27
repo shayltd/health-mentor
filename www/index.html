@@ -2887,9 +2887,9 @@ function writeSummary(kind){
   const P=(S.plan&&S.plan.intake)||{};
   if(kind==='intake'){
     const v=intakeState(), ans=v.answers||{};
-    const answered=INTAKE_CH.reduce((n,c)=>n+c.q.filter(q=>{const x=ans[q.id];
+    const answered=INTAKE_CH.reduce((n,c,ci)=>n+qList(ci).filter(q=>{const x=ans[q.id];
       return !(x==null||x===''||(Array.isArray(x)&&!x.length));}).length,0);
-    const total=INTAKE_CH.reduce((n,c)=>n+c.q.length,0);
+    const total=INTAKE_CH.reduce((n,c,ci)=>n+qList(ci).length,0);
     seen.push(`פגישת היכרות, ${answered} תשובות מתוך ${total}`);
     (v.sources||[]).forEach(s=>seen.push(`סיכום מ${s.who}${s.name?', '+s.name:''}${s.date?', '+heFull(s.date):''}`));
     crossFindings().forEach(f=>findings.push(`${f.t} ${f.why}`));
@@ -3755,64 +3755,92 @@ function homeChapter(){
    reason this screen earns its place.
    =================================================================== */
 const INTAKE_CH=[
- {k:'diet', n:'הדיאטנית הקלינית', zone:'z-food', icon:'utensils',
-  intro:'כדאי שאכיר את האוכל שלך כמו שהוא, לא כמו שהוא אמור להיות. אין כאן תשובות נכונות.',
-  q:[
-   {id:'cook', t:'מי מבשל אצלכם ברוב הימים?', a:['אני','בן או בת זוג','מתחלקים','קונים מוכן']},
-   {id:'out',  t:'כמה ימים בשבוע יוצא לאכול מחוץ לבית?', a:['אחד או פחות','שניים עד שלושה','ארבעה עד חמישה','כמעט כל יום']},
-   {id:'meals',t:'כמה ארוחות ביום יוצאות בפועל?', a:['שתיים','שלוש','ארבע','חמש או יותר']},
-   {id:'lunchT',t:'באיזו שעה בערך הצהריים?', type:'time'},
-   {id:'prep', t:'כמה זמן יש לך להכנה בבוקר?', a:['עד חמש דקות','עשר דקות','עשרים דקות','יש לי זמן']},
-   {id:'never',t:'מה לא נכנס לצלחת בשום אופן?', type:'text', ph:'דברים שלא ייכנסו לתפריט, שורה לכל אחד'},
-   {id:'allergy',t:'אלרגיה או רגישות למזון?', type:'text', ph:'או "אין"'},
-   {id:'love', t:'מה הכי אהוב עליך לאכול?', type:'text', ph:'תפריט שאין בו את זה לא ישרוד'},
-   {id:'break',t:'איפה בדרך כלל זה נשבר?', a:['בערב בבית','בשטח כשאין מה','בלחץ או עייפות','בארוחות משפחה','לא ממש נשבר']},
-   {id:'past', t:'ניסית לשנות תזונה בעבר? מה קרה?', type:'text'},
-   {id:'coffee',t:'קפה: כמה ביום ומתי הראשון?', type:'text', ph:'למשל: שלוש, הראשון ב-6:30'},
-   {id:'alc',  t:'אלכוהול?', a:['לא שותה','לעיתים רחוקות','בסוף שבוע','כמעט כל יום']},
-   {id:'water',t:'כמה נשתה ביום, בכנות?', a:['פחות מליטר','ליטר עד ליטר וחצי','שניים','יותר משניים']}
-  ]},
- {k:'move', n:'מאמן הכושר', zone:'z-move', icon:'standing',
-  intro:'אני לא אציע כלום לפני שאדע מה הרופא אישר ומה באמת אפשרי אצלך בשבוע.',
-  q:[
-   {id:'allow',t:'מה הרופא אישר לך כרגע?', a:['כלום, מנוחה','הליכה קלה','הליכה וכוח קל','בלי הגבלה','לא בטוח']},
-   {id:'allowOn',t:'מתי זה נאמר לך?', type:'date'},
-   {id:'gear', t:'למה יש לך גישה? סמן הכל', type:'many',
-     a:['מזרן','גומיות','משקולות יד','מתח או TRX','אופני כושר','הליכון','בריכה','חדר כושר','אופניים בחוץ','מדרגות בבית','מקום ללכת בחוץ','שום דבר']},
-   {id:'time', t:'כמה זמן ריאלי לאימון אחד?', a:['עשר דקות','עשרים','שלושים','ארבעים וחמש ומעלה']},
-   {id:'days', t:'אילו ימים הכי סבירים?', type:'many', a:['ראשון','שני','שלישי','רביעי','חמישי','שישי','שבת']},
-   {id:'hurts',t:'מה כואב או מגביל פיזית?', type:'text', ph:'גב, ברך, כתף, או "כלום"'},
-   {id:'enjoy',t:'מה כיף לך לעשות?', type:'many', a:['הליכה','שחייה','אופניים','כוח בבית','חדר כושר','יוגה או מתיחות','שום דבר מזה']},
-   {id:'before',t:'איך הכושר שלך נראה קודם?', a:['יושבני','פעיל קצת','פעיל קבוע','ספורטיבי']},
-   {id:'rehab',t:'שיקום לב?', a:['לא הוצע לי','מחכה לתור','באמצע','סיימתי','לא רלוונטי']},
-   {id:'strap',t:'איך נמדד אצלך הדופק?', a:['רק שעון','גם רצועת חזה','לא מודד']},
-   {id:'fear', t:'מה הכי מדאיג בחזרה לפעילות?', type:'text'}
-  ]},
  {k:'health', n:'יועץ הבריאות', zone:'z-measure', icon:'heart',
   intro:'אני מחזיק את התמונה הכוללת. השאלות כאן הן מה שאף אחד מהשניים האחרים לא שואל.',
   q:[
-   {id:'evDate',t:'מתי היה האירוע שההתאוששות ממנו נמשכת?', type:'date'},
-   {id:'evWhat',t:'מה קרה, במילים שלך?', type:'text'},
-   {id:'sev',  t:'איך הרופא הגדיר את החומרה?', a:['קלה','לא קלה','לא נאמר לי']},
-   {id:'cond', t:'אילו אבחנות קיימות אצלך?', type:'many',
+   {id:'hasEv', core:1,t:'מה מביא אותך לכאן?',
+     a:['אני מתאושש מאירוע רפואי','אני רוצה פשוט להיות במצב טוב יותר']},
+   {id:'evDate', core:1,when:a=>a.hasEv==='אני מתאושש מאירוע רפואי',
+     t:'מתי זה היה?', type:'date'},
+   {id:'evWhat', core:1, when:a=>!!a.evDate,t:'מה קרה, במילים שלך?', type:'text'},
+   {id:'sev', core:1, when:a=>!!a.evDate,  t:'איך הרופא הגדיר את החומרה?', a:['קלה','לא קלה','לא נאמר לי']},
+   {id:'cond', core:1, t:'אילו אבחנות קיימות אצלך?', type:'many',
      a:['תת-פעילות של בלוטת התריס','כבד שומני','כולסטרול גבוה','יתר לחץ דם','סוכרת או טרום סוכרת','מחלת לב איסכמית','ארתרוזיס','אף אחת מאלה']},
-   {id:'wakeT',t:'באיזו שעה מתחיל היום?', type:'time'},
-   {id:'bedT', t:'באיזו שעה נגמר היום?', type:'time'},
+   {id:'wakeT', core:1,t:'באיזו שעה מתחיל היום?', type:'time'},
+   {id:'bedT', core:1, t:'באיזו שעה נגמר היום?', type:'time'},
+   {id:'smoke', core:1,t:'עישון?', a:['מעולם לא','הפסקתי','מעשן']},
    {id:'sleepQ',t:'איך השינה?', a:['טובה','מקוטעת','קצרה','גרועה']},
-   {id:'work', t:'איך נראה שבוע העבודה שלך?', type:'text', ph:'שעות, נסיעות, תורנויות, לילות'},
    {id:'stress',t:'רמת הלחץ בדרך כלל?', a:['נמוכה','בינונית','גבוהה','מאוד גבוהה']},
-   {id:'smoke',t:'עישון?', a:['מעולם לא','הפסקתי','מעשן']},
    {id:'famhx',t:'מחלות לב, שבץ, סוכרת או סרטן אצל הורים או אחים?', type:'many',
      a:['מחלת לב מוקדמת','שבץ','סוכרת','כולסטרול גבוה משפחתי','סרטן','אף אחת','לא ידוע']},
    {id:'drugAllergy',t:'אלרגיה לתרופה כלשהי?', type:'text', ph:'שם התרופה ומה קרה, או "אין"'},
    {id:'supps',t:'תוספי תזונה או תרופות ללא מרשם?', type:'text', ph:'ויטמינים, צמחים, משככי כאבים, או "אין"'},
    {id:'surg',t:'ניתוחים, צנתורים או אשפוזים משמעותיים?', type:'text', ph:'מה ומתי, או "אין"'},
-   {id:'drinks',t:'כמה משקאות אלכוהוליים בשבוע, בממוצע?', a:['אף אחד','עד 3','4 עד 7','8 עד 14','יותר מ-14']},
+   {id:'work', t:'איך נראה שבוע העבודה שלך?', type:'text', ph:'שעות, נסיעות, תורנויות, לילות'},
    {id:'worry',t:'מה הכי מטריד בבריאות שלך עכשיו?', type:'text'},
-   {id:'want', t:'איפה כדאי להיות בעוד חצי שנה, לטעמך?', type:'text'}
+   {id:'want', t:'איפה כדאי להיות בעוד חצי שנה, לטעמך?', type:'text'},
+  ]},
+ {k:'move', n:'מאמן הכושר', zone:'z-move', icon:'standing',
+  intro:'אני לא אציע כלום לפני שאדע מה הרופא אישר ומה באמת אפשרי אצלך בשבוע.',
+  q:[
+   {id:'allow', core:1,t:'מה הרופא אישר לך כרגע?', a:['כלום, מנוחה','הליכה קלה','הליכה וכוח קל','בלי הגבלה','לא בטוח']},
+   {id:'allowOn', core:1, when:a=>a.allow&&a.allow!=='כלום, מנוחה',t:'מתי זה נאמר לך?', type:'date'},
+   {id:'days', core:1, t:'אילו ימים הכי סבירים?', type:'many', a:['ראשון','שני','שלישי','רביעי','חמישי','שישי','שבת']},
+   {id:'time', core:1, when:a=>Array.isArray(a.days)&&a.days.length>0, t:'כמה זמן ריאלי לאימון אחד?', a:['עשר דקות','עשרים','שלושים','ארבעים וחמש ומעלה']},
+   {id:'gear', core:1, when:a=>a.allow&&a.allow!=='כלום, מנוחה', t:'למה יש לך גישה? סמן הכל', type:'many',
+     a:['מזרן','גומיות','משקולות יד','מתח או TRX','אופני כושר','הליכון','בריכה','חדר כושר','אופניים בחוץ','מדרגות בבית','מקום ללכת בחוץ','שום דבר']},
+   {id:'hurts', core:1,t:'מה כואב או מגביל פיזית?', type:'text', ph:'גב, ברך, כתף, או "כלום"'},
+   {id:'enjoy',t:'מה כיף לך לעשות?', type:'many', a:['הליכה','שחייה','אופניים','כוח בבית','חדר כושר','יוגה או מתיחות','שום דבר מזה']},
+   {id:'before',t:'איך הכושר שלך נראה קודם?', a:['יושבני','פעיל קצת','פעיל קבוע','ספורטיבי']},
+   {id:'strap', when:a=>Array.isArray(a.days)&&a.days.length>0,t:'איך נמדד אצלך הדופק?', a:['רק שעון','גם רצועת חזה','לא מודד']},
+   {id:'rehab', when:a=>/לב|אוטם|צנתור|סטנט|התקף/.test((a.evWhat||'')+' '+((a.cond||[]).join(' '))),t:'שיקום לב?', a:['לא הוצע לי','מחכה לתור','באמצע','סיימתי','לא רלוונטי']},
+   {id:'fear', t:'מה הכי מדאיג בחזרה לפעילות?', type:'text'},
+  ]},
+ {k:'diet', n:'הדיאטנית הקלינית', zone:'z-food', icon:'utensils',
+  intro:'כדאי שאכיר את האוכל שלך כמו שהוא, לא כמו שהוא אמור להיות. אין כאן תשובות נכונות.',
+  q:[
+   {id:'water', core:1,t:'כמה נשתה ביום, בכנות?', a:['פחות מליטר','ליטר עד ליטר וחצי','שניים','יותר משניים']},
+   {id:'meals', core:1,t:'כמה ארוחות ביום יוצאות בפועל?', a:['שתיים','שלוש','ארבע','חמש או יותר']},
+   {id:'cook', core:1, t:'מי מבשל אצלכם ברוב הימים?', a:['אני','בן או בת זוג','מתחלקים','קונים מוכן']},
+   {id:'out', core:1,  t:'כמה ימים בשבוע יוצא לאכול מחוץ לבית?', a:['אחד או פחות','שניים עד שלושה','ארבעה עד חמישה','כמעט כל יום']},
+   {id:'lunchT', core:1,t:'באיזו שעה בערך הצהריים?', type:'time'},
+   {id:'prep', core:1, when:a=>a.cook&&a.cook!=='קונים מוכן', t:'כמה זמן יש לך להכנה בבוקר?', a:['עד חמש דקות','עשר דקות','עשרים דקות','יש לי זמן']},
+   {id:'allergy', core:1,t:'אלרגיה או רגישות למזון?', type:'text', ph:'או "אין"'},
+   {id:'never',t:'מה לא נכנס לצלחת בשום אופן?', type:'text', ph:'דברים שלא ייכנסו לתפריט, שורה לכל אחד'},
+   {id:'love', t:'מה הכי אהוב עליך לאכול?', type:'text', ph:'תפריט שאין בו את זה לא ישרוד'},
+   {id:'break',t:'איפה בדרך כלל זה נשבר?', a:['בערב בבית','בשטח כשאין מה','בלחץ או עייפות','בארוחות משפחה','לא ממש נשבר']},
+   {id:'coffee',t:'קפה: כמה ביום ומתי הראשון?', type:'text', ph:'למשל: שלוש, הראשון ב-6:30'},
+   {id:'alc',  t:'אלכוהול?', a:['לא שותה','לעיתים רחוקות','בסוף שבוע','כמעט כל יום']},
+   {id:'drinks', when:a=>a.alc&&a.alc!=='לא שותה',t:'כמה משקאות אלכוהוליים בשבוע, בממוצע?', a:['אף אחד','עד 3','4 עד 7','8 עד 14','יותר מ-14']},
+   {id:'past', t:'ניסית לשנות תזונה בעבר? מה קרה?', type:'text'},
   ]}
-];
-const PRO_KINDS=['דיאטנית','קרדיולוג','רופא משפחה','מאמן כושר','פיזיותרפיסט','אחר'];
+];const PRO_KINDS=['דיאטנית','קרדיולוג','רופא משפחה','מאמן כושר','פיזיותרפיסט','אחר'];
+
+
+/* A question that cannot apply yet is not a question, it is an obstacle. The
+   order above puts what unlocks the most first and asks for typing last; these
+   decide what is actually shown. A channel opens with its core and offers the
+   rest only once the core is answered, so the counter says five and means
+   five. */
+function qVisible(q,a){ return !q.when || (()=>{ try{ return !!q.when(a); }catch(e){ return true; } })(); }
+function qCore(ci){ const v=intakeState(), a=v.answers||{};
+  return INTAKE_CH[ci].q.filter(q=>q.core && qVisible(q,a)); }
+function qExtra(ci){ const v=intakeState(), a=v.answers||{};
+  return INTAKE_CH[ci].q.filter(q=>!q.core && qVisible(q,a)); }
+function answeredQ(q,a){ const x=a[q.id]; return x!=null&&x!==''&&!(Array.isArray(x)&&!x.length); }
+function coreDone(ci){ const a=intakeState().answers||{}; return qCore(ci).every(q=>answeredQ(q,a)); }
+/* once the core of a channel is answered he may ask for the rest */
+function deepOn(ci){ const v=intakeState(); return !!(v.deep&&v.deep[INTAKE_CH[ci].k]); }
+function qList(ci){ return deepOn(ci)?qCore(ci).concat(qExtra(ci)):qCore(ci); }
+/* What answering this channel actually bought. Said plainly, because a
+   questionnaire that never shows its effect feels like paperwork. */
+function chGain(ci){
+  const k=INTAKE_CH[ci].k, a=intakeState().answers||{};
+  if(k==='health') return a.evDate?'עכשיו אפשר לקבוע את שלב החזרה לפעילות ואת קצב ההתקדמות.':'';
+  if(k==='move')   return (a.allow||(a.days||[]).length)?'עכשיו אפשר לבנות אימון שמתאים למה שאושר לך ולמה שיש לך.':'';
+  if(k==='diet')   return a.water||a.meals?'עכשיו אפשר לבנות תפריט לפי היום שלך ולא לפי ממוצע.':'';
+  return '';
+}
 
 function intakeState(){
   S.intake=S.intake||{done:null, ch:0, i:-1, answers:{}, sources:[]};
@@ -3820,7 +3848,7 @@ function intakeState(){
   S.intake.sources=S.intake.sources||[];
   return S.intake;
 }
-function intakeTotal(){ return INTAKE_CH.reduce((a,c)=>a+c.q.length,0); }
+function intakeTotal(){ return INTAKE_CH.reduce((n,c,ci)=>n+qList(ci).length,0); }
 function intakeAnswered(){ const v=intakeState(); return Object.keys(v.answers).filter(k=>v.answers[k]!=null&&v.answers[k]!=='').length; }
 function intakeDue(){ return !intakeState().done; }
 
@@ -3879,12 +3907,19 @@ function vIntake(){
   /* the chapter list, which is also where he comes back to */
   if(v.i<0){
     const rows=INTAKE_CH.map((c,ci)=>{
-      const n=c.q.filter(q=>{const a=v.answers[q.id]; return a!=null&&a!==''&&!(Array.isArray(a)&&!a.length);}).length;
-      const doneAll=n===c.q.length;
+      const vis=qList(ci);
+      const n=vis.filter(q=>{const a=v.answers[q.id]; return a!=null&&a!==''&&!(Array.isArray(a)&&!a.length);}).length;
+      const doneAll=n===vis.length;
+      const gain=doneAll?chGain(ci):'';
+      /* What the answers bought, said plainly. A questionnaire that never
+         shows its effect reads as paperwork, and nobody finishes paperwork. */
       return `<button class="list-row" data-act="inOpen" data-c="${ci}" style="width:100%;text-align:start">
         <div><div class="k">${c.n}</div>
-          <div class="v2">${doneAll?'הושלם':`${n} מתוך ${c.q.length}`}</div></div>
-        <span style="display:inline-flex">${chev(17)}</span></button>`;
+          <div class="v2">${doneAll?'הושלם':`${n} מתוך ${vis.length}`}</div></div>
+        <span style="display:inline-flex">${chev(17)}</span></button>
+      ${gain?`<div class="hint" style="margin:-4px 0 8px">${gain}</div>`:''}
+      ${doneAll&&!deepOn(ci)&&qExtra(ci).length?`<button class="btn btn-soft sm" data-act="inDeep" data-c="${ci}"
+        style="width:100%;margin:0 0 10px">עוד ${qExtra(ci).length} שאלות שמדייקות, אם בא לך</button>`:''}`;
     }).join('');
     const srcN=(v.sources||[]).length;
     return `<div class="card z-measure">
@@ -3905,18 +3940,18 @@ function vIntake(){
     </div>`;
   }
 
-  const c=INTAKE_CH[v.ch], q=c.q[v.i];
+  const c=INTAKE_CH[v.ch], vis=qList(v.ch), q=vis[v.i];
   if(!q){ v.i=-1; save(); return vIntake(); }
   const cur=v.answers[q.id];
   const answered=cur!=null&&cur!==''&&!(Array.isArray(cur)&&!cur.length);
   return `<div class="card ${c.zone}">
-    <div class="z-head">${ic(c.icon)}${c.n} · ${v.i+1} מתוך ${c.q.length}</div>
+    <div class="z-head">${ic(c.icon)}${c.n} · ${v.i+1} מתוך ${vis.length}</div>
     ${v.i===0?`<div class="anchor-sub" style="margin-bottom:10px">${c.intro}</div>`:''}
     <div class="anchor-title">${q.t}</div>
     ${q.a?intakeChipRow(q,cur):intakeField(q,cur)}
     <div class="btns" style="margin-top:16px">
       ${v.i>0?`<button class="btn btn-soft" data-act="inBack" style="flex:1">אחורה</button>`:''}
-      <button class="btn ${answered||q.a?'btn-sage':'btn-soft'}" data-act="inNext" style="flex:2">${q.a&&!answered?'דלג':'הבא'}</button>
+      <button class="btn ${answered?'btn-sage':'btn-soft'}" data-act="inNext" style="flex:2">${q.a&&!answered?'דלג':'הבא'}</button>
     </div>
     <button class="btn btn-soft" data-act="inList" style="width:100%;margin-top:8px">חזרה לרשימה</button>
   </div>`;
@@ -4095,7 +4130,7 @@ function intakePicture(){
   const v=intakeState(), a=v.answers;
   const cross=crossFindings();
   const src=(v.sources||[]);
-  const miss=INTAKE_CH.flatMap(c=>c.q.filter(q=>{const x=a[q.id]; return x==null||x===''||(Array.isArray(x)&&!x.length);}).map(q=>q.t));
+  const miss=INTAKE_CH.flatMap((c,ci)=>qList(ci).filter(q=>{const x=a[q.id]; return x==null||x===''||(Array.isArray(x)&&!x.length);}).map(q=>q.t));
   return `<div class="card z-measure">
       <div class="z-head">${ic('heart')}התמונה המלאה</div>
       <div class="anchor-title">מה שאף אחד מהם לא רואה לבד</div>
@@ -4822,18 +4857,23 @@ function sheetSettings(){
    <div class="btns" style="margin-top:16px"><button class="btn btn-sage" data-act="saveSettings" style="flex:1">שמור</button></div>
    <div class="lbl">חיבור השעון</div>
    ${NATIVE?`
-   <div class="hint" style="margin-top:0">האפליקציה קוראת ישירות מ-Health Connect בכל פתיחה. אין צורך בגיליון ובאפליקציית ייצוא.</div>
-   <div class="btns"><button class="btn btn-slate" data-act="nativeSync" style="flex:1">קרא מהשעון עכשיו</button>
-     <button class="btn" data-act="nativeAuth" style="flex:1">בקש הרשאות</button></div>
-   <div class="btns" style="margin-top:8px"><button class="btn" data-act="diag" style="flex:1">בדיקת חיבור</button></div>
-   <div class="hint">${(()=>{
-     const c=S.sync.counts;
-     if(!S.sync.last) return 'עוד לא סונכרן';
-     if(!c) return 'סונכרן לאחרונה '+S.sync.last;
-     const tot=Object.values(c).reduce((a,b)=>a+(b||0),0);
-     if(tot===0) return '<b style="color:var(--amber)">סונכרן ב-'+S.sync.last+' וחזרו אפס דגימות.</b> כמעט תמיד זה אומר שאין הרשאה. לחץ על בקש הרשאות, ואם לא קופץ חלון, תן אותן ידנית בהגדרות הטלפון תחת Health Connect.';
-     return 'סונכרן ב-'+S.sync.last+'. דגימות: דופק '+c.hr+', שינה '+c.sleep+', צעדים '+c.steps+', משקל '+c.weight+', שומן '+c.fat;
-   })()}</div>
+   ${(()=>{
+     /* Three buttons side by side with no order between them, and the primary
+        one unable to work until another had been pressed. One button that
+        knows which step is next; the rest appear only when they are needed. */
+     const never=!S.sync.last;
+     const c=S.sync.counts||null, tot=c?Object.values(c).reduce((a,b)=>a+(b||0),0):null;
+     if(never) return `<div class="hint" style="margin-top:0">לחיצה אחת. אנדרואיד תשאל על ההרשאות, ומיד אחרי זה הנתונים נמשכים.</div>
+       <div class="btns"><button class="btn btn-sage" data-act="nativeAuth" style="flex:1">חבר את השעון</button></div>`;
+     if(tot===0) return `<div class="hint" style="margin-top:0"><b style="color:var(--amber)">סונכרן ב-${S.sync.last} וחזרו אפס דגימות.</b>
+       כמעט תמיד זה אומר שההרשאות לא אושרו, או שהשעון עוד לא העלה ל-Health Connect.</div>
+       <div class="btns"><button class="btn btn-sage" data-act="nativeAuth" style="flex:1">אשר הרשאות שוב</button></div>
+       <div class="btns" style="margin-top:8px"><button class="btn btn-soft" data-act="diag" style="flex:1">מה חסר כאן</button></div>`;
+     return `<div class="hint" style="margin-top:0">מחובר. נקרא מ-Health Connect בכל פתיחה, בלי שתצטרך לעשות כלום.</div>
+       <div class="btns"><button class="btn btn-slate" data-act="nativeSync" style="flex:1">קרא מהשעון עכשיו</button></div>
+       <div class="hint">סונכרן ב-${S.sync.last}${c?`. דופק ${c.hr}, שינה ${c.sleep}, צעדים ${c.steps}, משקל ${c.weight}`:''}.</div>
+       <div class="btns" style="margin-top:8px"><button class="btn btn-soft sm" data-act="diag" style="flex:1">בדיקת חיבור</button></div>`;
+   })()}
    `:`
    <div class="hint" style="margin-top:0">זו גרסת הדפדפן ואין לה גישה ל-Health Connect. גרסת האנדרואיד קוראת לבד.</div>
    <div class="lbl">קישור לגיליון, לגרסת הדפדפן בלבד</div><input type="text" id="qS" value="${S.sync.sheet||''}" placeholder="https://docs.google.com/.../pub?output=csv" style="direction:ltr">
@@ -5585,16 +5625,22 @@ async function act(ds,el){
     case 'setupHide':{ setupSeen=true;
       if(!S.setup) S.setup={skipped:{}};
       S.setup.dismissed=true; save(); closeSheet(); render(); break;}
+    case 'inDeep':{ const v=intakeState(); v.deep=v.deep||{};
+      v.deep[INTAKE_CH[+ds.c].k]=true;
+      /* straight into the first of them, rather than back to a list */
+      v.ch=+ds.c; v.i=qCore(+ds.c).length; intakeShow=false; save(); render(); break;}
     case 'inOpen':{ const v=intakeState(); v.ch=+ds.c; v.i=0; intakeShow=false; save(); render(); break;}
     case 'inList':{ const v=intakeState(); v.i=-1; intakeShow=false; save(); render(); break;}
     case 'inOne':{ const v=intakeState(); v.answers[ds.q]=ds.a; save(); render(); break;}
     case 'inMany':{ const v=intakeState(); const cur=Array.isArray(v.answers[ds.q])?v.answers[ds.q]:[];
       v.answers[ds.q]=cur.includes(ds.a)?cur.filter(x=>x!==ds.a):cur.concat([ds.a]); save(); render(); break;}
-    case 'inNext':{ const v=intakeState(); const q=INTAKE_CH[v.ch].q[v.i];
+    case 'inNext':{ const v=intakeState(); const q=qList(v.ch)[v.i];
       const f=$('#inF'); if(f && !q.a){ const val=f.value.trim(); if(val!=='') v.answers[q.id]=val; else delete v.answers[q.id]; }
-      v.i++; if(v.i>=INTAKE_CH[v.ch].q.length){ v.i=-1; }
+      /* An answer can make a later question relevant or irrelevant, so the
+         list is recomputed before stepping, not captured when the channel opened. */
+      v.i++; if(v.i>=qList(v.ch).length){ v.i=-1; }
       intakeApply(); intakeApply2(); save(); render(); break;}
-    case 'inBack':{ const v=intakeState(); const q=INTAKE_CH[v.ch].q[v.i];
+    case 'inBack':{ const v=intakeState(); const q=qList(v.ch)[v.i];
       const f=$('#inF'); if(f && !q.a){ const val=f.value.trim(); if(val!=='') v.answers[q.id]=val; }
       v.i=Math.max(0,v.i-1); save(); render(); break;}
     case 'inSources': sheetSources(); break;
