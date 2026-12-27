@@ -519,6 +519,7 @@ const ANALYTES=[
  {k:'tsh', n:'TSH', u:'mIU/L', dir:'flat', g:'תריס'},
  {k:'ft4', n:'FT4', u:'ng/dL', dir:'flat', g:'תריס'},
  {k:'a1c', n:'HbA1c', u:'%', dir:'down', g:'מטבולי'},
+ {k:'glu', n:'גלוקוז בצום', u:'mg/dL', dir:'down', g:'מטבולי'},
  {k:'chol',n:'כולסטרול כללי', u:'mg/dL', dir:'down', g:'שומנים'},
  {k:'cre', n:'קריאטינין', u:'mg/dL', dir:'flat', g:'כליה'},
  {k:'vitd', n:'ויטמין D', u:'ng/mL', dir:'up', g:'ויטמינים'},
@@ -1465,7 +1466,7 @@ const RANGE={
 };
 /* Analyte ranges are wide on purpose: the point is to catch a decimal point in
    the wrong place or a unit mix-up, not to second-guess a laboratory. */
-const LAB_RANGE={ldl:[5,600],hdl:[5,200],tg:[10,2000],chol:[40,800],
+const LAB_RANGE={ldl:[5,600],glu:[20,800],hdl:[5,200],tg:[10,2000],chol:[40,800],
   alt:[1,2000],ast:[1,2000],ggt:[1,2000],alp:[10,1000],
   crp:[0,400],a1c:[2.5,20],glu:[20,800],tsh:[0.01,150],
   cr:[0.1,15],plt:[5,1500],vitd:[1,200],b12:[20,3000]};
@@ -1859,10 +1860,22 @@ function poolFor(slot){
      ready food is a menu he will not use. But a preference must never empty a
      meal: if filtering leaves too little to choose from, the whole pool
      stands and the shortage is the thing to fix, not the meal. */
-  const cooks=(S.plan&&S.plan.intake&&S.plan.intake.cooks)||null;
-  if(cooks!=='קונים מוכן') return full;
-  const quick=poolRaw(slot,6);
-  return quick.length>=2?quick:full;
+  const P=(S.plan&&S.plan.intake)||{};
+  const cooks=P.cooks||null;
+  /* Someone who eats out most days needs dishes that survive being out. The
+     tag was on every dish and nothing read it. */
+  const outDays={'אחד או שניים':2,'שלושה או ארבעה':4,'חמישה או יותר':5}[P.outDays]||0;
+  let pool=full;
+  if(outDays>=4){
+    const road=full.filter(f=>f.loc==='דרכים');
+    if(road.length>=2) pool=road;
+  }
+  if(cooks==='קונים מוכן'){
+    const quick=pool.filter(f=>{const m=/(\d+)\s*דק/.exec(f.p||'');
+      return !/בישול/.test(f.p||'') && !(m&&+m[1]>6);});
+    if(quick.length>=2) pool=quick;
+  }
+  return pool.length>=2?pool:full;
 }
 function poolRaw(slot,maxPrep){
   const avoid=(S.avoid||[]).map(a=>a&&a.trim()).filter(Boolean);
@@ -1976,7 +1989,7 @@ function chRHR(rows,h=150){
    high-risk goal is 70 and secondary prevention 55, so this line moves if a
    cardiologist reclassifies him. ALT 33 is the ACG men's threshold, lower than
    the 40 most labs still print. */
-const LAB_GOAL={ldl:100, chol:200, tg:150, hdl:40, alt:33, ast:40, ggt:55, crp:1, tsh:4, a1c:5.7, cre:1.2,
+const LAB_GOAL={ldl:100, glu:99, chol:200, tg:150, hdl:40, alt:33, ast:40, ggt:55, crp:1, tsh:4, a1c:5.7, cre:1.2,
                 vitd:30, b12:300};
 /* The LDL target is the cardiologist's call, by risk category, not this app's.
    100 is the figure for low to intermediate risk and is only the default. */
@@ -2755,6 +2768,12 @@ function writeSummary(kind){
 
   (t.items||[]).forEach(i=>plan.push(`${i.label}: ${i.value} ${i.unit}`));
   if(en&&en.target) plan.push(`קלוריות: ${en.target} ליום`);
+  {const P3=(S.plan&&S.plan.intake)||{};
+   const outD={'אחד או שניים':2,'שלושה או ארבעה':4,'חמישה או יותר':5}[P3.outDays]||0;
+   if(outD>=4){
+     const road=allFoods().filter(f=>f.loc==='דרכים').length;
+     plan.push(`אתה אוכל בחוץ ${outD} ימים בשבוע, ובבנק יש ${road} מנות שלא דורשות מטבח. זה מעט, והתפריט יחזור על עצמן.`);
+   }}
   const miss=clearanceMissing();
   if(miss.length) plan.push(`בדיקות חזרה שחסרות: ${miss.join(', ')}`);
   const dir=S.directive;
@@ -2996,6 +3015,9 @@ function fileText(){
    between appointments. Nothing was reading it that way: markers could double
    while the plan went on offering breakfast. Each rule names what to do, and
    none of them names a diagnosis, because that is not this app's to give. */
+/* The smallest change in a marker that is worth saying out loud, where a
+   percentage would hide it. */
+const TREND_MIN={a1c:0.2, cre:0.15, tsh:0.8, crp:0.5};
 function labEscalation(){
   const labs=[...(S.labs||[])].sort((a,b)=>a.date<b.date?1:-1);
   const last=labs[0]; if(!last) return [];
@@ -3023,6 +3045,38 @@ function labEscalation(){
   if(up('a1c',0.08) && takingMed(GLUC_RE))
     add(false,'הסוכר עלה למרות הטיפול',`מ-${p('a1c')} ל-${v('a1c')}. שווה לקבוע תור ולא לחכות לבדיקה הבאה.`);
 
+  /* Three panels in a row moving the same way is a trend, and it was being
+     missed because the rule only ever compared the last two and wanted a
+     jump. A1C of 6.1, 6.3 and 6.4 under metformin never triggered anything. */
+  if(labs.length>=3){
+    const trend=ANALYTES.filter(a=>{
+      if(a.dir==='flat') return false;
+      const v3=[0,1,2].map(i=>labs[i].vals[a.k]).map(x=>x==null?null:+x);
+      if(v3.some(x=>x==null)) return false;
+      const rising = v3[0]>v3[1] && v3[1]>v3[2];
+      const falling= v3[0]<v3[1] && v3[1]<v3[2];
+      const wrongWay = a.dir==='down' ? rising : falling;
+      if(!wrongWay) return false;
+      const abs=Math.abs(v3[0]-v3[2]);
+      const rel=abs/Math.max(1e-6,Math.abs(v3[2]));
+      /* Some markers live in a narrow range, so a percentage hides them. */
+      const floor=TREND_MIN[a.k];
+      return floor!=null ? abs>=floor : rel>=0.05;
+    });
+    trend.forEach(a=>add(false,`${a.n} עולה בכל בדיקה`,
+      `${labs[2].vals[a.k]} ואז ${labs[1].vals[a.k]} ואז ${labs[0].vals[a.k]}, לאורך ${Math.round((new Date(last.date)-new Date(labs[2].date))/864e5/30)} חודשים. כיוון עקבי שווה יותר מערך בודד, וזה שייך לרופא.`));
+    /* and the good news, which was never said either */
+    const better=ANALYTES.filter(a=>{
+      if(a.dir==='flat') return false;
+      const v3=[0,1,2].map(i=>labs[i].vals[a.k]).map(x=>x==null?null:+x);
+      if(v3.some(x=>x==null)) return false;
+      const ok = a.dir==='down' ? (v3[0]<v3[1] && v3[1]<v3[2]) : (v3[0]>v3[1] && v3[1]>v3[2]);
+      const abs=Math.abs(v3[0]-v3[2]), floor=TREND_MIN[a.k];
+      return ok && (floor!=null ? abs>=floor : abs/Math.max(1e-6,Math.abs(v3[2]))>=0.08);
+    });
+    if(better.length) out.good=better.map(a=>`${a.n} משתפר בכל בדיקה: ${labs[2].vals[a.k]} ואז ${labs[1].vals[a.k]} ואז ${labs[0].vals[a.k]}.`);
+  }
+
   /* several going the wrong way at once says something the single values do not */
   if(prev){
     const worse=ANALYTES.filter(a=>{
@@ -3041,13 +3095,18 @@ function dueList(){
   const push=(p,k,n,what,act,data)=>out.push({p,k,n,what,act,data});
 
   /* setup first: nothing else is worth saying while the plan is generic */
+  /* A marker improving three panels running is as much a finding as one
+     getting worse, and it was never said. */
+  const esc=labEscalation();
+  (esc.good||[]).forEach(g=>push(3,'good_'+g.slice(0,6),'משהו משתפר',g,'addLab'));
+
   const su=setupState();
   if(!su.complete && su.next)
     push(0,'setup','להשלים את ההקמה',
       `השלב הבא הוא ${su.next.n}. ${su.total-su.doneN===1?'זה האחרון.':'נשארו '+(su.total-su.doneN)+' שלבים.'}`,'setupOpen');
 
   /* a panel that calls for a doctor comes before anything the app can do */
-  labEscalation().forEach(e=>push(e.urgent?-1:1,'esc_'+e.t.slice(0,8),e.t,e.why,'addLab'));
+  esc.forEach(e=>push(e.urgent?-1:1,'esc_'+e.t.slice(0,8),e.t,e.why,'addLab'));
 
   /* the blood panel is the whole basis of the food targets */
   const labs=[...(S.labs||[])].sort((a,b)=>a.date<b.date?1:-1);
@@ -3714,6 +3773,7 @@ function intakeApply2(){
     if(n) P.mealsPerDay=n;                     // how many slots the plan may use
   }
   if(a.cook) P.cooks=a.cook;                   // decides how much preparation a dish may ask for
+  if(a.out)  P.outDays=a.out;                  // decides whether a dish has to survive being out
   if(a.lunchT) P.lunchAt=a.lunchT;
   if(a.bedT) P.bedAt=a.bedT;
 
