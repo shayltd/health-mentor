@@ -658,6 +658,21 @@ function egfr(){
           *Math.pow(0.9938,age)*(f?1.012:1);
   return Math.round(v);
 }
+/* The staged targets are percentages of a starting weight, so that weight has
+   to be fixed the first time one is known and then left alone. It was falling
+   back to today's weight whenever it had not been set, which moved the goal
+   down by the same amount he had just lost: five percent off ninety-two is
+   87.4, and after reaching 85 the goal became 80.8. The goal receded as he
+   approached it. */
+function weightBaseline(){
+  if(!S.plan) return null;
+  if(S.plan.baselineKg!=null) return S.plan.baselineKg;
+  const first=earliestWeight();
+  if(first==null) return null;
+  S.plan.baselineKg=first;
+  save();
+  return first;
+}
 function earliestWeight(){
   const ds=Object.keys(S.days).sort();
   for(const d of ds){ const v=S.days[d]?.metrics?.weight; if(v!=null) return v; }
@@ -822,7 +837,7 @@ function deriveTargets(){
 
   /* weight, staged by what the liver needs */
   if(needsWeightLoss() && kg!=null){
-    const base=S.plan.baselineKg||kg;
+    const base=weightBaseline()||kg;
     out.weight={
       baseline:base, now:kg,
       steps:[{pct:5,kg:+(base*0.95).toFixed(1),what:'הפחתת שומן בכבד'},
@@ -851,6 +866,8 @@ function deriveTargets(){
   if(a1c && a1c.v>=5.7)
     out.flags.push(takingMed(GLUC_RE)
       ? `HbA1c ${a1c.v}. אתה כבר מטופל, ותחת טיפול היעד המקובל הוא מתחת ל-7, אז זה איזון סביר. הרופא שלך הוא זה שקובע את היעד שלך.`
+      : a1c.v>=6.5
+      ? `HbA1c ${a1c.v}. מ-6.5 ומעלה זה כבר טווח של סוכרת ולא טרום-סוכרת, וזו אבחנה שרק רופא קובע. קבע תור ובקש לחזור על הבדיקה.`
       : `HbA1c ${a1c.v}, בטווח טרום-סוכרתי. שווה להעלות מול הרופא.`);
   if(crp && crp.v>5)
     out.flags.push(`CRP ${crp.v}. אם זה נמדד בזמן אירוע חריף זה צפוי, אחרת שווה בדיקה חוזרת.`);
@@ -1208,6 +1225,8 @@ function trainingToday(d){
   if(typeof hasRed==='function' && hasRed(d))
     return {state:'stopped', title:'אין אימון היום',
       why:'נרשם סימן אזהרה. אימון מתחדש רק אחרי שרופא בדק את זה, לא אחרי שהתסמין חלף.'};
+  if(directiveUnset()) return {state:'unknown', title:'עוד לא יודע מה מותר לך',
+    why:'לא אמרת לי מה הרופא אישר, ולכן לא אציע תנועה ולא אקבע שאסור לך. זה חוסר מידע ולא איסור.'};
   const c=activeConstraints().find(c=>c.noExertion);
   if(c) return {state:'blocked', title:'אין פעילות היום',
     why:`${c.n}, מ-${heShort(c.setOn)}. לא אציע תנועה עד שתסמן שהאילוץ הוסר.`, constraint:c};
@@ -1543,6 +1562,8 @@ function migratePlan(){
   }
   S.plan=Object.assign({},PLAN_DEFAULT,S.plan);
   const first=earliestWeight();
+  /* Only ever upward: a weight recorded from an earlier date than the one we
+     had can raise the starting point, never lower it. */
   if(first!=null && (S.plan.baselineKg==null || first>S.plan.baselineKg)) S.plan.baselineKg=first;
   S.plan.training=Object.assign({},PLAN_DEFAULT.training,S.plan.training||{});
   upgradePlan();
@@ -1944,7 +1965,7 @@ const GOAL_WHY={
   ldl:'מתחת ל-100 הוא יעד המניעה הראשונית בסיכון נמוך עד בינוני. בסיכון גבוה היעד 70, ואחרי אירוע טרשתי 55.',
   alt:'הסף לפי ACG הוא 33 לגברים ו-25 לנשים, נמוך מ-40 שרוב המעבדות עדיין מדפיסות.',
   tg:'מתחת ל-150 הוא הטווח התקין המקובל.',
-  a1c:'מתחת ל-5.7% הוא הטווח התקין, מעליו טרום-סוכרת.',
+  a1c:'מתחת ל-5.7% תקין, 5.7 עד 6.4 טרום-סוכרת, ומ-6.5 טווח של סוכרת.',
   tsh:'הטווח המקובל 0.4 עד 4. המספר כאן הוא הגבול העליון בלבד.'};
 const DRIVER={ldl:'satfat', tg:'sugar', a1c:'sugar', alt:'energy'};
 const DRIVER_N={satfat:'שומן רווי', sugar:'סוכר', energy:'קלוריות'};
@@ -2397,7 +2418,7 @@ function vToday(){
       </div>`;
   } else {
     const key=cur.slot==='bridge'?cur.id:cur.slot;
-    const f=pickFood(d,cur.slot), st=x.meals[key];
+    const f=weekDish(d,cur.slot), st=x.meals[key];
 
     h+=`<div class="anchor-title">${f.n}</div>
       <div class="anchor-sub">${f.reason||f.why||''}</div>
@@ -2426,10 +2447,16 @@ function vToday(){
   const tr=trainingToday(d);
   h+=`<section class="card z-move">
     <button class="zone-tag" data-act="zone" data-z="move" style="width:100%;justify-content:space-between"><span style="display:inline-flex;align-items:center;gap:8px">${ic('standing')}אימון · ${
-      tr.state==='blocked'?'מנוחה':tr.state==='go'?`נותרו ${tr.left} השבוע`:tr.state==='done'?'בוצע':'התאוששות'}</span><span style="display:inline-flex">${chev(17)}</span></button>
+      tr.state==='unknown'?'—':tr.state==='blocked'?'מנוחה':tr.state==='go'?`נותרו ${tr.left} השבוע`:tr.state==='done'?'בוצע':'התאוששות'}</span><span style="display:inline-flex">${chev(17)}</span></button>
     <div class="anchor-title">${tr.title}</div>
     <div class="anchor-sub">${tr.why}</div>`;
 
+  if(tr.state==='unknown'){
+    h+=`<div class="actions-row" style="margin-top:12px">
+      <button class="btn btn-terra" data-act="setDirective">מה הרופא אישר</button>
+      <button class="btn btn-soft" data-act="setupOpen">להקמה</button>
+    </div>`;
+  }
   if(tr.state==='go'){
     h+=`<div style="margin-top:16px">${tr.block.ex.map(e=>`
       <div class="metric-row" style="padding:8px 0;border-bottom:1px solid var(--z3-line)">
@@ -2887,6 +2914,50 @@ function fileText(){
   return L.join('\n');
 }
 
+/* A panel can say, on its own, that this is no longer something to work on
+   between appointments. Nothing was reading it that way: markers could double
+   while the plan went on offering breakfast. Each rule names what to do, and
+   none of them names a diagnosis, because that is not this app's to give. */
+function labEscalation(){
+  const labs=[...(S.labs||[])].sort((a,b)=>a.date<b.date?1:-1);
+  const last=labs[0]; if(!last) return [];
+  const prev=labs[1]||null;
+  const v=k=>last.vals[k]!=null?+last.vals[k]:null;
+  const p=k=>prev&&prev.vals[k]!=null?+prev.vals[k]:null;
+  const up=(k,frac)=>{const a=p(k),b=v(k); return a!=null&&b!=null&&b>=a*(1+frac);};
+  const out=[];
+  const add=(urgent,t,why)=>out.push({urgent,t,why});
+
+  /* values that warrant contact on their own */
+  if(v('tg')!=null && v('tg')>=500)
+    add(true,'טריגליצרידים מעל 500','זה טווח שמעלה סיכון לדלקת בלבלב. זה לא משהו לתקן בתזונה לבד, קבע תור בימים הקרובים.');
+  const altCap=labGoal('alt')||33;
+  if(v('alt')!=null && v('alt')>=altCap*3)
+    add(true,'אנזימי כבד פי שלושה מהגבול','עלייה בסדר גודל כזה נבדקת ולא ממתינה לפגישה הבאה. קח את הבדיקה לרופא.');
+  if(v('ldl')!=null && v('ldl')>=190)
+    add(false,'LDL מעל 190','ערך כזה מצדיק בירור בפני עצמו, גם אם אתה כבר על טיפול.');
+  if(v('cre')!=null && up('cre',0.3))
+    add(true,'קריאטינין עלה ביותר משלושים אחוז','שינוי כזה בתפקוד הכליות משפיע על מינונים. הראה לרופא את שתי הבדיקות זו מול זו.');
+
+  /* a marker going the wrong way under a medicine meant to hold it */
+  if(up('ldl',0.15) && takingMed(STATIN_RE))
+    add(false,'הכולסטרול עלה למרות הטיפול',`מ-${p('ldl')} ל-${v('ldl')} בזמן שאתה על סטטין. זו שאלה לרופא, לא לתזונה.`);
+  if(up('a1c',0.08) && takingMed(GLUC_RE))
+    add(false,'הסוכר עלה למרות הטיפול',`מ-${p('a1c')} ל-${v('a1c')}. שווה לקבוע תור ולא לחכות לבדיקה הבאה.`);
+
+  /* several going the wrong way at once says something the single values do not */
+  if(prev){
+    const worse=ANALYTES.filter(a=>{
+      const b=v(a.k), c=p(a.k); if(b==null||c==null||a.dir==='flat') return false;
+      return a.dir==='down' ? b>=c*1.2 : b<=c*0.8;
+    });
+    if(worse.length>=3)
+      add(false,`${worse.length} סמנים הידרדרו יחד`,
+        `${worse.slice(0,4).map(a=>a.n).join(', ')}. כשכמה זזים באותו כיוון בבת אחת זה בדרך כלל סיבה אחת, וזה בירור אצל רופא.`);
+  }
+  return out;
+}
+
 function dueList(){
   const out=[], d=today(), dayN=s=>s?Math.floor((new Date(d)-new Date(s))/864e5):null;
   const push=(p,k,n,what,act,data)=>out.push({p,k,n,what,act,data});
@@ -2896,6 +2967,9 @@ function dueList(){
   if(!su.complete && su.next)
     push(0,'setup','להשלים את ההקמה',
       `השלב הבא הוא ${su.next.n}. ${su.total-su.doneN===1?'זה האחרון.':'נשארו '+(su.total-su.doneN)+' שלבים.'}`,'setupOpen');
+
+  /* a panel that calls for a doctor comes before anything the app can do */
+  labEscalation().forEach(e=>push(e.urgent?-1:1,'esc_'+e.t.slice(0,8),e.t,e.why,'addLab'));
 
   /* the blood panel is the whole basis of the food targets */
   const labs=[...(S.labs||[])].sort((a,b)=>a.date<b.date?1:-1);
@@ -3852,7 +3926,7 @@ function zoneFood(){
   const cur=currentAnchor(d);
   const slot=cur.kind==='meal'?cur.slot:'lunch';
   const pool=poolFor(slot).slice(0,6);
-  const chosen=cur.kind==='meal'?pickFood(d,cur.slot):null;
+  const chosen=cur.kind==='meal'?weekDish(d,cur.slot):null;
   const g=(v,u)=>`<span class="ltr">${v<0?0:Math.round(v)}</span> ${u}`;
   const st=x.meals[slot];
 
@@ -4810,7 +4884,7 @@ async function act(ds,el){
       const prev=x.meals[ds.slot];
       // remember what was offered, so a skip teaches the plan something
       const mslot=SLOTS.some(sl=>sl[0]===ds.slot)?ds.slot:'bridge';
-      const offered=pickFood(d,mslot);
+      const offered=weekDish(d,mslot);
       if(offered&&offered.id!=='none'){ x.chosen=x.chosen||{}; x.chosen[ds.slot]=offered.id; }
       x.meals[ds.slot]=ds.v;
       /* the clock time, not just the status: the separation window is the one thing
