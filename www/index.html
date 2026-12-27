@@ -3288,6 +3288,18 @@ function dueList(){
   const esc=labEscalation();
   (esc.good||[]).forEach(g=>push(3,'good_'+g.slice(0,6),'משהו משתפר',g,'addLab'));
 
+  /* He will not remember that a file he imported once has gone stale, and
+     nothing on any screen would have told him. The first ask comes with the
+     reason; later ones say what stopped. */
+  if(shcDue()){
+    const a=shcAge();
+    push(a===null?2:3,'shc', a===null?'קובץ הייצוא של סמסונג':'הגיע הזמן לייבוא חדש',
+      a===null
+        ? 'שונות הדופק, הלחץ והרכב הגוף לא עוברים ב-Health Connect. ייצוא אחד מסמסונג הלת\' מביא את כולם, וצריך לחזור עליו פעם בחודש.'
+        : `הייבוא האחרון לפני ${a} ימים, ומאז שונות הדופק והלחץ עומדות במקום.`,
+      'samsungImport');
+  }
+
   const su=setupState();
   if(!su.complete && su.next)
     push(0,'setup','להשלים את ההקמה',
@@ -4168,6 +4180,24 @@ function intakePicture(){
    body-composition set. This reads those files. It is a one-off, not a
    sync: the daily trickle stays with Health Connect.
    =================================================================== */
+
+/* Health Connect carries the daily trickle. Samsung's own export carries what
+   it never passes on: variability, stress and the whole body-composition set.
+   So this is not an alternative route, it is the other half, and it has to be
+   asked for again now and then or those series quietly stop at the last
+   import. A month: often enough that the variability trend stays current,
+   rare enough not to nag. */
+const SHC_DAYS=30;
+function shcAge(){ const l=S.sync&&S.sync.shLast; if(!l) return null;
+  return Math.floor((new Date(today())-new Date(l))/864e5); }
+function shcDue(){ const a=shcAge(); return a===null || a>=SHC_DAYS; }
+function shcNote(){
+  const a=shcAge();
+  if(a===null) return 'שונות הדופק, הלחץ והרכב הגוף לא עוברים דרך Health Connect לעולם. הם יושבים רק בקובץ הייצוא של סמסונג הלת\', פעם אחת, ואז פעם בחודש.';
+  if(a>=SHC_DAYS) return `הייבוא האחרון לפני ${a} ימים. שונות הדופק והלחץ עצרו שם.`;
+  return `${a===0?'יובא היום':a===1?'יובא אתמול':'יובא לפני '+a+' ימים'}. הבא בעוד ${SHC_DAYS-a}.`;
+}
+
 const SHC={
   /* column name, package prefix already stripped, to our own key */
   heart_rate:'hr_mean', resting_heart_rate:'rhr', resting_hr:'rhr',
@@ -4857,12 +4887,14 @@ function sheetSettings(){
    <div class="btns" style="margin-top:16px"><button class="btn btn-sage" data-act="saveSettings" style="flex:1">שמור</button></div>
    <div class="lbl">חיבור השעון</div>
    ${watchCard()}
+   <div class="lbl">קובץ הייצוא של סמסונג</div>
+   <div class="hint" style="margin-top:0">${shcNote()}</div>
+   <div class="btns"><button class="btn ${shcDue()?'btn-sage':'btn-soft'}" data-act="samsungImport" style="flex:1">${S.sync.shLast?'ייבוא חדש':'ייבוא ראשון'}</button></div>
    ${NATIVE?'':`
    <div class="lbl">קישור לגיליון, לגרסת הדפדפן בלבד</div><input type="text" id="qS" value="${S.sync.sheet||''}" placeholder="https://docs.google.com/...">
    <div class="btns"><button class="btn" data-act="saveSheet" style="flex:1">שמור קישור</button>
      <button class="btn" data-act="sheetSync" style="flex:1">משוך</button></div>
    <div class="btns" style="margin-top:8px"><button class="btn" data-act="pasteWatch" style="flex:1">הדבקה ידנית</button></div>
-   <div class="btns" style="margin-top:8px"><button class="btn btn-soft" data-act="samsungImport" style="flex:1">ייבוא מהייצוא של סמסונג</button></div>
    `}
    <div class="btns" style="margin-top:16px"><button class="btn" data-act="export" style="flex:1">ייצוא</button>
      <button class="btn" data-act="importAll" style="flex:1">שחזור מגיבוי</button></div>`);
@@ -5864,7 +5896,7 @@ async function act(ds,el){
         ? `נקלטו <span class="ltr">${r.n}</span> ערכים מתוך <span class="ltr">${r.files}</span> קבצים.`
           +(r.bad?` <span class="ltr">${r.bad}</span> ערכים נדחו כי הם מחוץ לטווח סביר, כנראה יחידות אחרות.`:'')
         : 'לא זוהה שום עמוד מוכר. ודא שהדבקת קובץ CSV שלם, כולל שורת הכותרות.';
-      if(r.n){ render(); toast('יובא'); }
+      if(r.n){ S.sync.shLast=today(); save(); render(); toast('יובא'); }
       break;}
     case 'saveSheet': S.sync.sheet=$('#qS').value.trim(); save(); toast('נשמר'); break;
     case 'sheetSync': if($('#qS')) S.sync.sheet=$('#qS').value.trim(); save(); sheetSync(); break;
