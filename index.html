@@ -603,6 +603,7 @@ function restWindowMonths(){
   return (SEVERITY[sev]||SEVERITY.other).months;
 }
 function clearanceMissing(){
+  if(noEvent()) return [];
   const c=(S.plan&&S.plan.clearance)||{};
   return CLEARANCE.filter(([k])=>!c[k]).map(([,n])=>n);
 }
@@ -611,7 +612,12 @@ function clearanceMissing(){
    It has an end, which is what makes it different from the plan itself. */
 function activeConstraints(){ return (S.plan.constraints||[]).filter(c=>!c.endedOn); }
 function hrCeiling(){
+  /* A letter writes the ceiling to the directive and a restriction carries
+     its own; both are real and the lower of them governs. Reading only one
+     meant a cardiologist's limit did not exist as far as the engine was
+     concerned. */
   const c=activeConstraints().map(c=>c.hrCeiling).filter(v=>v!=null);
+  if(S.directive && S.directive.hrCeiling!=null) c.push(S.directive.hrCeiling);
   return c.length?Math.min(...c):null;
 }
 function exertionBlocked(){
@@ -739,10 +745,25 @@ function energyTarget(){
 }
 
 function needsWeightLoss(){
-  const alt=lastLab('alt'), fat=bodyFatPct();
+  const alt=lastLab('alt'), fat=bodyFatPct(), b=bmi();
+  /* Nobody at a healthy weight is put on a weight-loss plan, whatever a
+     single body-fat reading says: a BMI of 20.9 was being pushed toward 19 in
+     the name of liver fibrosis. */
+  if(b!=null && b<23) return false;
+  /* Body composition settles it before any single lab value does. A man at
+     eleven percent fat has no fat to lose, and a mildly raised ALT in
+     someone training hard is muscle turnover, not a liver. A BMI of 24.8
+     built out of muscle was being put on a fibrosis ladder. */
+  const sxL=S.profile&&S.profile.sex;
+  const leanFloor = sxL==='f'?22 : sxL==='m'?15 : 18;
+  if(fat!=null && fat<leanFloor) return false;
   if((S.profile.conditions||[]).includes('masld')) return true;
   if(alt && alt.v>40) return true;
-  if(fat!=null && fat>25) return true;
+  /* And the body-fat line differs by sex: about 25 percent for men, 32 for
+     women. One figure for both was the men's. */
+  const sx=S.profile&&S.profile.sex;
+  const fatCap = sx==='f'?32 : sx==='m'?25 : 28;
+  if(fat!=null && fat>fatCap) return true;
   return false;
 }
 
@@ -1003,9 +1024,9 @@ function weeklyReview(d){
   /* training */
   if(!exertionBlocked()){
     const g=blockGate(d);
-    if(now.sessions<SESSIONS_PER_WEEK){
+    if(now.sessions<sessionsPerWeek()){
       const n=now.sessions, word=n===0?'אף אימון':n===1?'אימון אחד':`${n} אימונים`;
-      push(`${word} מתוך ${SESSIONS_PER_WEEK} השבוע`,
+      push(`${word} מתוך ${sessionsPerWeek()} השבוע`,
         n===0?'שבוע בלי אימון. אם זה חוזר שבוע שני, עדיף להוריד את היעד לשניים ולעמוד בו מאשר לפספס שלושה.'
         :n===1?'אחד מתוך שלושה. האימונים קצרים בכוונה, בערך עשר דקות, כדי שייכנסו גם ליום עמוס.'
         :'קרוב. עוד אחד וסגרת את השבוע.');
@@ -1082,7 +1103,9 @@ function applyDecision(act){
    inflammation resolving on its own schedule, which no number of completed
    sessions brings forward. Each stage carries the heart-rate ceiling it needs:
    under a lower ceiling the engine cannot display it at all.
-   needCeiling null means the stage requires the ceiling to be lifted entirely. */
+   needCeiling is the pulse the stage's work actually reaches. A stage whose
+   work stays under a given ceiling is allowed under it; null here means the
+   stage sets no requirement of its own. */
 const TRAIN_STAGES=[
  {n:0, name:'רק לא לשכב', needCeiling:70,
   aim:'לא פעילות אלא הסרת הגבלה. ישיבה, עמידה, תנועה בבית.',
@@ -1096,7 +1119,7 @@ const TRAIN_STAGES=[
       {n:'נשימה סרעפתית', dose:'2 סטים × 8 נשימות', note:''}],
   aerobic:'ההליכה הקבועה היא האימון. אותו מסלול בכל פעם, כדי שהדופק יהיה מדידה ולא רעש.',
   measures:'דופק שיא בהליכה הקבועה, והתאוששות הדופק בדקה שאחריה'},
- {n:2, name:'כוח ראשון, בלי איזומטרי', needCeiling:null,
+ {n:2, name:'כוח ראשון, בלי איזומטרי', needCeiling:110,
   aim:'עבודת כוח ראשונה, עם נשיפה במאמץ ובלי החזקות.',
   ex:[{n:'גשר ירכיים', dose:'2 סטים × 10', note:'לנשוף בעלייה. בלי להחזיק למעלה'},
       {n:'Bird dog', dose:'2 סטים × 8 לכל צד', note:'תנועה רציפה, בלי לקפוא בסוף'},
@@ -1104,7 +1127,7 @@ const TRAIN_STAGES=[
       {n:'קימה מכיסא', dose:'2 סטים × 8', note:'לנשוף בקימה'}],
   aerobic:'ההליכה הקבועה ממשיכה, מוסיפים משך ולא קצב.',
   measures:'דירוג המאמץ, ודופק המנוחה בבוקר שאחרי'},
- {n:3, name:'החזקות קצרות', needCeiling:null,
+ {n:3, name:'החזקות קצרות', needCeiling:120,
   aim:'הוספת עבודה איזומטרית קצרה, רק אחרי ששלב 2 נסבל היטב.',
   ex:[{n:'פלאנק על הברכיים', dose:'2 סטים × 15 שניות', note:'לנשום לאורך כל ההחזקה. אם עוצרים נשימה, לרדת'},
       {n:'גשר ירך על רגל אחת', dose:'2 סטים × 8 לכל צד', note:'לנשוף בעלייה'},
@@ -1114,7 +1137,19 @@ const TRAIN_STAGES=[
   measures:'דירוג המאמץ, דקות מעל התקרה, ודופק ההליכה הקבועה'}
 ];
 const TRAIN_BLOCKS=TRAIN_STAGES;
-const SESSIONS_PER_WEEK=3;
+const SESSIONS_BASE=3;
+/* He was asked which days he can train and then told three, whoever he is.
+   The days he named are the plan's ceiling, within what the stage allows. */
+function sessionsPerWeek(){
+  const P=(S.plan&&S.plan.intake)||{};
+  const days=(P.trainDays||[]).length;
+  if(!days) return SESSIONS_BASE;
+  const b=typeof curBlock==='function'?curBlock():null;
+  /* The early stages are short and daily-ish; the later ones are real
+     sessions and need a rest day between them. */
+  const cap = !b ? SESSIONS_BASE : b.n<=1 ? 6 : b.n===2 ? 5 : 4;
+  return Math.max(2, Math.min(days, cap));
+}
 
 /* Why a stage is not available yet, or null when it is.
    Three gates in order: the heart-rate ceiling, the rest window counted from
@@ -1127,14 +1162,26 @@ function stageBlockedBy(st){
   const all=stageBlockers(st);
   return all.length?all.join(' '):null;
 }
+/* He was asked whether anything happened and said no. Everything downstream
+   has to honour that answer instead of waiting for a date that will never
+   come. */
+function noEvent(){
+  if(S.plan && S.plan.event && S.plan.event.date) return false;
+  return !!(S.setup && S.setup.skipped && S.setup.skipped.event);
+}
 function stageBlockers(st){
   const out=[];
   const ceil=hrCeiling();
-  const ceilOk = st.needCeiling==null ? ceil==null : (ceil==null||ceil>=st.needCeiling);
-  if(!ceilOk) out.push(`תקרת הדופק ${ceil} לא מאפשרת את תוכן השלב.`);
+  /* No requirement means any ceiling is fine; otherwise the ceiling has to
+     be at least as high as the work the stage reaches. */
+  const ceilOk = st.needCeiling==null ? true : (ceil==null||ceil>=st.needCeiling);
+  if(!ceilOk) out.push(`תקרת הדופק שלך ${ceil}, והתרגילים בשלב הזה מגיעים לסביבות ${st.needCeiling}. צריך שהרופא יעלה את התקרה.`);
   if(st.n===0) return out;                       // removing a restriction, not exertion
+  /* No event means no rest window and no clearance tests: the ladder exists
+     because of an event, so without one it does not apply. */
+  if(noEvent()) return out;
   const m=monthsSinceEvent();
-  if(m==null){ out.push('לא הוזן תאריך האירוע. בלעדיו אי אפשר לדעת כמה רחוק אתה ממנו.'); return out; }
+  if(m==null){ out.push('לא הוזן תאריך האירוע. בלעדיו אי אפשר לדעת כמה רחוק אתה ממנו. אם לא היה אירוע, אפשר לסמן את זה בהקמה.'); return out; }
   const need=restWindowMonths();
   if(m<need) out.push(`חלפו ${m.toFixed(1)} חודשים מהאירוע מתוך ${need}. ההמלצה היא להימנע מעצימות בינונית ומעלה בחלון הזה.`);
   if(st.n>=2){
@@ -1243,10 +1290,10 @@ function trainingToday(d){
   if(sl!=null && sl<6) return {state:'rest', title:'היום בלי אימון',
     why:`${sl.toFixed(1)} שעות שינה. אחרי לילה קצר האימון יורד לגמרי ולא מצטמצם.`, block:b};
 
-  if(x.move==='done') return {state:'done', title:'האימון בוצע', why:`זה ${nw} מתוך ${SESSIONS_PER_WEEK} השבוע.`, block:b};
+  if(x.move==='done') return {state:'done', title:'האימון בוצע', why:`זה ${nw} מתוך ${sessionsPerWeek()} השבוע.`, block:b};
   if(x.move==='stopped') return {state:'done', title:'האימון נקטע',
     why:'נרשם. אימון שנקטע הוא המידע הכי שימושי שיש, והוא יעלה בפגישה הבאה.', block:b};
-  if(nw>=SESSIONS_PER_WEEK) return {state:'rest', title:'מנוחה מתוכננת',
+  if(nw>=sessionsPerWeek()) return {state:'rest', title:'מנוחה מתוכננת',
     why:`כבר השלמת ${nw} אימונים השבוע. יום בלי אימון כוח הוא חלק מהתוכנית.`, block:b};
   if(S.days[dayAdd(d,-1)]?.move==='done' && nw>0) return {state:'rest', title:'יום התאוששות',
     why:'אימנת אתמול. השריר מתחזק במנוחה שבין האימונים.', block:b};
@@ -1263,7 +1310,7 @@ function trainingToday(d){
   const bOut=Object.assign({},b,{ex:(b.ex||[]).filter(e=>exOk(e.n))});
   const dropped=(b.ex||[]).length-(bOut.ex||[]).length;
   return {state:'go', title:`שלב ${b.n} · ${b.name}`, why:b.aim, block:bOut,
-    dropped, left:SESSIONS_PER_WEEK-nw, ceiling:ceil, aerobic:bOut.aerobic};
+    dropped, left:sessionsPerWeek()-nw, ceiling:ceil, aerobic:bOut.aerobic};
 }
 
 /* Can the food bank actually reach today's targets? A plan that quietly
@@ -1630,7 +1677,16 @@ function anchors(d){
   const A=[
     {id:'meds_wake', kind:'meds', slot:'wake',    t:w,        title:'תרופות בוקר', sub:medNames('wake')},
     {id:'breakfast', kind:'meal', slot:'breakfast',t:w+SEP_MIN,title:'ארוחת בוקר וקפה'},
-    {id:'meds_bf',   kind:'meds', slot:'after_bf', t:w+SEP_MIN+25, title:'תרופות אחרי האוכל', sub:medNames('after_bf')},
+    {id:'meds_bf',   kind:'meds', slot:'after_bf',
+      /* Anything in the after-breakfast slot that must stay clear of the
+         thyroid medicine is placed at the full separation, not twenty-five
+         minutes after the meal. Otherwise the plan contradicts its own
+         warning. */
+      t: (takingMed(THYROID_RE) && liveMeds().some(m=>m.slot==='after_bf'&&CA_SEP_RE.test(m.name)))
+         ? w+CA_SEP_MIN : w+SEP_MIN+25,
+      title:'תרופות אחרי האוכל', sub:medNames('after_bf'),
+      note:(takingMed(THYROID_RE) && liveMeds().some(m=>m.slot==='after_bf'&&CA_SEP_RE.test(m.name)))
+         ? 'מרוחק ארבע שעות מתרופת התריס, כדי שהיא תיספג' : null},
     {id:'bridge1',   kind:'meal', slot:'bridge',   t:Math.round((w+SEP_MIN+lunch)/2), title:'גשר הבוקר'},
     {id:'lunch',     kind:'meal', slot:'lunch',    t:lunch,    title:'ארוחת צהריים'},
     {id:'bridge2',   kind:'meal', slot:'bridge',   t:Math.round(lunch+(bed-120-lunch)*0.45), title:'גשר לערב'},
@@ -1750,6 +1806,8 @@ function slotOffset(slot){
 }
 const GLUC_RE=/מטפורמין|metformin|גלוקופאז|glucophage|אוזמפיק|ozempic|semaglutide|ג׳רדיאנס|jardiance|empagliflozin|פורקסיגה|forxiga|dapagliflozin|אינסולין|insulin/i;
 const STATIN_RE=/אטורבסטטין|atorvastatin|סימבסטטין|simvastatin|רוזובסטטין|rosuvastatin|קרסטור|crestor|ליפיטור|lipitor|פרבסטטין|pravastatin/i;
+const BETA_RE=/ביסופרולול|bisoprolol|מטופרולול|metoprolol|קרבדילול|carvedilol|אטנולול|atenolol|פרופרנולול|propranolol|נביבולול|nebivolol|דרלין|deralin|נורמיטן/i;
+const CA_SEP_RE=/סידן|קלציום|calcium|ברזל|iron|מגנזיום|magnesium|אבץ|zinc/i;
 const THYROID_RE=/אלטרוקסין|יוטירוקס|לבותירוקסין|euthyrox|eltroxin|levothyroxine|synthroid/i;
 function inCalciumWindow(slot){
   /* No thyroid medicine, no separation window. */
@@ -1769,15 +1827,26 @@ const AVOID_FAMILY={
   'בשר':['הודו','עוף','בקר','טלה','כבש','שניצל'],
   'סויה':['טופו','אדממה','סויה'],
   'קטני':['חומוס','עדשים','שעועית','אפונה','פול','גרגירי'],
+  'בשר':['הודו','עוף','בקר','טלה','כבש','שניצל','פרגית','המבורגר','קבב','נקניק'],
+  'צמחונ':['הודו','עוף','בקר','טלה','כבש','שניצל','פרגית','דג','טונה','סלמון','סרדין'],
+  'טבעונ':['הודו','עוף','בקר','טלה','דג','טונה','סלמון','ביצה','ביצים','יוגורט','גבינה','חלב','חמאה','דבש'],
 };
 const STOP=new Set(['ומוצרי','מוצרי','של','עם','או','ללא','כל','את','לא','אין','בלי']);
 function avoidTerms(line){
   const out=new Set();
   String(line).split(/[\s,·]+/).forEach(w=>{
-    w=w.replace(/^[והבלכמש]/,'').trim();
-    if(w.length<3||STOP.has(w)) return;
-    out.add(w);
-    for(const root in AVOID_FAMILY) if(w.startsWith(root)) AVOID_FAMILY[root].forEach(x=>out.add(x));
+    w=w.trim();
+    if(!w||STOP.has(w)) return;
+    /* Keep the word as written as well as the form with a leading prefix
+       letter removed. Stripping only would turn בשר into שר and drop it. */
+    const forms=[w];
+    const bare=w.replace(/^[והבלכמש]/,'');
+    if(bare.length>=3) forms.push(bare);
+    forms.forEach(f=>{
+      if(f.length<2||STOP.has(f)) return;
+      out.add(f);
+      for(const root in AVOID_FAMILY) if(f.startsWith(root)) AVOID_FAMILY[root].forEach(x=>out.add(x));
+    });
   });
   return Array.from(out);
 }
@@ -2234,7 +2303,7 @@ function render(){
     <button class="pill-icon send" data-act="note" aria-label="שליחה">${ic('send')}</button>
     <button class="pill-icon flag" data-act="quick" aria-label="דיווח על תסמין">${ic('heart')}</button></div>`:'';
   app.innerHTML = view==='today'?vToday()
-    :view==='visit'?(intakeDue()?vIntake():(intakeShow?intakePicture():vVisit()))
+    :view==='visit'?(intakeShow?intakePicture():intakeDue()?vIntake():vVisit())
     :vHistory();
   bind();
 }
@@ -2251,6 +2320,14 @@ function gaugeArc(t){
    geometry saying nothing. It now spans his own band, so a move of four beats
    is a move you can see, and it carries the two marks that matter: where his
    baseline sits and where the clinician's ceiling is. */
+/* While a beta blocker is being taken, a low resting pulse is the medicine
+   working and a pulse ceiling is reached at a lower effort than the number
+   suggests. Said once, where the pulse is shown. */
+function betaNote(){
+  return takingMed(BETA_RE)
+    ? 'אתה על חוסם בטא, אז הדופק שלך נמוך מהטבעי ומגיע לתקרה במאמץ קל יותר. אל תשפוט מאמץ לפי המספר לבד.'
+    : null;
+}
 function gaugeRange(){
   const base=baselineRHR(), cap=hrCeiling();
   if(base==null) return {lo:40, hi:100, base:null, cap};
@@ -2336,12 +2413,13 @@ function vToday(){
       ${gauge(m.rhr)}
       <div class="gauge-center">
         <div class="hr-value ltr">${m.rhr}<span class="hr-unit">bpm</span></div>
-        ${cap?`<div class="hr-limit${m.rhr>cap?' alert':''}">תקרה <span class="ltr">${cap}</span></div>`
-             :(base!=null?`<div class="hr-limit">בסיס <span class="ltr">${Math.round(base)}</span></div>`:'')}
+        ${base!=null?`<div class="hr-limit">בסיס <span class="ltr">${Math.round(base)}</span></div>`
+             :(cap?`<div class="hr-limit">תקרת מאמץ <span class="ltr">${cap}</span></div>`:'')}
         ${ageTag('rhr')}
       </div>
     </div>
-    <div class="hr-caption" style="text-align:center">${gcap}</div>`
+    <div class="hr-caption" style="text-align:center">${gcap}</div>
+    ${betaNote()?`<div class="hint" style="text-align:center;margin-top:4px">${betaNote()}</div>`:''}`
     :`<div class="hr-empty">
       <div class="hr-empty-k">דופק מנוחה</div>
       <div class="hr-empty-v">אין נתונים</div>
@@ -2398,7 +2476,7 @@ function vToday(){
     const names=(pend.length?pend:liveMeds().filter(m2=>m2.slot===cur.slot)).map(m2=>m2.name).join(', ');
     const blocked=cur.slot==='after_bf' && !x.meals['breakfast'];
     h+=`<div class="anchor-title">${names}</div>
-      <div class="anchor-sub">${cur.slot==='wake'?'ולאחר מכן 45 דקות המתנה לפני אוכל, קפה או סידן.':
+      <div class="anchor-sub">${cur.slot==='wake'&&takingMed(THYROID_RE)?'ולאחר מכן 45 דקות המתנה לפני אוכל, קפה או סידן.':
         cur.slot==='after_bf'?(blocked?'אחרי ארוחת הבוקר. סמן שאכלת קודם.':'אחרי האוכל, כמו שצריך.'):'מנה אחרונה להיום.'}</div>
       ${pend.length?`<div class="actions-row">
         <button class="btn btn-sage" data-act="medsTake" data-slot="${cur.slot}">לקחתי</button>
@@ -2551,7 +2629,7 @@ function visitQuestions(){
   const sk=Object.entries(n.skips).sort((a,b)=>b[1]-a[1])[0];
   if(sk && sk[1]>=2) q.push({id:'skip', t:`ה${slotName(sk[0])} לא נאכל ${sk[1]} פעמים. מה קרה שם?`,
           a:['הייתי בשטח','לא התחשק','לא היה לי מה','שכחתי']});
-  if(!exertionBlocked() && n.sessions<SESSIONS_PER_WEEK)
+  if(!exertionBlocked() && n.sessions<sessionsPerWeek())
     q.push({id:'train', t:'מה עצר את האימונים?', a:['לא היה זמן','הרגשתי שזה כבד','לא התחשק','הרופא אמר לעצור']});
   const off=days.reduce((a,d)=>a+((S.days[d].offplan||[]).length),0);
   if(off) q.push({id:'off', t:`סימנת ${off} פעמים "אכלתי משהו אחר". זה קורה כל שבוע או שהיה חד פעמי?`,
@@ -2774,7 +2852,7 @@ function vFile(){
     h+=all.length?all.map(m=>`<div class="card z-measure" style="margin-bottom:10px">
         <div class="row"><div class="k">${m.name}</div>
           <div class="v2" style="color:${m.to?'var(--ink-3)':'var(--z2-ink)'}">${m.to?'הופסק':'פעיל'}</div></div>
-        <div class="hint" style="margin-top:4px">${m.dose||''} · ${slotName(m.slot)||''}${
+        <div class="hint" style="margin-top:4px">${m.dose||''} · ${medSlotHe(m.slot)}${
           m.from?' · מאז '+heShort(m.from):''}${m.to?' · עד '+heShort(m.to):''}</div>
       </div>`).join('')
       :'<div class="card z-measure"><div class="empty">אין תרופות רשומות.</div></div>';
@@ -2984,9 +3062,15 @@ function dueList(){
   if(ev&&ev.date){
     const months=restWindowMonths(), since=monthsSinceEvent(d)||0;
     const miss=clearanceMissing();
-    if(since>=months && miss.length)
+    if(miss.length && since>=months)
       push(1,'clear','לקבוע את בדיקות החזרה',
         `עברו ${Math.floor(since)} חודשים מהאירוע, מעבר לחלון ההמתנה. חסרות: ${miss.join(', ')}. בלעדיהן שער החזרה לפעילות נשאר נעול.`,
+        'setEmerg');
+    /* A test that has to be done before a date is booked before it. Waiting
+       for the window to pass and only then saying so wastes the window. */
+    else if(miss.length && since>=months-2)
+      push(2,'clearSoon','לקבוע תור לבדיקות החזרה',
+        `עוד כ-${Math.max(1,Math.ceil(months-since))} חודשים נגמר חלון ההמתנה. חסרות ${miss.join(', ')}, ותורים נקבעים מראש, אז זה הזמן לקבוע.`,
         'setEmerg');
   }
 
@@ -3651,7 +3735,11 @@ function intakeApply2(){
     if(map){
       S.directive=Object.assign({}, S.directive, {kind:map.kind, text:map.text,
         setOn:a.allowOn||today(), source:'כפי שדיווחת שהרופא אמר', review:''});
-      if(S.plan.training) S.plan.training.block=Math.min(S.plan.training.block??0, map.block);
+      /* A doctor saying "no restriction" has to be able to open the plan,
+         not only close it. min() alone meant the answer could never help. */
+      if(S.plan.training) S.plan.training.block = map.kind==='full'
+        ? Math.max(S.plan.training.block??0, map.block)
+        : Math.min(S.plan.training.block??0, map.block);
       if(map.kind!=='rest'){
         (S.plan.constraints||[]).forEach(c=>{ if(c.id==='cardiac'&&!c.endedOn&&c.noExertion) c.noExertion=false; });
       }
@@ -3700,7 +3788,7 @@ function crossFindings(){
       add('המאמן ויועץ הבריאות','מה שאושר לך מול חלון ההמתנה',
         `הרופא אישר "${a.allow}", וחלפו ${m.toFixed(1)} חודשים מתוך ${need} שההנחיה מבקשת להימנע בהם מעצימות בינונית ומעלה. ההוראה של הרופא שלך גוברת, אבל שווה לוודא איתו שהוא מתכוון גם לעצימות ולא רק לסוג הפעילות.`);
   }
-  if(!a.evDate)
+  if(!a.evDate && !noEvent())
     add('יועץ הבריאות','אין תאריך לאירוע','בלי התאריך אי אפשר לדעת היכן אתה בחלון ההתאוששות, ולכן שום שלב אימון מעבר להסרת הגבלה לא ייפתח.');
 
   if(Array.isArray(a.gear) && (a.gear.indexOf('שום דבר')>=0 || !a.gear.length) && a.time && a.time!=='עשר דקות')
@@ -3856,7 +3944,11 @@ function importSamsungFile(txt){
         if(hrs>48) hrs=v/3600;             // or seconds
         if(hrs<=0||hrs>24){ bad++; return; }
         x.metrics.sleep=+hrs.toFixed(1); n++; kinds.add('שינה'); return; }
-      if(k==='hr_mean'){ return; }      // the bins are not a resting rate
+      if(k==='hr_mean'){
+        /* Not a resting rate, so it is not stored as one; but the day's
+           lowest bin is a reasonable floor when nothing else arrived. */
+        if(x.metrics.rhr==null && v>=30 && v<=120){ x.metrics.rhr=Math.round(v); n++; kinds.add('דופק'); }
+        return; }
       const t=SH_TARGET[k]; if(!t) return;
       /* An import is data from another program, so it is checked exactly like
          a number typed by hand: a wrong unit or a stray column is dropped and
@@ -4007,7 +4099,7 @@ function zoneFood(){
       <div class="hint">זו אמירה על בנק הארוחות, לא עליך.</div>`:''}
     ${why([
       {q:'למה הוצעה דווקא המנה הזאת',a:chosen?(chosen.reason||chosen.why||'נבחרה לפי מה שנשאר בתקציב היום.'):'אין כרגע ארוחה פעילה.'},
-      {q:'למה אין יוגורט או גבינה בבוקר',a:'סידן חוסם את ספיגת תרופת התריס לכארבע שעות, וארוחת הבוקר יושבת 45 דקות אחריה. מנות עתירות סידן מסוננות מהבוקר ועוברות לשאר היום.'}
+      ...(takingMed(THYROID_RE)?[{q:'למה אין יוגורט או גבינה בבוקר',a:'סידן חוסם את ספיגת תרופת התריס לכארבע שעות, וארוחת הבוקר יושבת 45 דקות אחריה. מנות עתירות סידן מסוננות מהבוקר ועוברות לשאר היום.'}]:[]),
     ])}`;
 
   door('food','אוכל ומים','מה עכשיו, מה מתוכנן, ומה אפשר לשנות',{now,see,change,why:whyB});
@@ -4128,7 +4220,7 @@ function zoneData(){
       return `<button data-act="dataK" data-v="${k}" class="${dataK===k?'on':''}">${a.n}</button>`;}).join('')}</div>
     ${chChapter(dataK)}
     <div class="hint">הציר הוא המרווח בין שתי הבדיקות. למעלה שני הערכים מול היעד, המקווקו ביניהם הוא מה שלא נמדד. באמצע רצועת הנוכחות. למטה ${DRIVER_N[DRIVER[dataK]]} שנצבר מעל או מתחת ליעד היומי באותו פרק.</div>
-    <div class="sec">חלון הספיגה</div>
+    ${takingMed(THYROID_RE)?`<div class="sec">חלון הספיגה</div>`:''}
     ${chWindow()}
     <div class="hint">מתרופת הבוקר ועד הביס הראשון, מול ${SEP_MIN} הדקות. ערכי TSH בשוליים.</div>`;
 
@@ -4362,7 +4454,11 @@ const RECIPE={
    when the bank changes under it. Anything set by hand in S.menu still wins. */
 function weekPlan(force){
   const start=today();
-  const sig=allFoods().length+':'+(S.foodOff||[]).length+':'+(S.fav||[]).length;
+  /* The avoid list and who cooks both decide which dishes are allowed, so a
+     week built before either was known is no longer valid. Leaving them out
+     of the signature served a lactose-intolerant user yogurt by name. */
+  const sig=allFoods().length+':'+(S.foodOff||[]).length+':'+(S.fav||[]).length
+    +':'+(S.avoid||[]).join('|')+':'+((S.plan&&S.plan.intake&&S.plan.intake.cooks)||'');
   const w=S.weekPlan;
   if(!force && w && w.start===start && w.sig===sig) return w.picks;
   const picks={}, placed={};
@@ -5001,6 +5097,10 @@ async function act(ds,el){
     case 'inFinish':{ const v=intakeState(); v.i=-1; intakeApply(); intakeApply2(); intakeShow=true; save(); render(); break;}
     case 'inView':{ intakeShow=true; render(); break;}
     case 'inClose':{ const v=intakeState(); v.done=today(); intakeShow=false; intakeApply(); intakeApply2();
+      /* The first appointment is an appointment: the clock for the next one
+         starts here, not at the beginning of time. */
+      S.plan.lastReview=today();
+      if(S.visit) S.visit.from=today();
       writeSummary('intake'); save(); fileBand='sum'; view='history'; render(); window.scrollTo(0,0);
       toast('הסיכום נשמר בתיק'); break;}
     case 'inReopen':{ const v=intakeState(); v.done=null; v.i=-1; intakeShow=false; save(); closeSheet(); view='visit'; render(); window.scrollTo(0,0); break;}
