@@ -40,6 +40,10 @@
   --ease-out:cubic-bezier(.23,1,.32,1); --ease-in:cubic-bezier(.6,0,.9,.3);
   --ease-in-out:cubic-bezier(.77,0,.175,1);
   --focus:#2F6BA6; --white:#FFFEFC;
+  /* the default for a selected control, outside any world */
+  --sel:#E8ECEF; --sel-ink:#3A5568;
+  /* opaque end of a fade mask; the colour is never seen, only its alpha */
+  --mask-on:#000000;
 }
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 html,body{overflow-x:clip}
@@ -105,7 +109,10 @@ header{display:flex;align-items:flex-start;justify-content:space-between;padding
 .steps-bar>span{display:block;height:100%;width:100%;background:var(--z1-ink);border-radius:3px;
   transform-origin:right;transform:scaleX(var(--v,0));transition:transform var(--dur-long) var(--ease-out)}
 
-.zone-tag{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;margin-bottom:8px}
+.zone-tag{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;
+  min-height:44px;width:100%;padding:0 4px;margin-bottom:4px;background:none;border:none;
+  border-bottom:1px solid var(--line);cursor:pointer}
+.zone-tag:active{opacity:.7}
 .zone-tag svg{width:16px;height:16px;flex:none}
 .z-food .zone-tag{color:var(--z2-ink)} .z-move .zone-tag{color:var(--z3-ink)}
 .z-food,.z-move{padding:16px}
@@ -115,6 +122,9 @@ header{display:flex;align-items:flex-start;justify-content:space-between;padding
 .actions-row.three{grid-template-columns:1.2fr 1fr 1fr}
 .btn{height:46px;border-radius:var(--r-s);font-family:inherit;font-size:14.5px;font-weight:600;
   display:inline-flex;align-items:center;justify-content:center;
+  /* The base is a real button. Every variant overrides it; none of them has
+     to supply the fact that a button is visible. */
+  background:var(--surface);border:1px solid var(--line);color:var(--ink);
   transition:transform var(--dur-micro) var(--ease-out),background-color var(--dur-short) var(--ease-out)}
 .btn:active{transform:scale(.975)}
 .btn-sage{background:var(--z2-ink);color:var(--white)}
@@ -152,7 +162,14 @@ header{display:flex;align-items:flex-start;justify-content:space-between;padding
 @keyframes pulse{50%{opacity:.55}}
 .tabs{display:grid;grid-template-columns:repeat(3,1fr);padding-top:2px}
 /* the file has six bands, more than a fixed grid can hold on a phone */
-.tabs.scroll{display:flex;gap:4px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
+.tab{flex:0 0 auto;min-height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--line);
+  background:var(--surface);color:var(--ink-2);font:600 13px/1 inherit;font-family:inherit;cursor:pointer}
+.tab.on{background:var(--z1-ink);border-color:var(--z1-ink);color:var(--white)}
+/* Six of them do not fit a phone, so the row scrolls and says so with a fade
+   at the edge the rest is hidden behind. */
+.tabs.scroll{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none;
+  -webkit-overflow-scrolling:touch;
+  mask-image:linear-gradient(to left,var(--mask-on) calc(100% - 24px),transparent 100%)}
 .tabs.scroll::-webkit-scrollbar{display:none}
 .tabs.scroll .tab{flex:0 0 auto;padding-inline:16px;white-space:nowrap}
 .sum>summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;padding:2px}
@@ -195,16 +212,19 @@ header{display:flex;align-items:flex-start;justify-content:space-between;padding
 .m-cell{flex:1;min-width:0;padding:8px 4px;text-align:center}
 .m-k{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--ink-3)}
 .m-v{font-size:19px;font-weight:600;color:var(--ink);margin-top:4px}
-.m-v.empty{font-size:14px;font-weight:400;color:var(--ink-3)}
+.m-v.m-none{font-size:14px;font-weight:400;color:var(--ink-3);padding:0}
 .pill-icon.flag{color:var(--st-flag)}
 .pill-icon.flag:active{transform:scale(.94)}
 .age{font-size:10.5px;color:var(--ink-3);margin-inline-start:6px;white-space:nowrap}
 .stp.ok{opacity:.62}
-.stp.nxt{box-shadow:0 0 0 1.5px var(--st-flag) inset}
+.stp.nxt{box-shadow:0 0 0 1.5px var(--z1-ink) inset}
 .stp-tag{font-size:11px;font-weight:600;color:var(--ink-3);white-space:nowrap}
 .stp.ok .stp-tag{color:var(--z2-ink)}
-.stp.nxt .stp-tag{color:var(--st-flag)}
+.stp.nxt .stp-tag{color:var(--z1-ink)}
 .stp-how{font-size:12.5px;line-height:1.55;color:var(--ink-2);margin-top:12px;padding:12px;border-radius:var(--r-s);background:var(--bg)}
+.red-group{margin-top:20px;padding:12px;border:1px solid var(--red);border-radius:var(--r-s);
+  background:color-mix(in srgb,var(--red) 5%,transparent)}
+.na-inline{color:var(--ink-3);font-weight:400;font-size:0.7em}
 .nodata{border:1px solid var(--st-flag);border-radius:var(--r-s);padding:12px;margin:8px 0 4px;background:color-mix(in srgb,var(--st-flag) 7%,transparent)}
 .nodata-k{font-size:13px;font-weight:600;color:var(--st-flag);margin-bottom:4px}
 .nodata-v{font-size:12.5px;line-height:1.5;color:var(--ink-2)}
@@ -242,7 +262,12 @@ header{display:flex;align-items:flex-start;justify-content:space-between;padding
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip{min-height:44px;padding:8px 16px;border-radius:999px;border:1px solid var(--line);
   font-size:14px;background:var(--surface)}
-.chip.on{background:var(--z2);border-color:var(--z2-ink);color:var(--z2-ink);font-weight:600}
+.chip.on{background:var(--sel);border-color:var(--sel-ink);color:var(--sel-ink);font-weight:600}
+/* Inside a world, a selection takes that world's colour, because there it is
+   not ambiguous and it ties the choice to where it was made. */
+.z-food .chip.on{--sel:var(--z2); --sel-ink:var(--z2-ink)}
+.z-move .chip.on{--sel:var(--z3); --sel-ink:var(--z3-ink)}
+.z-measure .chip.on{--sel:var(--z1); --sel-ink:var(--z1-ink)}
 .chip.sym.on{background:var(--z3);border-color:var(--terra-deep);color:var(--terra-deep)}
 .chip.red{border-color:var(--red);color:var(--red)}
 .chip.red.on{background:var(--red);color:var(--white)}
@@ -270,7 +295,9 @@ input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px soli
 .seg,.seg2{display:flex;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-s);
   padding:4px;gap:4px;margin-bottom:16px}
 .seg button,.seg2 button{flex:1;min-height:44px;border-radius:10px;font-size:13.5px;font-weight:600;color:var(--ink-2)}
-.seg button.on,.seg2 button.on{background:var(--z1);color:var(--ink);font-weight:700}
+.seg button.on,.seg2 button.on{background:var(--sel);color:var(--ink);font-weight:700}
+.z-food .seg button.on,.z-food .seg2 button.on{--sel:var(--z2)}
+.z-move .seg button.on,.z-move .seg2 button.on{--sel:var(--z3)}
 .pager{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
 .pager .t{font-size:15.5px;font-weight:700}
 .pager button{min-height:44px;padding:8px 16px;color:var(--ink-2);font-size:20px;line-height:1}
@@ -1817,8 +1844,15 @@ function chRHR(rows,h=150){
   const X=i=>L+pw-(i/(rows.length-1))*pw;
   const Y=v=>T+ph-((v-yMin)/(yMax-yMin))*ph;
   const bandT=Y(base+4), bandB=Y(base-4);
-  let path='';
-  pts.forEach((p,i)=>{ const idx=rows.indexOf(p); path+=(path?'L':'M')+X(idx).toFixed(1)+' '+Y(p.v).toFixed(1); });
+  /* A line may only join readings taken on consecutive days. A gap is a gap,
+     and drawing through it invents the days that were never measured. */
+  let path='', prevIdx=null;
+  pts.forEach(p=>{
+    const idx=rows.indexOf(p);
+    const joined = prevIdx!=null && Math.abs(idx-prevIdx)===1;
+    path += (joined?'L':'M') + X(idx).toFixed(1) + ' ' + Y(p.v).toFixed(1);
+    prevIdx = idx;
+  });
   let dots=pts.map(p=>{const idx=rows.indexOf(p);const out=p.v>base+4;
     return `<circle cx="${X(idx).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="${out?4.5:3}" fill="${out?'var(--st-flag)':'var(--z1-ink)'}"/>`;}).join('');
   let ticks=[yMin,Math.round((yMin+yMax)/2),yMax].map(v=>
@@ -2294,9 +2328,9 @@ function vToday(){
     </div>`}
     <div class="m-row">
       <div class="m-cell"><div class="m-k">${ic('moon',15)}שינה</div>
-        <div class="m-v${sleepTxt?' ltr':' empty'}">${sleepTxt||'אין'}</div>${ageTag('sleep')}</div>
+        <div class="m-v${sleepTxt?' ltr':' m-none'}">${sleepTxt||'אין'}</div>${ageTag('sleep')}</div>
       <div class="m-cell"><div class="m-k">${ic('footprints',15)}צעדים</div>
-        <div class="m-v${m.steps!=null?' ltr':' empty'}">${m.steps!=null?m.steps.toLocaleString('he-IL'):'אין'}</div>${ageTag('steps')}</div>
+        <div class="m-v${m.steps!=null?' ltr':' m-none'}">${m.steps!=null?m.steps.toLocaleString('he-IL'):'אין'}</div>${ageTag('steps')}</div>
     </div>
     ${m.steps!=null?`<div class="steps-bar"><span style="--v:${(Math.min(100,Math.round(m.steps/60))/100).toFixed(3)}"></span></div>`:''}
     ${homeChapter()}
@@ -2698,7 +2732,7 @@ function vFile(){
       +labs.map(p=>`<details class="card z-measure sum" style="margin-bottom:10px">
         <summary><span class="sum-k">פאנל</span><span class="sum-d ltr">${heFull(p.date)}</span>${chev(14)}</summary>
         ${ANALYTES.filter(a=>p.vals[a.k]!=null).map(a=>`<div class="due-r"><div class="k">${a.n}</div>
-          <div class="v2 ltr">${p.vals[a.k]} ${a.u||''}</div></div>`).join('')}
+          <div class="v2"><span class="ltr">${p.vals[a.k]}</span> ${a.u||''}</div></div>`).join('')}
         <div class="btns" style="margin-top:12px">
           <button class="btn btn-soft sm" data-act="labEdit" data-d="${p.date}" style="flex:1">תקן</button>
           <button class="btn btn-soft sm" data-act="labDel" data-d="${p.date}" style="flex:1">מחק</button>
@@ -2737,7 +2771,7 @@ function vFile(){
       <div class="z-head">${ic('utensils')}יעדים יומיים</div>
       ${(t.items||[]).map(i=>`<div class="due-r"><div><div class="k">${i.label}</div>
         <div class="hint" style="margin-top:2px">${i.why}</div></div>
-        <div class="v2 ltr" style="white-space:nowrap">${i.value} ${i.unit}</div></div>`).join('')}
+        <div class="v2" style="white-space:nowrap"><span class="ltr">${i.value}</span> ${i.unit}</div></div>`).join('')}
       ${en&&en.target?`<div class="due-r"><div class="k">קלוריות</div><div class="v2 ltr">${en.target}</div></div>`:''}
       ${(t.flags||[]).map(f=>`<div class="hint" style="margin-top:8px">${f}</div>`).join('')}
     </div>`;
@@ -2978,10 +3012,11 @@ function chSteps(st){
   const W=CW, n=st.total, gap=6, w=(W-gap*(n-1))/n;
   let g='';
   st.steps.forEach((s,i)=>{
-    const x=i*(w+gap);
+    /* Right to left, like every other progression in this app. */
+    const x=W-(i+1)*w-i*gap;
     const isNext=st.next&&st.next.k===s.k;
     g+=`<rect x="${x.toFixed(1)}" y="4" width="${w.toFixed(1)}" height="8" rx="4"
-      fill="${s.ok?'var(--z2-ink)':isNext?'var(--st-flag)':'var(--line)'}"/>`;
+      fill="${s.ok?'var(--z2-ink)':isNext?'var(--z1-ink)':'var(--line)'}"/>`;
   });
   return `<svg class="ch" viewBox="0 0 ${W} 16" role="img" aria-label="${st.doneN} מתוך ${st.total} שלבים">${g}</svg>
     <div class="hint" style="margin-top:6px">${st.doneN} מתוך ${st.total} שלבים</div>`;
@@ -3069,8 +3104,8 @@ function vWeek(){
   h+=`<div class="zone z-measure"><div class="z-head">דופק מנוחה מול הטווח האישי</div>
     <div class="inner">${chRHR(rhr)}
     <div class="grid3" style="margin-top:8px">
-      <div class="stat"><div class="v">${base?round(base):'<span class="nodata">אין</span>'}</div><div class="l">ממוצע</div></div>
-      <div class="stat"><div class="v">${got.length?out:'<span class="nodata">אין</span>'}</div><div class="l">ימים מעל הטווח</div></div>
+      <div class="stat"><div class="v">${base?round(base):'<span class="na-inline">אין</span>'}</div><div class="l">ממוצע</div></div>
+      <div class="stat"><div class="v">${got.length?out:'<span class="na-inline">אין</span>'}</div><div class="l">ימים מעל הטווח</div></div>
       <div class="stat"><div class="v">${ds.reduce((a,d)=>a+(S.days[d]?.symptoms?.length||0),0)}</div><div class="l">תסמינים</div></div>
     </div></div></div>`;
   h+=`<div class="zone z-food"><div class="z-head">עמידה בעוגני האוכל</div><div class="inner">
@@ -3108,9 +3143,9 @@ function vMonth(){
     <button data-act="mo" data-v="-1" aria-label="חודש הבא" ${monthOff===0?'style="opacity:.3"':''}>${chev(20)}</button></div>`;
   h+=`<div class="zone z-measure"><div class="z-head">דופק מנוחה · 30 יום</div><div class="inner">${chRHR(rhr,160)}
     <div class="grid3" style="margin-top:8px">
-      <div class="stat"><div class="v">${got.length?round(avg(got)):'<span class="nodata">אין</span>'}</div><div class="l">ממוצע חודשי</div></div>
-      <div class="stat"><div class="v">${got.length?Math.min(...got):'<span class="nodata">אין</span>'}</div><div class="l">הנמוך ביותר</div></div>
-      <div class="stat"><div class="v">${got.length?Math.max(...got):'<span class="nodata">אין</span>'}</div><div class="l">הגבוה ביותר</div></div>
+      <div class="stat"><div class="v">${got.length?round(avg(got)):'<span class="na-inline">אין</span>'}</div><div class="l">ממוצע חודשי</div></div>
+      <div class="stat"><div class="v">${got.length?Math.min(...got):'<span class="na-inline">אין</span>'}</div><div class="l">הנמוך ביותר</div></div>
+      <div class="stat"><div class="v">${got.length?Math.max(...got):'<span class="na-inline">אין</span>'}</div><div class="l">הגבוה ביותר</div></div>
     </div></div></div>`;
   h+=`<div class="grid2">
     <div class="zone z-food" style="margin:0"><div class="z-head">אוכל ומים</div>
@@ -3155,8 +3190,11 @@ function sheetQuick(){
   <div class="chips" id="qc">${['אכלתי בחוץ','החלפתי חלבון','כמות קטנה יותר','אין לי עליי כלום','אכלתי מאוחר'].map(c=>`<button class="chip" data-c="${c}">${c}</button>`).join('')}</div>
   <div class="lbl">הרגשה חריגה</div>
   <div class="chips" id="qs">${liveSymptoms().map(s=>`<button class="chip sym" data-s="${s.k}" data-n="${s.n}">${s.n}</button>`).join('')}</div>
-  <div class="lbl" style="color:var(--red)">דורש בדיקה מיידית</div>
+  <div class="red-group">
+  <div class="lbl" style="color:var(--red);margin-top:0">דורש בדיקה מיידית</div>
+  <div class="hint" style="margin-top:0">אם סימנת אחד מאלה, אל תחכה לאפליקציה.</div>
   <div class="chips" id="qr">${RED_SYMPTOMS.map(s=>`<button class="chip red" data-s="${s.k}" data-n="${s.n}">${s.n}</button>`).join('')}</div>
+  </div>
   <div class="lbl">פירוט</div><textarea id="qtxt" placeholder="כמה מילים, לא חובה"></textarea>
   <div class="btns" style="margin-top:16px"><button class="btn btn-sage" data-act="saveQuick" style="flex:1">שמור ליומן</button></div>`);
   document.querySelectorAll('#qc .chip,#qs .chip,#qr .chip').forEach(b=>b.onclick=()=>b.classList.toggle('on'));
@@ -3972,7 +4010,7 @@ function zoneData(){
     const goal=labGoal(k);
     const moved=t.items.filter(i=>i.why&&i.why.includes(String(v)));
     return `<div class="list-row" style="display:block;padding:12px 0">
-      <div class="row"><div class="k">${n}</div><div class="k ltr">${v} ${u||''}</div></div>
+      <div class="row"><div class="k">${n}</div><div class="k"><span class="ltr">${v}</span> ${u||''}</div></div>
       ${p!=null?`<div class="v2">קודם ${p}, ${v>p?'עלה':v<p?'ירד':'ללא שינוי'} ב-${(x=>x<10?x.toFixed(1).replace(/\.0$/,''):x.toFixed(0))(Math.abs(v-p))}</div>`:''}
       ${goal!=null?`<div class="v2">יעד ${goal}</div>`:''}
       ${moved.length?`<div class="v2" style="color:var(--z2-ink);margin-top:4px">הזיז את: ${moved.map(i=>i.label).join(', ')}</div>`:''}
@@ -3983,9 +4021,9 @@ function zoneData(){
     ${doorAct([['editMetrics','הזן מדידה'],['addLab','הזן בדיקת דם'],['quick','דיווח על תסמין']])}
     <div class="sec">היום</div>
     <div class="grid3">
-      <div class="stat"><div class="v">${m.rhr!=null?`<span class="ltr">${m.rhr}</span>`:'<span class="nodata">אין נתונים</span>'}</div><div class="l">דופק מנוחה</div></div>
-      <div class="stat"><div class="v">${m.sleep!=null?`<span class="ltr">${m.sleep.toFixed(1)}</span>`:'<span class="nodata">אין נתונים</span>'}</div><div class="l">שינה</div></div>
-      <div class="stat"><div class="v">${m.weight!=null?`<span class="ltr">${m.weight}</span>`:'<span class="nodata">אין נתונים</span>'}</div><div class="l">משקל</div></div>
+      <div class="stat"><div class="v">${m.rhr!=null?`<span class="ltr">${m.rhr}</span>`:'<span class="na-inline">אין נתונים</span>'}</div><div class="l">דופק מנוחה</div></div>
+      <div class="stat"><div class="v">${m.sleep!=null?`<span class="ltr">${m.sleep.toFixed(1)}</span>`:'<span class="na-inline">אין נתונים</span>'}</div><div class="l">שינה</div></div>
+      <div class="stat"><div class="v">${m.weight!=null?`<span class="ltr">${m.weight}</span>`:'<span class="na-inline">אין נתונים</span>'}</div><div class="l">משקל</div></div>
     </div>
     <div class="sec">מה עוד הגיע מהשעון</div>
     ${(()=>{
