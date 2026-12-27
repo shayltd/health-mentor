@@ -2397,7 +2397,12 @@ const SETUP=[
    why:'שלושים ושש שאלות לשלושה אנשי מקצוע. זה מה שהופך תפריט סביר לתפריט שאתה באמת תאכל, וזה מה שמייצר את הסיכום הראשון.',
    how:'אפשר לעצור באמצע, התשובות נשמרות. אם יש לך סיכומים מרופא, דיאטנית או פיזיותרפיסט אמיתיים, יש שם מקום להדביק אותם.',
    act:'setupIntake', btn:'התחל פגישה',
-   done:()=>!!(S.intake&&S.intake.done)},
+   /* Answering all of them is finishing it; requiring the closing button too
+      left a step open for someone who had in fact done the work. */
+   done:()=>{ const v=S.intake; if(!v) return false; if(v.done) return true;
+     const a=v.answers||{};
+     return INTAKE_CH.every(c=>c.q.every(q=>{const x=a[q.id];
+       return !(x==null||x===''||(Array.isArray(x)&&!x.length));})); }},
 ];
 function setupState(){
   if(!S.setup) S.setup={skipped:{},dismissed:false};
@@ -2643,7 +2648,7 @@ function dueList(){
   const su=setupState();
   if(!su.complete && su.next)
     push(0,'setup','להשלים את ההקמה',
-      `השלב הבא הוא ${su.next.n}. נשארו ${su.total-su.doneN} שלבים.`,'goVisit');
+      `השלב הבא הוא ${su.next.n}. ${su.total-su.doneN===1?'זה האחרון.':'נשארו '+(su.total-su.doneN)+' שלבים.'}`,'goVisit');
 
   /* the blood panel is the whole basis of the food targets */
   const labs=[...(S.labs||[])].sort((a,b)=>a.date<b.date?1:-1);
@@ -4559,7 +4564,8 @@ async function act(ds,el){
     case 'meds': sheetMeds(); break;
     case 'addMed':{
       const n=$('#mdN').value.trim(); if(!n) break;
-      MEDS.push({id:'m'+Date.now(), name:n, slot:$('#mdS').value, from:today(), to:null, note:(MED_SLOTS.find(x=>x[0]===$('#mdS').value)||[,''])[1]});
+      if(liveMeds().some(m2=>m2.name.trim()===n)){ toast('התרופה הזאת כבר ברשימה'); break; }
+      MEDS.push({id:'m'+Date.now().toString(36)+Math.random().toString(36).slice(2,7), name:n, slot:$('#mdS').value, from:today(), to:null, note:(MED_SLOTS.find(x=>x[0]===$('#mdS').value)||[,''])[1]});
       S.meds=MEDS; save(); sheetMeds(); render(); break;}
     case 'stopMed':{
       const m=MEDS.find(m=>m.id===ds.id); if(m) m.to=today();
