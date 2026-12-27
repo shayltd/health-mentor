@@ -24,13 +24,13 @@
 :root{
   --bg:#F6F6F3; --body:#E9E9E4; --surface:#FDFDFA; --line:#E2E2DC;
   --scrim:rgba(20,30,40,.42); --wash:rgba(255,253,248,.85);
-  --ink:#1C252E; --ink-2:#52606D; --ink-3:#7B8794;
+  --ink:#1C252E; --ink-2:#52606D; --ink-3:#606A77;
   --z1:#ECF1F5; --z1-line:#D9E2EA; --z1-ink:#3A5568; --z1-track:#D3DEE7;
   --z2:#EBF4EE; --z2-line:#D4E4D9; --z2-ink:#47745A; --z2-track:#D5E4DA;
   --z3:#F7EEE8; --z3-line:#E8D7CC; --z3-ink:#BC6A49;
   --amber:#C4832F; --red:#A8554B;
   /* status, and nothing else: no zone and no category may use these */
-  --st-flag:#C4832F; --st-calm:#52606D;
+  --st-flag:#9C6B2F; --st-calm:#5E7385;
   --blue:#3A5568; --green:#47745A; --terra:#BC6A49; --green-deep:#35573F; --terra-deep:#8E4F36;
   --r:22px; --r-s:14px;
   --sh:0 1px 2px rgba(20,30,40,.03), inset 0 1px 0 rgba(255,255,255,.7);
@@ -1581,7 +1581,7 @@ const RANGE={
 };
 /* Analyte ranges are wide on purpose: the point is to catch a decimal point in
    the wrong place or a unit mix-up, not to second-guess a laboratory. */
-const LAB_RANGE={ldl:[5,600],glu:[20,800],hdl:[5,200],tg:[10,2000],chol:[40,800],
+const LAB_RANGE={ldl:[5,600],cre:[0.1,20],ft4:[0.1,8],glu:[20,800],hdl:[5,200],tg:[10,2000],chol:[40,800],
   alt:[1,2000],ast:[1,2000],ggt:[1,2000],alp:[10,1000],
   crp:[0,400],a1c:[2.5,20],glu:[20,800],tsh:[0.01,150],
   cr:[0.1,15],plt:[5,1500],vitd:[1,200],b12:[20,3000]};
@@ -2169,11 +2169,20 @@ function rxLines(key){
 /* Food bans from a letter join the avoid list he keeps himself, without
    overwriting it, so removing a letter removes only its own lines. */
 function applySources(){
+  /* The doc lines were being folded into his own list, so on the next run
+     they counted as his and deleting the letter could not take them back.
+     His own list is kept apart and the merged one rebuilt from both, which
+     makes removal work and keeps what he typed. */
   const fromDocs=rxLines('avoid').map(x=>x.l);
-  const mine=(S.avoid||[]).filter(Boolean);
-  S.avoid=Array.from(new Set(mine.concat(fromDocs)));
+  if(S.avoidOwn==null){
+    const docsNow=new Set(fromDocs);
+    S.avoidOwn=(S.avoid||[]).filter(Boolean).filter(x=>!docsNow.has(x));
+  }
+  S.avoid=Array.from(new Set((S.avoidOwn||[]).concat(fromDocs)));
+  /* A ceiling that is never cleared outlives the letter that set it, and the
+     ladder stays locked by a restriction nobody can see any more. */
   const hr=rx('hrCeiling');
-  if(hr && S.directive) S.directive.hrCeiling=hr.v;
+  if(S.directive) S.directive.hrCeiling = hr ? hr.v : null;
 }
 
 /* Two of these differ by sex: the ACG upper limit for ALT is 33 for men and
@@ -3429,9 +3438,9 @@ function vSetup(){
     const act=typeof s.act==='function'?s.act():s.act;
     const btn=typeof s.btn==='function'?s.btn():s.btn;
     const isNext=st.next&&st.next.k===s.k;
-    h+=`<div class="card ${s.zone} stp${s.ok?' ok':''}${isNext?' nxt':''}" style="margin-bottom:10px">
+    h+=`<div class="card ${s.zone} stp${s.ok?' ok':''}${isNext?' nxt':''}" style="margin-bottom:20px">
       <div class="z-head" style="justify-content:space-between;width:100%">
-        <span style="display:inline-flex;align-items:center;gap:8px">${ic(s.icon)}${i+1}. ${s.n}</span>
+        <span style="display:inline-flex;align-items:center;gap:8px;font-size:17px;font-weight:700">${ic(s.icon)}${i+1}. ${s.n}</span>
         <span class="stp-tag">${s.ok?'הושלם':isNext?'הבא בתור':'ממתין'}</span>
       </div>
       ${s.ok?'':`<div class="anchor-sub" style="margin-top:2px">${s.why}</div>
@@ -3455,7 +3464,8 @@ function chSteps(st){
     const x=W-(i+1)*w-i*gap;
     const isNext=st.next&&st.next.k===s.k;
     g+=`<rect x="${x.toFixed(1)}" y="4" width="${w.toFixed(1)}" height="8" rx="4"
-      fill="${s.ok?'var(--z2-ink)':isNext?'var(--z1-ink)':'var(--line)'}"/>`;
+      fill="${s.ok?'var(--z2-ink)':'var(--line)'}"
+      ${isNext?`stroke="var(--z1-ink)" stroke-width="1.5"`:''}/>`;
   });
   return `<svg class="ch" viewBox="0 0 ${W} 16" role="img" aria-label="${st.doneN} מתוך ${st.total} שלבים">${g}</svg>
     <div class="hint" style="margin-top:6px">${st.doneN} מתוך ${st.total} שלבים</div>`;
@@ -4709,7 +4719,7 @@ const LAB_ALIAS={
 /* A number on the same line as a name, and the first one, because the lines
    that follow it are the reference range. */
 function parseLabText(txt){
-  const found={}, seen=[];
+  const found={}, seen=[], src={};
   const lines=String(txt).split(/[\r\n]+/);
   for(const raw of lines){
     const line=raw.trim(); if(!line) continue;
@@ -4730,12 +4740,23 @@ function parseLabText(txt){
       /* strip the name itself so a digit inside it is not read as the value */
       let rest=line;
       LAB_ALIAS[k].forEach(a=>{ rest=rest.replace(new RegExp(a.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'ig'),' '); });
+      /* A laboratory prints the reference beside the result, and on half the
+         layouts it prints it FIRST: "כולסטרול LDL (עד 100) 141" and the column
+         form "LDL 70-130 148". Taking the first number stored the limit as
+         though it were the man's reading, inside the plausible range, with
+         nothing to refuse it. The reference is removed before any number is
+         read, so what is left is the result whichever side it sits on. */
+      rest=rest
+        .replace(/\(\s*-?\d+(?:[.,]\d+)?\s*[-–—]\s*-?\d+(?:[.,]\d+)?\s*\)/g,' ')
+        .replace(/-?\d+(?:[.,]\d+)?\s*[-–—]\s*-?\d+(?:[.,]\d+)?/g,' ')
+        .replace(/(?:עד|מעל|מתחת ל|פחות מ|יותר מ|טווח|ref(?:erence)?|normal|[<>≤≥])\s*-?\d+(?:[.,]\d+)?/gi,' ')
+        .replace(/\(\s*\)/g,' ');
       const nums=rest.match(/-?\d+(?:[.,]\d+)?/g);
       if(!nums||!nums.length) continue;
       const v=+nums[0].replace(',','.');
       if(!isFinite(v)) continue;
       if(checkNum(k,v,LAB_RANGE)) continue;     // outside anything a laboratory prints
-      found[k]=v; seen.push(k);
+      found[k]=v; seen.push(k); src[k]=line.trim().slice(0,70);
     }
   }
   /* a date anywhere in the page, in the forms Israeli labs print */
@@ -4748,7 +4769,7 @@ function parseLabText(txt){
   }
   const iso2=String(txt).match(/(20\d{2})-(\d{2})-(\d{2})/);
   if(!date && iso2 && !checkDate(iso2[0],'תאריך',{maxYearsBack:30})) date=iso2[0];
-  return {vals:found, keys:seen, date};
+  return {vals:found, keys:seen, date, src};
 }
 
 /* ---------- reading a lab report from a file ---------- */
@@ -4830,7 +4851,8 @@ function lpShow(r){
   const el=$('#lpOut'); if(!el) return;
   el.innerHTML=`<div class="grp first">מה שזוהה</div>
     ${r.keys.map(k=>{const a=ANALYTES.find(x=>x.k===k)||{n:k};
-      return `<div class="due-r"><div class="k">${a.n}</div><div class="v2"><span class="ltr">${r.vals[k]}</span> ${a.u||''}</div></div>`;}).join('')}
+      return `<div class="due-r"><div class="k">${a.n}</div><div class="v2"><span class="ltr">${r.vals[k]}</span> ${a.u||''}</div></div>
+        ${r.src&&r.src[k]?`<div class="hint" style="margin:-6px 0 8px;direction:ltr;text-align:left;font-size:11px">${String(r.src[k]).replace(/</g,'&lt;')}</div>`:''}`;}).join('')}
     <div class="lbl">תאריך הבדיקה</div>
     <input type="date" id="lpD" value="${r.date||today()}">
     <div class="hint">${r.keys.length} ערכים. מה שלא זוהה אפשר להשלים אחר כך בעריכה.</div>
@@ -5862,7 +5884,8 @@ async function act(ds,el){
             okMove:($('#srcOkMove')&&$('#srcOkMove').value.trim())||null}};
       v.sources=(v.sources||[]).concat([rec]);
       applySources(); save(); sheetSources(); render(); toast('נשמר, וההנחיות האלה גוברות'); break;}
-    case 'delSrc':{ const v=intakeState(); v.sources.splice(+ds.i,1); save(); sheetSources(); render(); break;}
+    case 'delSrc':{ const v=intakeState(); v.sources.splice(+ds.i,1);
+      applySources(); save(); sheetSources(); render(); break;}
     case 'inFinish':{ const v=intakeState(); v.i=-1; intakeApply(); intakeApply2(); intakeShow=true; save(); render(); break;}
     case 'inView':{ intakeShow=true; render(); break;}
     case 'inClose':{ const v=intakeState(); v.done=today(); intakeShow=false; intakeApply(); intakeApply2();
@@ -6184,13 +6207,18 @@ async function act(ds,el){
       if(has('sSex')) S.profile.sex=v('sSex')||null;
       if(v('sW'))     S.profile.wakeDefault=v('sW');
       if(has('sE'))   S.profile.emergency=(v('sE')||'').trim();
-      if(has('sA'))   S.avoid=(v('sA')||'').split('\n').map(s=>s.trim()).filter(Boolean);
+      if(has('sA')){ S.avoidOwn=(v('sA')||'').split('\n').map(s=>s.trim()).filter(Boolean);
+                     applySources(); }
       S.plan.event=S.plan.event||{};
       if(has('sED'))  S.plan.event.date=v('sED')||null;
       if(has('sES'))  S.plan.event.severity=v('sES')||null;
       S.plan.clearance=S.plan.clearance||{};
       CLEARANCE.forEach(([k])=>{ const el=$('#sC_'+k); if(el) S.plan.clearance[k]=el.value||null; });
-      if(has('sLDL')) S.plan.ldlTarget=v('sLDL')?+v('sLDL'):null;
+      /* This was written to plan.ldlTarget, which labGoal never reads, and
+         copied into targets only on an upgrade and only when empty: the first
+         choice took effect after a restart and every later one was dropped. */
+      if(has('sLDL')){ S.targets=S.targets||{}; S.targets.ldl=v('sLDL')?+v('sLDL'):null;
+                       S.plan.ldlTarget=S.targets.ldl; }
       closeSheet(); save(); render(); toast('נשמר'); break;}
     case 'setMe': sheetSettings('me'); break;
     case 'setEvent': sheetSettings('event'); break;
