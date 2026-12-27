@@ -157,7 +157,7 @@ header{display:flex;align-items:flex-start;justify-content:space-between;padding
 .water-btn{height:36px;padding:0 16px;border-radius:999px;background:var(--surface);
   border:1px solid var(--z2-line);color:var(--ink);font-size:13px;font-weight:600}
 .linkrow{display:flex;flex-wrap:wrap;gap:16px;margin-top:16px}
-.linkrow button{font-size:13px;font-weight:600;color:var(--z2-ink);min-height:30px}
+.linkrow button{font-size:13px;font-weight:600;color:var(--z2-ink);min-height:44px;padding-inline:4px}
 
 .dock{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:430px;
   padding:0 16px calc(env(safe-area-inset-bottom,0px) + 8px);z-index:40;
@@ -208,6 +208,9 @@ header{display:flex;align-items:flex-start;justify-content:space-between;padding
 .due-r{display:flex;align-items:center;gap:12px;padding:12px 4px;border-top:1px solid var(--line)}
 .due-r>div:first-child{flex:1;min-width:0}
 .pill.unset{opacity:.7}
+.hd-wake{background:none;border:none;padding:8px 0;font:inherit;color:inherit;min-height:44px;cursor:pointer;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
+.pill-icon.flag{color:var(--st-flag)}
+.pill-icon.flag:active{transform:scale(.94)}
 .age{font-size:10.5px;color:var(--ink-3);margin-inline-start:6px;white-space:nowrap}
 .stp.ok{opacity:.62}
 .stp.nxt{box-shadow:0 0 0 1.5px var(--st-flag) inset}
@@ -250,7 +253,7 @@ header{display:flex;align-items:flex-start;justify-content:space-between;padding
 .k{font-size:15px}
 .v2{font-size:14px;color:var(--ink-2)}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
-.chip{min-height:40px;padding:8px 16px;border-radius:999px;border:1px solid var(--line);
+.chip{min-height:44px;padding:8px 16px;border-radius:999px;border:1px solid var(--line);
   font-size:14px;background:var(--surface)}
 .chip.on{background:var(--z2);border-color:var(--z2-ink);color:var(--z2-ink);font-weight:600}
 .chip.sym.on{background:var(--z3);border-color:var(--terra-deep);color:var(--terra-deep)}
@@ -279,7 +282,7 @@ input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px soli
 .door-tabs{position:sticky;top:0;z-index:2;background:var(--surface)}
 .seg,.seg2{display:flex;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-s);
   padding:4px;gap:4px;margin-bottom:16px}
-.seg button,.seg2 button{flex:1;min-height:38px;border-radius:10px;font-size:13.5px;font-weight:600;color:var(--ink-2)}
+.seg button,.seg2 button{flex:1;min-height:44px;border-radius:10px;font-size:13.5px;font-weight:600;color:var(--ink-2)}
 .seg button.on,.seg2 button.on{background:var(--z1);color:var(--ink);font-weight:700}
 .pager{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
 .pager .t{font-size:15.5px;font-weight:700}
@@ -575,7 +578,6 @@ function clearanceMissing(){
 /* A constraint is something that overrides the plan while it is in force.
    It has an end, which is what makes it different from the plan itself. */
 function activeConstraints(){ return (S.plan.constraints||[]).filter(c=>!c.endedOn); }
-function constraintBy(id){ return activeConstraints().find(c=>c.id===id)||null; }
 function hrCeiling(){
   const c=activeConstraints().map(c=>c.hrCeiling).filter(v=>v!=null);
   return c.length?Math.min(...c):null;
@@ -1357,11 +1359,6 @@ const LAB_RANGE={ldl:[5,600],hdl:[5,200],tg:[10,2000],chol:[40,800],
   alt:[1,2000],ast:[1,2000],ggt:[1,2000],alp:[10,1000],
   crp:[0,400],a1c:[2.5,20],glu:[20,800],tsh:[0.01,150],
   cr:[0.1,15],plt:[5,1500],vitd:[1,200],b12:[20,3000]};
-function badFields(){
-  /* collects every complaint so a form says all of them at once, rather than
-     one per attempt */
-  return [];
-}
 function checkNum(key,v,rangeTable){
   if(v===''||v==null) return null;
   const n=+v;
@@ -1442,7 +1439,7 @@ const DEFAULT={
   avoid:[],
   targets:{},
   days:{}, labs:[], demo:false, theme:'auto', plan:null,
-  foods:[], foodOff:[], fav:[], menu:{}, weekPlan:null, timeline:false, pantry:{}, sync:{url:'',key:'',sheet:'',last:'',counts:null}
+  foods:[], foodOff:[], fav:[], menu:{}, weekPlan:null, pantry:{}, sync:{url:'',key:'',sheet:'',last:'',counts:null}
 };
 /* A state saved before these fields existed must gain them, or every rule that
    reads them throws on the first render after an update. */
@@ -1727,13 +1724,6 @@ function currentAnchor(d){
   if(pending.length) return pending[0];
   return a[a.length-1];
 }
-function activeAnchor(d){
-  if(d!==today()) return null;
-  const now=new Date().getHours()*60+new Date().getMinutes();
-  const a=anchors(d); let cur=a[0];
-  for(const an of a){ if(now>=an.t-30) cur=an; }
-  return cur;
-}
 /* A red flag stays on screen for 48 hours. One raised at 23:50 used to
    disappear at midnight, which is when it mattered most. */
 function hasRed(d){
@@ -1861,11 +1851,6 @@ function labGoal(k){
 }
 /* Who set a target, so the screen can say so and so nothing silently
    recalculates over a clinician's number. */
-function goalSource(k){
-  const map={ldl:'ldl'};
-  const r=map[k]?rx(map[k]):null;
-  return r?`${r.who}${r.name?', '+r.name:''}${r.date?', '+heFull(r.date):''}`:null;
-}
 const GOAL_WHY={
   ldl:'מתחת ל-100 הוא יעד המניעה הראשונית בסיכון נמוך עד בינוני. בסיכון גבוה היעד 70, ואחרי אירוע טרשתי 55.',
   alt:'הסף לפי ACG הוא 33 לגברים ו-25 לנשים, נמוך מ-40 שרוב המעבדות עדיין מדפיסות.',
@@ -2110,7 +2095,7 @@ function lastMetric(k){
 }
 
 /* ---------- views ---------- */
-let view='today', weekOff=0, monthOff=0, arcRange=30, arcRes='day';
+let view='today', weekOff=0, monthOff=0;
 
 function render(){
   const d=today(), x=day(d), now=new Date();
@@ -2119,7 +2104,14 @@ function render(){
     view==='visit'?'פגישה':view==='history'?'תיק רפואי':'ארכיון');
   const since=(typeof monthsSinceEvent==='function')?monthsSinceEvent():null;
   const tplus=since==null?'':' · שבוע '+(Math.floor(since*30.44/7)+1);
-  $('#hdSub').textContent=view==='today'?(x.wake||S.profile.wakeDefault)+' יקיצה'+tplus:'';
+  /* The waking time sets every anchor in the day, and there was no way to
+     correct it on a day he woke at another hour. */
+  /* The waking time sets every anchor in the day, and there was no way to
+     correct it on a day he woke at another hour. */
+  const hs=$('#hdSub');
+  hs.innerHTML = view==='today'
+    ? `<button class="hd-wake" data-act="editWake">${x.wake||S.profile.wakeDefault} יקיצה${tplus}</button>`
+    : '';
   const p=$('#hdPill'); const dk=S.directive.kind;
   p.textContent = dk==='unset'?'לא הוגדר' : dk==='rest'?'מנוחה' : S.directive.text;
   p.className='pill'+(dk==='rest'?' rest':'')+(dk==='unset'?' unset':'');
@@ -2131,7 +2123,8 @@ function render(){
   dv.innerHTML = view==='today'?`<div class="voice-pill">
     <button class="pill-icon" id="mic" aria-label="הקלטה">${ic('mic')}</button>
     <input id="noteIn" placeholder="הערה קולית או קצרה...">
-    <button class="pill-icon send" data-act="note" aria-label="שליחה">${ic('send')}</button></div>`:'';
+    <button class="pill-icon send" data-act="note" aria-label="שליחה">${ic('send')}</button>
+    <button class="pill-icon flag" data-act="quick" aria-label="דיווח על תסמין">${ic('heart')}</button></div>`:'';
   app.innerHTML = view==='today'?vToday()
     :view==='visit'?(intakeOpen?(intakeShow?intakePicture():vIntake())
       :(!setupShow&&setupState().complete
@@ -2988,7 +2981,7 @@ function vVisit(){
       <div style="padding:12px 0;border-bottom:1px solid var(--z3-line)">
         <div style="font-size:15.5px;font-weight:700;line-height:1.3">${d.title}</div>
         <div class="anchor-sub" style="margin-top:4px">${d.why}</div>
-        <button data-act="visitVeto" data-i="${i}" style="font-size:13px;color:var(--z3-ink);min-height:38px;text-decoration:underline">${(v.veto||[]).includes(i)?'בוטל, החזר':'זה לא יעבוד לי'}</button>
+        <button data-act="visitVeto" data-i="${i}" style="font-size:13px;color:var(--z3-ink);min-height:44px;padding-inline:4px;text-decoration:underline">${(v.veto||[]).includes(i)?'בוטל, החזר':'זה לא יעבוד לי'}</button>
       </div>`).join(''):'<div class="sub">שום דבר לא חרג מספיק כדי לשנות את התוכנית. זו תשובה טובה.</div>'}
     <button class="btn btn-terra" data-act="visitClose" style="width:100%;margin-top:16px">זה מה שנעשה</button>
   </div>`;
@@ -3098,21 +3091,6 @@ function fib4(){
   return round((age*+ast)/(+plt*Math.sqrt(+alt)),2);
 }
 
-function aggregate(ds,res){
-  if(res==='day') return ds.map(d=>{const x=S.days[d];
-    return {d,rhr:x?.metrics?.rhr??null,sleep:x?.metrics?.sleep??null,water:x?.water??null,sym:x?.symptoms?.length||0};});
-  const size=res==='week'?7:30, out=[];
-  for(let i=0;i<ds.length;i+=size){
-    const chunk=ds.slice(i,i+size);
-    const g=k=>chunk.map(d=>S.days[d]?.metrics?.[k]).filter(v=>v!=null);
-    out.push({d:chunk[0],
-      rhr:g('rhr').length?round(avg(g('rhr')),1):null,
-      sleep:g('sleep').length?round(avg(g('sleep')),1):null,
-      water:(()=>{const w=chunk.map(d=>S.days[d]?.water).filter(v=>v);return w.length?round(avg(w)):null;})(),
-      sym:chunk.reduce((a,d)=>a+(S.days[d]?.symptoms?.length||0),0)});
-  }
-  return out;
-}
 
 /* ---------- sheets ---------- */
 function sheetQuick(){
@@ -3398,7 +3376,9 @@ function vIntake(){
     }).join('');
     const srcN=(v.sources||[]).length;
     return `<div class="card z-measure">
-      <div class="z-head">${ic('heart')}פגישת היכרות</div>
+      <div class="z-head" style="justify-content:space-between;width:100%">
+        <span style="display:inline-flex;align-items:center;gap:8px">${ic('heart')}פגישת היכרות</span>
+        ${setupState().complete?'':`<button class="btn sm btn-soft" data-act="setupBack">חזרה להקמה</button>`}</div>
       <div class="anchor-title">עוד לא נפגשנו</div>
       <div class="anchor-sub" style="margin-top:6px">שלושה אנשי מקצוע, כל אחד שואל על התחום שלו. אפשר לעצור באמצע ולחזור, והתשובות נשמרות תוך כדי. אחרי זה אני מרכיב את התמונה המלאה, וזה החלק שאף אחד מהם לא עושה לבד.</div>
       <div style="margin-top:16px">${rows}</div>
@@ -3440,7 +3420,7 @@ function sheetSources(){
       <div class="row"><div class="k">${x.who}${x.name?' · '+x.name:''}</div>
         <div class="v2 ltr">${x.date?heShort(x.date):''}</div></div>
       <div class="anchor-sub" style="margin-top:6px;white-space:pre-wrap">${x.text}</div>
-      <button data-act="delSrc" data-i="${i}" style="color:var(--red);font-size:13px;min-height:38px">הסר</button>
+      <button data-act="delSrc" data-i="${i}" style="color:var(--red);font-size:13px;min-height:44px;padding-inline:4px">הסר</button>
     </div>`).join('')||'<div class="empty">עוד לא הוזן שום סיכום.</div>'}
     <div class="lbl">מי</div>
     <select id="srcWho">${PRO_KINDS.map(k=>`<option>${k}</option>`).join('')}</select>
@@ -3754,10 +3734,10 @@ function zoneFood(){
       </div>
       ${taken.map(a=>`<div class="list-row"><div><div class="k">${a.n}</div>
         <div class="hint" style="margin-top:2px"><span class="ltr">${a.kcal}</span> קל׳${a.tag?' · '+a.tag:''}</div></div>
-        <button class="btn sm btn-sage" data-act="addon" data-a="${a.id}">נלקח</button></div>`).join('')}
+        <button class="btn sm btn-sage" data-act="addon" data-a="${a.id}">אכלתי</button></div>`).join('')}
       ${gf.items.map(a=>`<div class="list-row"><div><div class="k">${a.n}</div>
         <div class="hint" style="margin-top:2px"><span class="ltr">${a.kcal}</span> קל׳${a.fib?' · '+a.fib+' גרם סיבים':''}${a.tag?' · '+a.tag:''}</div></div>
-        <button class="btn sm" data-act="addon" data-a="${a.id}">לקחתי</button></div>`).join('')}
+        <button class="btn sm" data-act="addon" data-a="${a.id}">הוספתי</button></div>`).join('')}
       ${gf.short?`<div class="hint">נשאר פער פתוח. שווה להעלות את זה בפגישה.</div>`:''}`;})()}
 
     <div class="sec">מים · <span class="ltr">${(x.water/1000).toFixed(1)}</span> מתוך ${(WATER_ML/1000).toFixed(1)} ליטר</div>
@@ -3883,7 +3863,7 @@ function zoneData(){
   };
 
   const now=`
-    ${doorAct([['editMetrics','הזן מדידה'],['addLab','הזן בדיקת דם']])}
+    ${doorAct([['editMetrics','הזן מדידה'],['addLab','הזן בדיקת דם'],['quick','דיווח על תסמין']])}
     <div class="sec">היום</div>
     <div class="grid3">
       <div class="stat"><div class="v">${m.rhr!=null?`<span class="ltr">${m.rhr}</span>`:'<span class="nodata">אין נתונים</span>'}</div><div class="l">דופק מנוחה</div></div>
@@ -4670,12 +4650,6 @@ $('#btnTheme').onclick=()=>{
 async function act(ds,el){
   const d=today(), x=day(d);
   switch(ds.act){
-    case 'med':{
-      const was=x.meds[ds.id];
-      if(was) delete x.meds[ds.id]; else x.meds[ds.id]=new Date().toTimeString().slice(0,5);
-      save(); render();
-      if(!was) toast('סומן',()=>{delete x.meds[ds.id];});
-      break;}
     case 'meal':{
       const prev=x.meals[ds.slot];
       // remember what was offered, so a skip teaches the plan something
@@ -4948,10 +4922,6 @@ async function act(ds,el){
       break;}
     case 'saveSheet': S.sync.sheet=$('#qS').value.trim(); save(); toast('נשמר'); break;
     case 'sheetSync': if($('#qS')) S.sync.sheet=$('#qS').value.trim(); save(); sheetSync(); break;
-    case 'saveSync': S.sync.url=$('#qU').value.trim(); S.sync.key=$('#qK').value.trim();
-      save(); toast('נשמר'); break;
-    case 'syncNow': S.sync.url=$('#qU')?$('#qU').value.trim():S.sync.url;
-      S.sync.key=$('#qK')?$('#qK').value.trim():S.sync.key; save(); syncNow(); break;
     case 'pasteWatch': sheetPasteWatch(); break;
     case 'importWatch':{
       let n=0;
@@ -5006,7 +4976,6 @@ async function act(ds,el){
       const taken=[]; liveMeds().filter(m2=>m2.slot===ds.slot).forEach(m2=>{ if(!x.meds[m2.id]){ x.meds[m2.id]=new Date().toTimeString().slice(0,5); taken.push(m2.id);} });
       save(); render(); toast('נרשם',()=>taken.forEach(id=>delete x.meds[id])); break;}
     case 'medsLater': toast('נזכיר בכרטיס הבא'); break;
-    case 'tl': S.timeline=!S.timeline; save(); render(); break;
     case 'quick': sheetQuick(); break;
     case 'saveQuick':{
       const tn=new Date().toTimeString().slice(0,5);
@@ -5091,27 +5060,7 @@ async function act(ds,el){
       break;}
     case 'wk': weekOff=Math.max(0,weekOff+(+ds.v)); render(); break;
     case 'mo': monthOff=Math.max(0,monthOff+(+ds.v)); render(); break;
-    case 'arc': arcRange=+ds.v; render(); break;
-    case 'res': arcRes=ds.v; render(); break;
-    case 'jump':{ const dd=$('#jump').value; if(dd) openDay(dd); break;}
-    case 'demo': loadDemo(); break;
-    case 'cleardemo': clearDemo(); break;
   }
-}
-function openDay(dd){
-  const x=S.days[dd];
-  openSheet(`<h3>${HE_D[new Date(dd+'T12:00').getDay()]}, ${heShort(dd)}</h3>
-   ${!x?'<div class="empty">אין נתונים ליום הזה</div>':`
-   <div class="lbl">נמדד</div>
-   <div class="grid3"><div class="stat"><div class="v">${x.metrics.rhr??NA}</div><div class="l">דופק מנוחה</div></div>
-    <div class="stat"><div class="v">${x.metrics.sleep??NA}</div><div class="l">שינה</div></div>
-    <div class="stat"><div class="v">${x.metrics.steps??NA}</div><div class="l">צעדים</div></div></div>
-   <div class="lbl">אוכל</div>
-   ${['breakfast','lunch','dinner'].map(s=>`<div class="list-row"><div class="k">${s==='breakfast'?'בוקר':s==='lunch'?'צהריים':'ערב'}</div>
-     <div class="v2">${x.meals[s]==='ate'?'אכלתי':x.meals[s]==='skipped'?'דילגתי':x.meals[s]==='changed'?'שיניתי':NA}</div></div>`).join('')}
-   <div class="list-row"><div class="k">מים</div><div class="v2">${(x.water/1000).toFixed(1)}L</div></div>
-   ${x.symptoms.length?`<div class="lbl">תסמינים</div>${x.symptoms.map(s=>`<div class="list-row"><div class="k">${s.n}</div><div class="v2">${s.t}</div></div>`).join('')}`:''}
-   ${x.notes.length?`<div class="lbl">הערות</div>${x.notes.map(n=>`<div class="list-row"><div class="k" style="font-weight:400">${n.txt}</div><div class="v2">${n.t}</div></div>`).join('')}`:''}`}`);
 }
 
 /* local note parsing, no network */
