@@ -207,6 +207,7 @@ header{display:flex;align-items:flex-start;justify-content:space-between;padding
 .due-more>summary::-webkit-details-marker{display:none}
 .due-r{display:flex;align-items:center;gap:12px;padding:12px 4px;border-top:1px solid var(--line)}
 .due-r>div:first-child{flex:1;min-width:0}
+.pill.unset{opacity:.7}
 .age{font-size:10.5px;color:var(--ink-3);margin-inline-start:6px;white-space:nowrap}
 .stp.ok{opacity:.62}
 .stp.nxt{box-shadow:0 0 0 1.5px var(--st-flag) inset}
@@ -572,7 +573,14 @@ function hrCeiling(){
   const c=activeConstraints().map(c=>c.hrCeiling).filter(v=>v!=null);
   return c.length?Math.min(...c):null;
 }
-function exertionBlocked(){ return activeConstraints().some(c=>c.noExertion); }
+function exertionBlocked(){
+  /* Nothing known is a reason not to propose training, and it is not a
+     doctor's order: the two read differently on screen and must not be the
+     same state underneath. */
+  if(S.directive && S.directive.kind==='unset') return true;
+  return activeConstraints().some(c=>c.noExertion);
+}
+function directiveUnset(){ return !S.directive || S.directive.kind==='unset'; }
 
 /* ---------- the person's own numbers ---------- */
 function lastLab(k){
@@ -585,6 +593,30 @@ function latestMetric(k,within){
   return null;
 }
 const bodyKg=()=>latestMetric('weight')?.v ?? null;
+/* Height was being asked for and read by nothing. These are the two things it
+   is actually for. */
+function bmi(){
+  const kg=bodyKg(), ht=S.profile&&S.profile.height;
+  if(kg==null||!ht) return null;
+  return +(kg/Math.pow(ht/100,2)).toFixed(1);
+}
+function bmiBand(v){
+  if(v==null) return null;
+  return v<18.5?'תת-משקל':v<25?'בטווח':v<30?'עודף משקל':v<35?'השמנה דרגה 1':v<40?'השמנה דרגה 2':'השמנה דרגה 3';
+}
+/* Kidney function from the creatinine he already enters: CKD-EPI 2021, the
+   race-free equation. It decides which medicines and which contrast studies
+   are safe, so a letter to a doctor that leaves it out is less useful. */
+function egfr(){
+  const cr=lastLab('cre'), sex=S.profile&&S.profile.sex;
+  const age=S.profile&&S.profile.birthYear?(new Date().getFullYear()-S.profile.birthYear):null;
+  if(!cr||!sex||age==null) return null;
+  const c=cr.v, f=sex==='f';
+  const k=f?0.7:0.9, ex=f?-0.241:-0.302;
+  const v=142*Math.pow(Math.min(c/k,1),ex)*Math.pow(Math.max(c/k,1),-1.200)
+          *Math.pow(0.9938,age)*(f?1.012:1);
+  return Math.round(v);
+}
 function earliestWeight(){
   const ds=Object.keys(S.days).sort();
   for(const d of ds){ const v=S.days[d]?.metrics?.weight; if(v!=null) return v; }
@@ -625,10 +657,19 @@ function energyTarget(){
             src:'ההוצאה הקלורית שהשעון מדד, חציון שבועיים',
             held:exertionBlocked()&&needsWeightLoss()});
   }
+  const ht=S.profile&&S.profile.height, sex=S.profile&&S.profile.sex;
+  const age=S.profile&&S.profile.birthYear?(new Date().getFullYear()-S.profile.birthYear):null;
   let rest=null, src='';
   if(bmr){ rest=bmr; src='חילוף חומרים בסיסי שנמדד בשעון'; }
   else if(kg!=null && fat!=null){ rest=370+21.6*(kg*(1-fat/100)); src='נוסחת Katch-McArdle לפי משקל ואחוז שומן מה-BIA'; }
-  else if(kg!=null){ rest=10*kg+625; src='הערכה גסה לפי משקל בלבד, בלי גובה'; }
+  /* Mifflin-St Jeor needs weight, height, age and sex, and all four are now
+     asked for. It is the formula the height was being collected for and was
+     never used in: a field nobody reads should either be read or not asked. */
+  else if(kg!=null && ht!=null && age!=null && sex){
+    rest=Math.round(10*kg + 6.25*ht - 5*age + (sex==='m'?5:-161));
+    src='נוסחת Mifflin-St Jeor לפי משקל, גובה, גיל ומין'; }
+  else if(kg!=null){ rest=10*kg+625;
+    src='הערכה גסה לפי משקל בלבד. השלם גובה, שנת לידה ומין ואחשב מדויק יותר'; }
   if(rest==null) return _cap(null);
   const pal = exertionBlocked()?1.3:1.45;          // resting at home vs an ordinary working week
   const maint=Math.round(rest*pal);
@@ -676,10 +717,18 @@ function deriveTargets(){
   /* fibre, and the soluble part that actually moves LDL.
      Israel's health ministry sets 38 g for men aged 19 to 50 and 30 g from 50. */
   const age=S.profile.birthYear?(new Date().getFullYear()-S.profile.birthYear):null;
-  const fibGoal = age==null?30:(age<50?38:30);
+  const sex=S.profile.sex;
+  /* The table differs by sex as well as by age: 38 g for men 19 to 50 and 30 g
+     from 50, 25 g for women 19 to 50 and 21 g from 50. Without a sex the
+     higher figure is wrong for half the people who could use this, so it says
+     what is missing instead of assuming. */
+  const FIB={m:[38,30], f:[25,21]};
+  const fibGoal = (sex&&age!=null)?FIB[sex][age<50?0:1] : (age!=null?(age<50?30:25):30);
+  const sexN = sex==='f'?'לאישה':sex==='m'?'לגבר':null;
   add('fiber','סיבים',fibGoal,'גרם',
-    age==null?'שלושים גרם ליום כברירת מחדל. הזן שנת לידה ואדייק לפי טבלת משרד הבריאות.'
-             :`משרד הבריאות קובע ${fibGoal} גרם לגבר בן ${age}. מתחת לזה גם הכולסטרול וגם הכבד נפגעים.`);
+    (sex&&age!=null)
+      ? `משרד הבריאות קובע ${fibGoal} גרם ${sexN} ${sex==='f'?'בת':'בן'} ${age}. מתחת לזה גם הכולסטרול וגם הכבד נפגעים.`
+      : `${fibGoal} גרם ליום כברירת מחדל זהירה. ${!sex?'חסר מין':''}${!sex&&age==null?' ו':''}${age==null?'חסרה שנת לידה':''}, ולכן זה לא היעד שלך אלא הערכה.`);
   if(ldl && ldl.v>=labGoal('ldl'))
     add('solfib','מתוכם סיבים מסיסים',10,'גרם',
       `שיבולת שועל, שעורה, קטניות, תפוח. עשרה גרם ביום מורידים LDL בכמה אחוזים בפני עצמם.`,true);
@@ -696,7 +745,15 @@ function deriveTargets(){
   /* sodium: the Israeli figure, not the American one. There used to be three
      different numbers in this file. */
   {const r=rx('sodium');
+   const htn=(S.profile.conditions||[]).includes('htn');
+   const bp=medianMetric('sys',21);
+   const high=htn || (bp!=null && bp>=135);
    if(r) add('sodium','נתרן',r.v,'מ"ג',`נקבע על ידי ${r.who}${r.name?', '+r.name:''}. זה גובר על התקרה הכללית.`);
+   /* A general ceiling of 2400 was applied to everyone, including people who
+      had told the app they have high blood pressure. */
+   else if(high) add('sodium','נתרן',2000,'מ"ג',
+     htn?'יתר לחץ דם ידוע, ולכן התקרה מהודקת מ-2400 ל-2000. איגודי הלב מבקשים לשאוף אף נמוך יותר.'
+        :`ממוצע הלחץ העליון שלך ${Math.round(bp)}, ולכן התקרה מהודקת מ-2400 ל-2000.`);
    else add('sodium','נתרן',NA_DAY,'מ"ג',`משרד הבריאות קובע עד ${NA_DAY} מ"ג ליום, בערך כפית מלח.`);}
 
   /* protein: enough to keep muscle while the weight comes down */
@@ -1321,12 +1378,12 @@ function refuse(errs){
 function calib(){
   const haveLab=(S.labs||[]).length>0;
   const haveWeight=medianMetric('weight',60)!=null;
-  const haveAge=!!(S.profile&&S.profile.birthYear);
+  const haveAge=!!(S.profile&&S.profile.birthYear&&S.profile.sex);
   const haveIntake=!!(S.intake&&S.intake.done);
   const miss=[];
   if(!haveLab)    miss.push(['בדיקת דם','addLab']);
   if(!haveWeight) miss.push(['משקל','editMetrics']);
-  if(!haveAge)    miss.push(['שנת לידה','setEmerg']);
+  if(!haveAge)    miss.push(['שנת לידה ומין','setEmerg']);
   /* The intake sharpens the plan but does not make its numbers generic: with a
      blood panel, a weight and a year of birth the targets are already his, so a
      missing intake is a prompt of its own and not a warning on every number. */
@@ -1360,11 +1417,13 @@ function remaining(d){
 
 /* ---------- state ---------- */
 const DEFAULT={
-  profile:{birthYear:null, wakeDefault:'06:45', emergency:'', conditions:[], height:null},
-  directive:{kind:'rest', text:'מנוחה מוחלטת, ללא פעילות', hrCeiling:null, maxMin:0,
-             setOn:iso(new Date()), source:'הוראת הרופא', review:''},
-  goalsText:'חיזוק שרירי ליבה ושיפור המדדים בבדיקות הדם',
-  avoid:['אשכוליות ומיץ אשכוליות'],
+  profile:{birthYear:null, sex:null, wakeDefault:'06:45', emergency:'', conditions:[], height:null},
+  /* 'unset' is not 'rest': an app that has been told nothing must not invent
+     either a permission or a prohibition. It says it does not know. */
+  directive:{kind:'unset', text:'', hrCeiling:null, maxMin:0,
+             setOn:null, source:'', review:''},
+  goalsText:'',
+  avoid:[],
   targets:{},
   days:{}, labs:[], demo:false, theme:'auto', plan:null,
   foods:[], foodOff:[], fav:[], menu:{}, weekPlan:null, timeline:false, pantry:{}, sync:{url:'',key:'',sheet:'',last:'',counts:null}
@@ -1398,7 +1457,8 @@ function migratePlan(){
     S.plan=JSON.parse(JSON.stringify(PLAN_DEFAULT));
     S.plan.started=iso(new Date());
     const d=S.directive;
-    if(d && d.kind==='rest'){
+    /* Only a declared event creates the restriction. */
+    if(d && d.kind==='rest' && d.text){
       S.plan.constraints=[{id:'cardiac', n:'התאוששות לבבית',
         hrCeiling:d.hrCeiling??70, noExertion:true,
         setOn:d.setOn||iso(new Date()), source:d.source||'הוראת הרופא',
@@ -1763,8 +1823,13 @@ function applySources(){
   if(hr && S.directive) S.directive.hrCeiling=hr.v;
 }
 
+/* Two of these differ by sex: the ACG upper limit for ALT is 33 for men and
+   25 for women, and the HDL floor is 40 and 50. */
+const LAB_GOAL_SEX={alt:{m:33,f:25}, hdl:{m:40,f:50}};
 function labGoal(k){
   if(k==='ldl'){ const r=rx('ldl'); if(r) return r.v; }
+  const sx=S.profile&&S.profile.sex;
+  if(sx && LAB_GOAL_SEX[k]) return LAB_GOAL_SEX[k][sx];
   if(k==='ldl' && S.plan && S.plan.ldlTarget) return S.plan.ldlTarget;
   return LAB_GOAL[k];
 }
@@ -1777,7 +1842,7 @@ function goalSource(k){
 }
 const GOAL_WHY={
   ldl:'מתחת ל-100 הוא יעד המניעה הראשונית בסיכון נמוך עד בינוני. בסיכון גבוה היעד 70, ואחרי אירוע טרשתי 55.',
-  alt:'33 הוא הסף לגברים לפי ACG, נמוך מ-40 שרוב המעבדות עדיין מדפיסות.',
+  alt:'הסף לפי ACG הוא 33 לגברים ו-25 לנשים, נמוך מ-40 שרוב המעבדות עדיין מדפיסות.',
   tg:'מתחת ל-150 הוא הטווח התקין המקובל.',
   a1c:'מתחת ל-5.7% הוא הטווח התקין, מעליו טרום-סוכרת.',
   tsh:'הטווח המקובל 0.4 עד 4. המספר כאן הוא הגבול העליון בלבד.'};
@@ -2029,8 +2094,9 @@ function render(){
   const since=(typeof monthsSinceEvent==='function')?monthsSinceEvent():null;
   const tplus=since==null?'':' · שבוע '+(Math.floor(since*30.44/7)+1);
   $('#hdSub').textContent=view==='today'?(x.wake||S.profile.wakeDefault)+' יקיצה'+tplus:'';
-  const p=$('#hdPill'); p.textContent=S.directive.kind==='rest'?'מנוחה':S.directive.text;
-  p.className='pill'+(S.directive.kind==='rest'?' rest':'');
+  const p=$('#hdPill'); const dk=S.directive.kind;
+  p.textContent = dk==='unset'?'לא הוגדר' : dk==='rest'?'מנוחה' : S.directive.text;
+  p.className='pill'+(dk==='rest'?' rest':'')+(dk==='unset'?' unset':'');
   const autoDark=now.getHours()>=17||now.getHours()<6;
   document.body.classList.toggle('dark', S.theme==='dark'||(S.theme==='auto'&&autoDark));
   document.querySelectorAll('.nv').forEach(b=>b.classList.toggle('on',b.dataset.v===view));
@@ -2214,6 +2280,18 @@ function vToday(){
         <button class="btn btn-sage" data-act="medsTake" data-slot="${cur.slot}">לקחתי</button>
         <button class="btn btn-soft" data-act="medsLater">אחר כך</button></div>`:
         `<div class="anchor-sub" style="margin-top:12px;font-weight:600;color:var(--z2-ink)">נלקח</div>`}`;
+  } else if(!calib().ok){
+    /* Before anything is known, a named dish with its grams reads as advice
+       for this person, and it is not. The bank is a cookbook until the record
+       exists, so the card says what it is waiting for instead. */
+    const c=calib();
+    h+=`<div class="anchor-title">התוכנית עוד לא נבנתה</div>
+      <div class="anchor-sub">${[!c.haveLab?'בדיקת דם':null,!c.haveWeight?'משקל':null,!c.haveAge?'שנת לידה ומין':null]
+        .filter(Boolean).join(', ')} עוד לא הוזנו, ולכן אין לי יעדים שלך להתאים אליהם תפריט.</div>
+      <div class="actions-row" style="margin-top:12px">
+        <button class="btn btn-sage" data-act="goVisit">להקמה</button>
+        <button class="btn btn-soft" data-act="bank">בנק הארוחות</button>
+      </div>`;
   } else {
     const key=cur.slot==='bridge'?cur.id:cur.slot;
     const f=pickFood(d,cur.slot), st=x.meals[key];
@@ -2361,10 +2439,10 @@ function visitQuestions(){
    cannot be ticked off by visiting it. */
 const SETUP=[
   {k:'who', n:'מי אתה', icon:'heart', zone:'z-measure',
-   why:'שנת לידה וגובה קובעות את יעד הסיבים ואת חישוב הקלוריות. בלעדיהן כל מספר באפליקציה הוא של אדם ממוצע.',
-   how:'בהגדרות, שני השדות הראשונים: שנת לידה וגובה.',
+   why:'שנת לידה, גובה ומין קובעים את יעד הסיבים, את חישוב הקלוריות ואת ערכי הייחוס של המעבדה. בלעדיהם כל מספר באפליקציה הוא של אדם ממוצע.',
+   how:'בהגדרות, שלושת השדות הראשונים: שנת לידה, גובה ומין.',
    act:'setEmerg', btn:'פתח הגדרות',
-   done:()=>!!(S.profile&&S.profile.birthYear&&S.profile.height)},
+   done:()=>!!(S.profile&&S.profile.birthYear&&S.profile.height&&S.profile.sex)},
 
   {k:'watch', n:'הנתונים מהשעון', icon:'footprints', zone:'z-measure',
    why:'משקל, אחוז שומן, דופק מנוחה ושינה. המשקל לבדו פותח את יעד החלבון ואת יעד הקלוריות.',
@@ -2606,37 +2684,93 @@ function vFile(){
   }
   return h;
 }
+/* What a clinician can read in the first minute of a short appointment:
+   who, the numbers, what is being taken, and what is off target. Codes, slot
+   names and second-person behavioural prose were taking up most of the length
+   and telling a doctor nothing. */
+const COND_HE={hypothyroid:'תת-פעילות של בלוטת התריס', masld:'כבד שומני',
+  hyperchol:'כולסטרול גבוה', htn:'יתר לחץ דם', dysglycemia:'סוכרת או טרום-סוכרת'};
+function medSlotHe(k){ return (MED_SLOTS.find(x=>x[0]===k)||[,k||''])[1]; }
 function fileText(){
   const L=[], p=S.profile||{};
-  L.push('תיק רפואי · מנטור בריאות');
-  L.push('נוצר '+heFull(today()));
-  if(p.birthYear) L.push('שנת לידה '+p.birthYear+(p.height?' · גובה '+p.height+' ס״מ':''));
-  const w=medianMetric('weight',60); if(w!=null) L.push('משקל '+w+' ק״ג');
-  const bp=lastMetric('sys'); if(bp!=null) L.push('לחץ דם '+bp+'/'+(lastMetric('dia')??'?'));
-  if((p.conditions||[]).length) L.push('רקע: '+p.conditions.join(', '));
+  const age=p.birthYear?(new Date().getFullYear()-p.birthYear):null;
+  L.push('סיכום למטפל · הופק מאפליקציה אישית, אינו רשומה רפואית');
+  L.push(heFull(today()));
+  L.push('');
+  L.push('פרטים');
+  L.push('  '+[age!=null?age+' שנים':null,
+                p.sex==='f'?'אישה':p.sex==='m'?'גבר':null,
+                p.height?p.height+' ס״מ':null].filter(Boolean).join(' · ')||'  לא הוזנו');
+  const w=bodyKg(), b=bmi();
+  if(w!=null) L.push('  משקל '+w+' ק״ג'+(b!=null?' · BMI '+b+' ('+bmiBand(b)+')':''));
+  const sy=lastMetric('sys'), di=lastMetric('dia');
+  if(sy!=null) L.push('  לחץ דם '+sy+'/'+(di??'?')+' (מדידה ביתית אחרונה)');
+  const bpAvg=medianMetric('sys',21);
+  if(bpAvg!=null) L.push('  ממוצע לחץ עליון 3 שבועות: '+Math.round(bpAvg));
+  const eg=egfr();
+  if(eg!=null) L.push('  eGFR מחושב (CKD-EPI 2021): '+eg+' mL/min/1.73m²');
+  if((p.conditions||[]).length) L.push('  רקע: '+p.conditions.map(c=>COND_HE[c]||c).join(', '));
+  if((p.familyHx||[]).length) L.push('  היסטוריה משפחתית: '+p.familyHx.join(', '));
+  if(p.drugAllergy) L.push('  אלרגיה לתרופות: '+p.drugAllergy);
+  if(p.supplements) L.push('  תוספים וללא מרשם: '+p.supplements);
+  if(p.surgeries) L.push('  ניתוחים ואשפוזים: '+p.surgeries);
+  if(p.drinksPerWeek) L.push('  אלכוהול: '+p.drinksPerWeek+' משקאות בשבוע');
   const ev=S.plan&&S.plan.event;
-  if(ev&&ev.date) L.push('אירוע: '+heFull(ev.date)+' · '+((SEVERITY[ev.severity]||{}).n||'לא סווג'));
+  if(ev&&ev.date) L.push('  אירוע: '+heFull(ev.date)+' · '+((SEVERITY[ev.severity]||{}).n||'לא סווג'));
   const miss=clearanceMissing();
-  L.push('בדיקות חזרה שחסרות: '+(miss.length?miss.join(', '):'אין'));
+  if(ev&&ev.date) L.push('  בדיקות חזרה שחסרות: '+(miss.length?miss.join(', '):'אין'));
   L.push('');
   L.push('תרופות');
   const live=liveMeds();
-  if(live.length) live.forEach(m=>L.push('  '+m.name+' '+(m.dose||'')+' · '+(slotName(m.slot)||'')));
+  if(live.length) live.forEach(m=>L.push('  '+m.name+(m.dose?' '+m.dose:'')+' · '+medSlotHe(m.slot)
+      +(m.from?' · מאז '+heFull(m.from):'')));
   else L.push('  אין');
+  const stopped=(S.meds||[]).filter(m=>m.to);
+  if(stopped.length){ L.push('  הופסקו:');
+    stopped.forEach(m=>L.push('    '+m.name+(m.to?' · עד '+heFull(m.to):''))); }
+  if((S.avoid||[]).length){ L.push(''); L.push('הימנעויות שנרשמו'); L.push('  '+S.avoid.join(', ')); }
   L.push('');
-  L.push('בדיקות דם');
-  const labs=[...(S.labs||[])].sort((a,b)=>a.date<b.date?1:-1).slice(0,4);
-  if(labs.length) labs.forEach(pn=>{
-    L.push('  '+heFull(pn.date));
-    ANALYTES.filter(a=>pn.vals[a.k]!=null).forEach(a=>L.push('    '+a.n+' '+pn.vals[a.k]+' '+(a.u||'')));
-  }); else L.push('  אין');
+  L.push('מעבדה');
+  const labs=[...(S.labs||[])].sort((a,b)=>a.date<b.date?1:-1).slice(0,3);
+  if(labs.length){
+    labs.forEach(pn=>{
+      L.push('  '+heFull(pn.date));
+      ANALYTES.filter(a=>pn.vals[a.k]!=null).forEach(a=>{
+        const g=labGoal(a.k);
+        /* A value outside its target is marked, so the eye finds it without
+           reading every line. */
+        const off=g!=null&&a.dir!=='flat'&&(a.dir==='down'?pn.vals[a.k]>g:pn.vals[a.k]<g);
+        L.push('    '+(off?'* ':'  ')+a.n+' '+pn.vals[a.k]+' '+(a.u||'')
+               +(g!=null&&a.dir!=='flat'?'   [יעד '+(a.dir==='down'?'≤':'≥')+g+']':''));
+      });
+    });
+    L.push('  (* מסומן מה שמחוץ ליעד)');
+  } else L.push('  אין');
+  const rxs=rxAll();
+  if(rxs.length){
+    L.push('');
+    L.push('הנחיות ממטפלים, כפי שהוזנו');
+    rxs.forEach(r=>{
+      const bits=[];
+      if(r.rx.ldl!=null) bits.push('יעד LDL '+r.rx.ldl);
+      if(r.rx.kcal!=null) bits.push('תקרת '+r.rx.kcal+' קק"ל');
+      if(r.rx.proPerKg!=null) bits.push('חלבון '+r.rx.proPerKg+' ג/ק"ג');
+      if(r.rx.sodium!=null) bits.push('נתרן עד '+r.rx.sodium);
+      if(r.rx.hrCeiling!=null) bits.push('תקרת דופק '+r.rx.hrCeiling);
+      if(r.rx.okMove) bits.push('אושר: '+r.rx.okMove);
+      if((r.rx.noMove||[]).length) bits.push('נאסר: '+r.rx.noMove.join(', '));
+      L.push('  '+r.who+(r.name?', '+r.name:'')+(r.date?', '+heFull(r.date):''));
+      if(bits.length) L.push('    '+bits.join(' · '));
+    });
+  }
+  const dir=S.directive;
   L.push('');
-  L.push('סיכומי פגישות');
-  (S.summaries||[]).slice(0,6).forEach(r=>{
-    L.push('  '+(SUM_KIND[r.kind]||'פגישה')+' · '+heFull(r.date));
-    r.findings.slice(0,6).forEach(f=>L.push('    '+f));
-  });
-  if(!(S.summaries||[]).length) L.push('  אין');
+  L.push('הנחיית פעילות בתוקף');
+  L.push('  '+(directiveUnset()?'לא נקבעה':(dir.text||'')+(dir.hrCeiling?' · תקרת דופק '+dir.hrCeiling:'')));
+  L.push('');
+  L.push('מועד הסיכום האחרון באפליקציה');
+  const last=(S.summaries||[])[0];
+  L.push('  '+(last?heFull(last.date)+' · '+(SUM_KIND[last.kind]||''):'אין'));
   return L.join('\n');
 }
 
@@ -2908,8 +3042,8 @@ function vMonth(){
       <div style="font-size:21px;font-weight:600">${mealsOk} מתוך 30</div>
       <div style="font-size:12px;color:var(--green-deep);margin-top:4px">ימים עם לפחות 2 ארוחות</div></div>
     <div class="zone z-move" style="margin:0"><div class="z-head">תנועה</div>
-      <div style="font-size:21px;font-weight:600">${S.directive.kind==='rest'?'מנוחה':ds.filter(d=>S.days[d]?.move==='done').length+' מתוך 30'}</div>
-      <div style="font-size:12px;color:var(--terra-deep);margin-top:4px">${S.directive.kind==='rest'?'לפי ההנחיה הפעילה':'ימים שבוצעו'}</div></div>
+      <div style="font-size:21px;font-weight:600">${S.directive.kind==='unset'?'—':S.directive.kind==='rest'?'מנוחה':ds.filter(d=>S.days[d]?.move==='done').length+' מתוך 30'}</div>
+      <div style="font-size:12px;color:var(--terra-deep);margin-top:4px">${S.directive.kind==='unset'?'אין הנחיה':S.directive.kind==='rest'?'לפי ההנחיה הפעילה':'ימים שבוצעו'}</div></div>
   </div>`;
 
   h+=`<div class="sec">בדיקות דם</div>`;
@@ -2967,12 +3101,59 @@ function sheetQuick(){
   <div class="btns" style="margin-top:16px"><button class="btn btn-sage" data-act="saveQuick" style="flex:1">שמור ליומן</button></div>`);
   document.querySelectorAll('#qc .chip,#qs .chip,#qr .chip').forEach(b=>b.onclick=()=>b.classList.toggle('on'));
 }
+/* The settings screen promised "warnings about combinations" and there were
+   none in the code. These are the handful that bear on what this app actually
+   does: what it puts on a plate, when it tells him to eat, and which lab value
+   it reads. They are flags to raise with a pharmacist, not clinical advice,
+   and each says so by naming what to do rather than what to conclude. */
+const MED_RULES=[
+  {a:THYROID_RE, b:/סידן|calcium|קלציום|ברזל|iron|פרו.?פרין|מגנזיום|magnesium|אומפרזול|omeprazole|אסומפרזול|מעכב משאבת|PPI/i,
+   t:'תרופת התריס וסידן, ברזל או מעכב חומצה',
+   why:'אלה מורידים את ספיגת התריס. ההפרדה המקובלת היא ארבע שעות לפחות. כדאי לוודא את סדר הנטילה מול הרוקח.'},
+  {a:STATIN_RE, b:/אשכולי|grapefruit/i,
+   t:'סטטין ואשכוליות',
+   why:'אשכוליות מעלה את רמת חלק מהסטטינים בדם. סימנתי את זה גם ברשימת ההימנעות.'},
+  {a:STATIN_RE, b:/פיברט|fibrate|פנופיברט|gemfibrozil|ג׳מפיברוזיל/i,
+   t:'סטטין ופיברט',
+   why:'השילוב מעלה את הסיכון לפגיעה בשריר. כאב שרירים חדש הוא סיבה להתקשר, לא להמתין.'},
+  {a:/וורפרין|warfarin|קומדין|coumadin/i, b:/ויטמין K|ירוקים|kale|תרד|spinach/i,
+   t:'וורפרין וירוקים עליים',
+   why:'ויטמין K משנה את ה-INR. העיקרון הוא כמות קבועה ולא הימנעות, וזה שייך לרופא המטפל.'},
+  {a:GLUC_RE, b:/אלכוהול|alcohol/i,
+   t:'תרופה לסוכר ואלכוהול',
+   why:'אלכוהול מגביר את הסיכון לירידת סוכר, ובמטפורמין גם לחמצת לקטית. שווה לשאול את הרופא מה מותר.'},
+];
+function medWarnings(){
+  const out=[], names=liveMeds().map(m=>m.name).join(' | ');
+  const avoid=(S.avoid||[]).join(' | ');
+  MED_RULES.forEach(r=>{
+    if(!r.a.test(names)) return;
+    if(r.b.test(names)||r.b.test(avoid)) out.push({t:r.t, why:r.why});
+  });
+  /* The same medicine twice under different names is the commonest real
+     hazard in a list a person keeps themselves. */
+  const slots={};
+  liveMeds().forEach(m=>{ const k=m.name.trim().toLowerCase();
+    slots[k]=(slots[k]||0)+1; });
+  Object.entries(slots).forEach(([k,n])=>{ if(n>1)
+    out.push({t:'אותה תרופה מופיעה פעמיים', why:`"${k}" רשומה ${n} פעמים. אם זה מינון מפוצל, רשום אותו כשורה אחת.`}); });
+  const da=S.profile&&S.profile.drugAllergy;
+  if(da && liveMeds().length)
+    out.push({t:'רשומה אצלך אלרגיה לתרופה', why:`"${da}". ודא מול הרוקח שאף אחת מהתרופות ברשימה לא נוגעת בזה.`});
+  if(liveMeds().length && !lastLab('cre'))
+    out.push({t:'אין תפקוד כליות במערכת', why:'הרבה מינונים נקבעים לפי תפקוד הכליות. אם יש לך קריאטינין בבדיקה האחרונה, שווה להזין אותו.'});
+  const eg=egfr();
+  if(eg!=null && eg<60 && liveMeds().length)
+    out.push({t:`eGFR מחושב ${eg}`, why:'מתחת ל-60 חלק מהמינונים דורשים התאמה. זה מספר להביא לרופא, לא לשנות לבד.'});
+  return out;
+}
+
 function sheetMeds(){
   openSheet(`<h3>התרופות שלי</h3>
     <div class="sub">נשמרות במכשיר שלך בלבד. הן לא נמצאות בקוד של האפליקציה, שהוא ציבורי.</div>
     ${MEDS.length?MEDS.map(m=>`<div class="list-row">
       <div><div class="k">${m.name}${m.to?' <span class="na">הופסקה</span>':''}</div>
-        <div class="v2">${(MED_SLOTS.find(x=>x[0]===m.slot)||[,''])[1]}${m.from?` · מ-${heShort(m.from)}`:''}${m.to?` · עד ${heShort(m.to)}`:''}</div></div>
+        <div class="v2">${m.dose?m.dose+' · ':''}${(MED_SLOTS.find(x=>x[0]===m.slot)||[,''])[1]}${m.from?` · מ-${heShort(m.from)}`:''}${m.to?` · עד ${heShort(m.to)}`:''}</div></div>
       <div style="display:flex;gap:8px">
         ${m.to?`<button data-act="resumeMed" data-id="${m.id}" style="font-size:13px;min-height:44px">חידשתי</button>`
               :`<button data-act="stopMed" data-id="${m.id}" style="font-size:13px;min-height:44px">הפסקתי</button>`}
@@ -2980,8 +3161,11 @@ function sheetMeds(){
       </div>
     </div>`).join(''):'<div class="empty">עוד לא הוזנו תרופות.<br>בלי זה כרטיס התרופות במסך היום יישאר ריק.</div>'}
     <div class="hint">"הפסקתי" שומר את התרופה בהיסטוריה ומכבה את הכללים שתלויים בה, במקום למחוק אותה.</div>
+    ${medWarnings().map(w=>`<div class="nodata"><div class="nodata-k">${w.t}</div>
+      <div class="nodata-v">${w.why}</div></div>`).join('')}
     <div class="lbl">הוספת תרופה</div>
     <input type="text" id="mdN" placeholder="שם התרופה">
+    <input type="text" id="mdD" style="margin-top:8px" placeholder="מינון, למשל 20 מ״ג">
     <select id="mdS" style="margin-top:8px">${MED_SLOTS.map(x=>`<option value="${x[0]}">${x[1]}</option>`).join('')}</select>
     <div class="btns"><button class="btn btn-sage" data-act="addMed" style="flex:1">הוסף</button></div>`);
 }
@@ -3087,6 +3271,12 @@ const INTAKE_CH=[
    {id:'work', t:'איך נראה שבוע העבודה שלך?', type:'text', ph:'שעות, נסיעות, תורנויות, לילות'},
    {id:'stress',t:'רמת הלחץ בדרך כלל?', a:['נמוכה','בינונית','גבוהה','מאוד גבוהה']},
    {id:'smoke',t:'עישון?', a:['מעולם לא','הפסקתי','מעשן']},
+   {id:'famhx',t:'מחלות לב, שבץ, סוכרת או סרטן אצל הורים או אחים?', type:'many',
+     a:['מחלת לב מוקדמת','שבץ','סוכרת','כולסטרול גבוה משפחתי','סרטן','אף אחת','לא ידוע']},
+   {id:'drugAllergy',t:'אלרגיה לתרופה כלשהי?', type:'text', ph:'שם התרופה ומה קרה, או "אין"'},
+   {id:'supps',t:'תוספי תזונה או תרופות ללא מרשם?', type:'text', ph:'ויטמינים, צמחים, משככי כאבים, או "אין"'},
+   {id:'surg',t:'ניתוחים, צנתורים או אשפוזים משמעותיים?', type:'text', ph:'מה ומתי, או "אין"'},
+   {id:'drinks',t:'כמה משקאות אלכוהוליים בשבוע, בממוצע?', a:['אף אחד','עד 3','4 עד 7','8 עד 14','יותר מ-14']},
    {id:'worry',t:'מה הכי מטריד אותך בבריאות שלך עכשיו?', type:'text'},
    {id:'want', t:'איפה תרצה להיות בעוד חצי שנה?', type:'text'}
   ]}
@@ -3112,11 +3302,23 @@ function intakeApply(){
     const add=String(a.allergy).split(/[\n,]/).map(s=>s.trim()).filter(Boolean);
     S.avoid=Array.from(new Set((S.avoid||[]).concat(add))); }
   if(a.wakeT) S.profile.wakeDefault=a.wakeT;
-  const map={'תת-פעילות של בלוטת התריס':'hypothyroid','כבד שומני':'masld','כולסטרול גבוה':'hyperchol'};
+  const map={'תת-פעילות של בלוטת התריס':'hypothyroid','כבד שומני':'masld',
+             'כולסטרול גבוה':'hyperchol','יתר לחץ דם':'htn','סוכרת או טרום סוכרת':'dysglycemia'};
   if(Array.isArray(a.cond)){
     const c=a.cond.map(x=>map[x]).filter(Boolean);
     if(c.length) S.profile.conditions=Array.from(new Set((S.profile.conditions||[]).concat(c)));
   }
+  /* A drug allergy is not a food to leave off the menu: it belongs with the
+     medicines, where a warning can use it. */
+  if(a.drugAllergy && !/^\s*(אין|לא)\s*$/.test(a.drugAllergy))
+    S.profile.drugAllergy=String(a.drugAllergy).trim();
+  if(a.supps && !/^\s*(אין|לא)\s*$/.test(a.supps)) S.profile.supplements=String(a.supps).trim();
+  if(a.surg && !/^\s*(אין|לא)\s*$/.test(a.surg)) S.profile.surgeries=String(a.surg).trim();
+  if(Array.isArray(a.famhx)){
+    const keep=a.famhx.filter(x=>x!=='אף אחת'&&x!=='לא ידוע');
+    if(keep.length) S.profile.familyHx=keep;
+  }
+  if(a.drinks) S.profile.drinksPerWeek=a.drinks;
   if(a.evDate){ S.plan.event=S.plan.event||{}; S.plan.event.date=a.evDate; }
   if(a.sev){ S.plan.event=S.plan.event||{}; S.plan.event.severity=a.sev==='קלה'?'mild':a.sev==='לא קלה'?'other':null; }
   save();
@@ -3578,13 +3780,19 @@ function zoneMove(){
     <div class="card" style="margin-bottom:12px">
       <div class="v2">מה מותר היום</div>
       <div class="k" style="font-size:16px;margin-top:4px">${
-        tr.state==='stopped'?'אין אימון היום':tr.state==='blocked'?'מנוחה לפי הנחיה':tr.state==='rest'?'יום מנוחה':(st?'שלב '+st.n+' · '+st.name:'אין שלב מתאים')}</div>
+        directiveUnset()?'עוד לא יודע':tr.state==='stopped'?'אין אימון היום':tr.state==='blocked'?'מנוחה לפי הנחיה':tr.state==='rest'?'יום מנוחה':(st?'שלב '+st.n+' · '+st.name:'אין שלב מתאים')}</div>
       <div class="v2" style="margin-top:4px;line-height:1.5">${tr.why}</div>
     </div>
     ${st&&tr.state!=='stopped'&&tr.state!=='blocked'?`<div class="sec">התרגילים של היום</div>
       ${st.ex.map(e=>`<div class="list-row"><div class="k">${e.n}</div><div class="v2">${e.dose}</div></div>`).join('')}`:''}
     <div class="sec">ההנחיה בתוקף</div>
-    ${c.length?c.map(y=>`<div class="list-row"><div><div class="k">${y.n}</div>
+    ${directiveUnset()?`<div class="nodata">
+        <div class="nodata-k">עוד לא נקבעה הנחיית פעילות</div>
+        <div class="nodata-v">לא אמרת לי מה הרופא שלך הרשה, ולכן אני לא מציע תנועה ולא קובע שאסור לך. זה לא איסור, זה חוסר מידע.</div>
+        <div class="nodata-b"><button class="btn sm" data-act="goVisit">להקמה</button>
+          <button class="btn sm" data-act="setDirective">הגדר הנחיה</button></div>
+      </div>`
+    :c.length?c.map(y=>`<div class="list-row"><div><div class="k">${y.n}</div>
       <div class="v2">מ-${heShort(y.setOn)} · ${y.source||''}${y.hrCeiling?' · תקרה '+y.hrCeiling:''}</div></div></div>`).join('')
       :'<div class="sub">אין אילוץ פעיל.</div>'}`;
 
@@ -3734,6 +3942,7 @@ function sheetDirective(){
   openSheet(`<h3>הנחיה חדשה</h3><div class="sub">מה הרופא אישר, במילים שלך. זה מה שקובע את כרטיס התנועה</div>
    <div class="lbl">מצב</div>
    <div class="chips" id="dk">
+     <button class="chip ${S.directive.kind==='unset'?'on':''}" data-k="unset">עוד לא נקבע</button>
      <button class="chip ${S.directive.kind==='rest'?'on':''}" data-k="rest">מנוחה מוחלטת</button>
      <button class="chip ${S.directive.kind==='light'?'on':''}" data-k="light">תנועה קלה</button>
      <button class="chip ${S.directive.kind==='full'?'on':''}" data-k="full">אימון מלא</button></div>
@@ -3749,9 +3958,9 @@ function sheetDirective(){
 function sheetLab(){
   openSheet(`<h3>בדיקת דם</h3><div class="sub">הזן רק את מה שיש בדף. ריק נשאר ריק</div>
    <div class="lbl">תאריך</div><input type="date" id="lD" value="${today()}">
-   ${['שומנים','כבד','דלקת','תריס','מטבולי','כליה'].map(g=>`<div class="lbl">${g}</div>
+   ${Array.from(new Set(ANALYTES.map(a=>a.g))).map(g=>`<div class="lbl">${g}</div>
      ${ANALYTES.filter(a=>a.g===g).map(a=>`<div class="list-row"><div class="k">${a.n} <span style="color:var(--ink-3);font-size:12px">${a.u}</span></div>
-       <input type="number" step="0.01" id="L_${a.k}" style="width:110px" placeholder="אין"></div>`).join('')}`).join('')}
+       <input type="number" inputmode="decimal" step="0.01" id="L_${a.k}" style="width:110px" placeholder="אין"></div>`).join('')}`).join('')}
    <div class="btns" style="margin-top:16px"><button class="btn btn-slate" data-act="saveLab" style="flex:1">שמור בדיקה</button></div>`);
 }
 function sheetTargets(){
@@ -4565,7 +4774,8 @@ async function act(ds,el){
     case 'addMed':{
       const n=$('#mdN').value.trim(); if(!n) break;
       if(liveMeds().some(m2=>m2.name.trim()===n)){ toast('התרופה הזאת כבר ברשימה'); break; }
-      MEDS.push({id:'m'+Date.now().toString(36)+Math.random().toString(36).slice(2,7), name:n, slot:$('#mdS').value, from:today(), to:null, note:(MED_SLOTS.find(x=>x[0]===$('#mdS').value)||[,''])[1]});
+      MEDS.push({id:'m'+Date.now().toString(36)+Math.random().toString(36).slice(2,7), name:n,
+        dose:(($('#mdD')&&$('#mdD').value)||'').trim(), slot:$('#mdS').value, from:today(), to:null, note:(MED_SLOTS.find(x=>x[0]===$('#mdS').value)||[,''])[1]});
       S.meds=MEDS; save(); sheetMeds(); render(); break;}
     case 'stopMed':{
       const m=MEDS.find(m=>m.id===ds.id); if(m) m.to=today();
@@ -4630,6 +4840,7 @@ async function act(ds,el){
       toast(keep?`תוכנית האימון נפתחה, עם תקרה של ${keep}`:'תוכנית האימון נפתחה');
       break;}
     case 'newDirective': sheetDirective(); break;
+    case 'setDirective': sheetDirective(); break;
     case 'saveDirective':{
       const k=document.querySelector('#dk .chip.on')?.dataset.k||'rest';
       const ceil=$('#dh').value?+$('#dh').value:null;
@@ -4781,6 +4992,7 @@ async function act(ds,el){
       if(refuse(errs)) break;
       S.goalsText=$('#sG').value; S.profile.birthYear=$('#sB').value?+$('#sB').value:null;
       S.profile.height=$('#sH').value?+$('#sH').value:null;
+      S.profile.sex=$('#sSex').value||null;
       if($('#sW').value) S.profile.wakeDefault=$('#sW').value;
       S.profile.emergency=$('#sE').value.trim();
       S.avoid=$('#sA').value.split('\n').map(s=>s.trim()).filter(Boolean);
