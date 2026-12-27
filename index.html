@@ -2828,6 +2828,25 @@ const SETUP=[
    act:'setMe', btn:'מלא את הפרטים',
    done:()=>!!(S.profile&&S.profile.birthYear&&S.profile.height&&S.profile.sex)},
 
+  {k:'intake', n:'פגישת ההיכרות', icon:'utensils', zone:'z-food',
+   why:'שאלות לשלושה אנשי מקצוע. זה מה שהופך תפריט סביר לתפריט שאתה באמת תאכל, וזה מה שמייצר את הסיכום הראשון.',
+   how:'אפשר לעצור באמצע, התשובות נשמרות. אם יש לך סיכומים מרופא, דיאטנית או פיזיותרפיסט אמיתיים, יש שם מקום להדביק אותם.',
+   act:'setupIntake', btn:'התחל פגישה',
+   /* Answering all of them is finishing it; requiring the closing button too
+      left a step open for someone who had in fact done the work. */
+   /* It demanded every question in the bank, including ones no condition will
+      ever show this person, so the step could not close and the reminder never
+      stopped. What is asked is what has to be answered. */
+   done:()=>{ const v=S.intake; if(!v) return false; if(v.done) return true;
+     const a=v.answers||{};
+     return INTAKE_CH.every((c,ci)=>qList(ci).every(q=>answeredQ(q,a))); }},
+
+  {k:'lab', n:'בדיקת הדם האחרונה', icon:'heart', zone:'z-measure',
+   why:'זה הדבר היחיד שהופך את יעדי השומן הרווי, הסיבים והסוכר ליעדים שלך. בלי זה הם תקרות כלליות.',
+   how:'הפאנל האחרון שלך. מספיק LDL, טריגליצרידים, A1C ו-ALT כדי להתחיל.',
+   act:'addLab', btn:'הזן בדיקה', skip:true, skipLabel:'אין לי בדיקה עדכנית',
+   done:()=>(S.labs||[]).length>0 || !!(S.setup&&S.setup.skipped&&S.setup.skipped.lab)},
+
   {k:'watch', n:'הנתונים מהשעון', icon:'footprints', zone:'z-measure',
    why:'משקל, אחוז שומן, דופק מנוחה ושינה. המשקל לבדו פותח את יעד החלבון ואת יעד הקלוריות.',
    how:()=>NATIVE?'הכפתור כאן עובר על החיבור שלב אחר שלב, אומר איפה הוא נעצר ופותח את המסך שצריך. וכדאי לאשר הכל.'
@@ -2835,12 +2854,6 @@ const SETUP=[
    act:()=>NATIVE?'connOpen':'samsungImport', btn:()=>NATIVE?'חבר את השעון':'ייבוא מקובץ',
    skip:true, skipLabel:'אין לי שעון',
    done:()=>lastMetric('weight')!=null || !!(S.setup&&S.setup.skipped&&S.setup.skipped.watch)},
-
-  {k:'lab', n:'בדיקת הדם האחרונה', icon:'heart', zone:'z-measure',
-   why:'זה הדבר היחיד שהופך את יעדי השומן הרווי, הסיבים והסוכר ליעדים שלך. בלי זה הם תקרות כלליות.',
-   how:'הפאנל האחרון שלך. מספיק LDL, טריגליצרידים, A1C ו-ALT כדי להתחיל.',
-   act:'addLab', btn:'הזן בדיקה', skip:true, skipLabel:'אין לי בדיקה עדכנית',
-   done:()=>(S.labs||[]).length>0 || !!(S.setup&&S.setup.skipped&&S.setup.skipped.lab)},
 
   {k:'event', n:'האירוע ובדיקות החזרה', icon:'heart', zone:'z-move',
    why:'שער החזרה לפעילות נעול עד שהמידע הזה קיים, והוא לא נפתח לבד. התאריך קובע את חלון המנוחה, וארבע הבדיקות קובעות מה מותר אחריו.',
@@ -2854,18 +2867,7 @@ const SETUP=[
    how:'שם, מינון ומתי לוקחים. אם אין לך תרופות, אפשר לדלג.',
    act:'meds', btn:'רשימת תרופות',
    skip:true,
-   done:()=>(S.meds||[]).length>0 || !!(S.setup&&S.setup.skipped&&S.setup.skipped.meds)},
-
-  {k:'intake', n:'פגישת ההיכרות', icon:'utensils', zone:'z-food',
-   why:'שאלות לשלושה אנשי מקצוע. זה מה שהופך תפריט סביר לתפריט שאתה באמת תאכל, וזה מה שמייצר את הסיכום הראשון.',
-   how:'אפשר לעצור באמצע, התשובות נשמרות. אם יש לך סיכומים מרופא, דיאטנית או פיזיותרפיסט אמיתיים, יש שם מקום להדביק אותם.',
-   act:'setupIntake', btn:'התחל פגישה',
-   /* Answering all of them is finishing it; requiring the closing button too
-      left a step open for someone who had in fact done the work. */
-   done:()=>{ const v=S.intake; if(!v) return false; if(v.done) return true;
-     const a=v.answers||{};
-     return INTAKE_CH.every(c=>c.q.every(q=>{const x=a[q.id];
-       return !(x==null||x===''||(Array.isArray(x)&&!x.length));})); }},
+   done:()=>(S.meds||[]).length>0 || !!(S.setup&&S.setup.skipped&&S.setup.skipped.meds)}
 ];
 function setupState(){
   if(!S.setup) S.setup={skipped:{},dismissed:false};
@@ -3879,8 +3881,22 @@ const INTAKE_CH=[
 function qVisible(q,a){ return !q.when || (()=>{ try{ return !!q.when(a); }catch(e){ return true; } })(); }
 function qCore(ci){ const v=intakeState(), a=v.answers||{};
   return INTAKE_CH[ci].q.filter(q=>q.core && qVisible(q,a)); }
+/* The number a person is shown ignores the conditions, so it is the same
+   before and after every answer. A total that grows as you work is worse than
+   no total: it was 14 at the start and 21 for the man who answered honestly. */
+function qCoreMax(ci){ return INTAKE_CH[ci].q.filter(q=>q.core).length; }
+function intakeShown(){ return INTAKE_CH.reduce((n,c,ci)=>n+qCoreMax(ci),0); }
 function qExtra(ci){ const v=intakeState(), a=v.answers||{};
   return INTAKE_CH[ci].q.filter(q=>!q.core && qVisible(q,a)); }
+/* An answer to a question that no longer applies is not a kept answer, it is
+   a contradiction waiting to be applied: a man who retracted "I had an event"
+   kept the date, the rest window and the locked ladder. */
+function pruneAnswers(){
+  const v=intakeState(), a=v.answers||{};
+  INTAKE_CH.forEach(c=>c.q.forEach(q=>{
+    if(q.when && a[q.id]!==undefined && !qVisible(q,a)) delete a[q.id];
+  }));
+}
 function answeredQ(q,a){ const x=a[q.id]; return x!=null&&x!==''&&!(Array.isArray(x)&&!x.length); }
 function coreDone(ci){ const a=intakeState().answers||{}; return qCore(ci).every(q=>answeredQ(q,a)); }
 /* once the core of a channel is answered he may ask for the rest */
@@ -3972,7 +3988,7 @@ function vIntake(){
          shows its effect reads as paperwork, and nobody finishes paperwork. */
       return `<button class="list-row" data-act="inOpen" data-c="${ci}" style="width:100%;text-align:start">
         <div><div class="k">${c.n}</div>
-          <div class="v2">${doneAll?'הושלם':`${n} מתוך ${vis.length}`}</div></div>
+          <div class="v2">${doneAll?'הושלם':`${n} מתוך ${qCoreMax(ci)}`}</div></div>
         <span style="display:inline-flex">${chev(17)}</span></button>
       ${gain?`<div class="hint" style="margin:-4px 0 8px">${gain}</div>`:''}
       ${doneAll&&!deepOn(ci)&&qExtra(ci).length?`<button class="btn btn-soft sm" data-act="inDeep" data-c="${ci}"
@@ -3990,7 +4006,7 @@ function vIntake(){
         <div><div class="k">סיכומים מאנשי מקצוע אמיתיים</div>
           <div class="v2">${srcN?`${srcN} סיכומים`:'מה שהדיאטנית, הקרדיולוג או המאמן שלך כבר אמרו'}</div></div>
         <span style="display:inline-flex">${chev(17)}</span></button>
-      <div class="hint">${intakeAnswered()} מתוך ${intakeTotal()} שאלות נענו.</div>
+      <div class="hint">${Math.min(intakeAnswered(),intakeShown())} מתוך ${intakeShown()} שאלות נענו.</div>
       ${intakeAnswered()>=8?`<button class="btn btn-sage" data-act="inFinish" style="width:100%;margin-top:14px">סיים והרכב תמונה</button>`
         :`<div class="hint" style="margin-top:10px">צריך לפחות שמונה תשובות כדי שהתמונה תהיה שווה משהו.</div>`}
       ${v.done?`<button class="btn btn-soft" data-act="inView" style="width:100%;margin-top:8px">הצג את התמונה</button>`:''}
@@ -4002,7 +4018,7 @@ function vIntake(){
   const cur=v.answers[q.id];
   const answered=cur!=null&&cur!==''&&!(Array.isArray(cur)&&!cur.length);
   return `<div class="card ${c.zone}">
-    <div class="z-head">${ic(c.icon)}${c.n} · ${v.i+1} מתוך ${vis.length}</div>
+    <div class="z-head">${ic(c.icon)}${c.n} · שאלה ${v.i+1}</div>
     ${v.i===0?`<div class="anchor-sub" style="margin-bottom:10px">${c.intro}</div>`:''}
     <div class="anchor-title">${q.t}</div>
     ${q.a?intakeChipRow(q,cur):intakeField(q,cur)}
@@ -5839,9 +5855,10 @@ async function act(ds,el){
       v.ch=+ds.c; v.i=qCore(+ds.c).length; intakeShow=false; save(); render(); break;}
     case 'inOpen':{ const v=intakeState(); v.ch=+ds.c; v.i=0; intakeShow=false; save(); render(); break;}
     case 'inList':{ const v=intakeState(); v.i=-1; intakeShow=false; save(); render(); break;}
-    case 'inOne':{ const v=intakeState(); v.answers[ds.q]=ds.a; save(); render(); break;}
+    case 'inOne':{ const v=intakeState(); v.answers[ds.q]=ds.a; pruneAnswers(); save(); render(); break;}
     case 'inMany':{ const v=intakeState(); const cur=Array.isArray(v.answers[ds.q])?v.answers[ds.q]:[];
-      v.answers[ds.q]=cur.includes(ds.a)?cur.filter(x=>x!==ds.a):cur.concat([ds.a]); save(); render(); break;}
+      v.answers[ds.q]=cur.includes(ds.a)?cur.filter(x=>x!==ds.a):cur.concat([ds.a]);
+      pruneAnswers(); save(); render(); break;}
     case 'inNext':{ const v=intakeState(); const q=qList(v.ch)[v.i];
       const f=$('#inF'); if(f && !q.a){ const val=f.value.trim(); if(val!=='') v.answers[q.id]=val; else delete v.answers[q.id]; }
       /* An answer can make a later question relevant or irrelevant, so the
@@ -5886,7 +5903,12 @@ async function act(ds,el){
       applySources(); save(); sheetSources(); render(); toast('נשמר, וההנחיות האלה גוברות'); break;}
     case 'delSrc':{ const v=intakeState(); v.sources.splice(+ds.i,1);
       applySources(); save(); sheetSources(); render(); break;}
-    case 'inFinish':{ const v=intakeState(); v.i=-1; intakeApply(); intakeApply2(); intakeShow=true; save(); render(); break;}
+    case 'inFinish':{ const v=intakeState(); v.i=-1; intakeApply(); intakeApply2();
+      /* The button he presses built the picture without marking the meeting
+         finished, and a second one a screen later did. Building it is
+         finishing it. */
+      v.done=v.done||today();
+      intakeShow=true; save(); render(); break;}
     case 'inView':{ intakeShow=true; render(); break;}
     case 'inClose':{ const v=intakeState(); v.done=today(); intakeShow=false; intakeApply(); intakeApply2();
       /* The first appointment is an appointment: the clock for the next one
