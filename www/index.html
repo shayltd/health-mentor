@@ -498,11 +498,18 @@ const ANALYTES=[
  {k:'tsh', n:'TSH', u:'mIU/L', dir:'flat', g:'תריס'},
  {k:'ft4', n:'FT4', u:'ng/dL', dir:'flat', g:'תריס'},
  {k:'a1c', n:'HbA1c', u:'%', dir:'down', g:'מטבולי'},
+ {k:'chol',n:'כולסטרול כללי', u:'mg/dL', dir:'down', g:'שומנים'},
  {k:'cre', n:'קריאטינין', u:'mg/dL', dir:'flat', g:'כליה'},
  {k:'vitd', n:'ויטמין D', u:'ng/mL', dir:'up', g:'ויטמינים'},
  {k:'b12', n:'B12', u:'pg/mL', dir:'up', g:'ויטמינים'}
 ];
-const SYMPTOMS=[{k:'fatigue',n:'עייפות'},{k:'dizzy',n:'סחרחורת'},{k:'breath',n:'קוצר נשימה'},{k:'palp',n:'דפיקות לב'}];
+const SYMPTOMS=[{k:'fatigue',n:'עייפות'},{k:'dizzy',n:'סחרחורת'},{k:'breath',n:'קוצר נשימה'},{k:'palp',n:'דפיקות לב'},
+  {k:'myalgia',n:'כאבי שרירים',when:()=>takingMed(STATIN_RE)},
+  {k:'hypo',n:'סימני סוכר נמוך',when:()=>takingMed(GLUC_RE)},
+  {k:'swell',n:'נפיחות ברגליים'}];
+/* Some symptoms only matter while a particular medicine is being taken, and
+   offering them to everyone is noise. */
+function liveSymptoms(){ return SYMPTOMS.filter(x=>!x.when||x.when()); }
 const RED_SYMPTOMS=[{k:'chest',n:'לחץ או כאב בחזה'},{k:'faint',n:'עילפון'},{k:'rest_breath',n:'קוצר נשימה במנוחה'}];
 
 /* ===================================================================
@@ -967,7 +974,8 @@ function weeklyReview(d){
   if(now.n.sleep!=null && now.n.sleep<6.5)
     push('שינה קצרה', `ממוצע ${now.n.sleep.toFixed(1)} שעות. מתחת לשבע, הרעב והסוכר בדם מגיבים חזק יותר מכל שינוי תזונתי.`);
   if(now.n.water!=null && now.n.water<WATER_ML*0.8)
-    push('מים', `ממוצע ${(now.n.water/1000).toFixed(1)} ליטר ליום מול יעד של ${(WATER_ML/1000).toFixed(1)}. בתת-פעילות של התריס ועצירות נלווית זה מורגש.`);
+    push('מים', `ממוצע ${(now.n.water/1000).toFixed(1)} ליטר ליום מול יעד של ${(WATER_ML/1000).toFixed(1)}.`
+      +((S.profile.conditions||[]).includes('hypothyroid')?' בתת-פעילות של התריס ועצירות נלווית זה מורגש.':''));
 
   /* labs */
   const last=[...(S.labs||[])].sort((a,b)=>a.date<b.date?1:-1)[0];
@@ -1062,19 +1070,27 @@ const SESSIONS_PER_WEEK=3;
    the event, and the four tests. The ceiling alone used to decide, so clearing
    the ceiling field opened every stage at once, isometrics included. */
 function stageBlockedBy(st){
+  /* Every reason, not the first one. One at a time meant he lifted the heart
+     rate ceiling, found the stage still shut, and was told nothing about the
+     four tests that were also missing. */
+  const all=stageBlockers(st);
+  return all.length?all.join(' '):null;
+}
+function stageBlockers(st){
+  const out=[];
   const ceil=hrCeiling();
   const ceilOk = st.needCeiling==null ? ceil==null : (ceil==null||ceil>=st.needCeiling);
-  if(!ceilOk) return `תקרת הדופק ${ceil} לא מאפשרת את תוכן השלב.`;
-  if(st.n===0) return null;                      // removing a restriction, not exertion
+  if(!ceilOk) out.push(`תקרת הדופק ${ceil} לא מאפשרת את תוכן השלב.`);
+  if(st.n===0) return out;                       // removing a restriction, not exertion
   const m=monthsSinceEvent();
-  if(m==null) return 'לא הוזן תאריך האירוע. בלעדיו אי אפשר לדעת כמה רחוק אתה ממנו.';
+  if(m==null){ out.push('לא הוזן תאריך האירוע. בלעדיו אי אפשר לדעת כמה רחוק אתה ממנו.'); return out; }
   const need=restWindowMonths();
-  if(m<need) return `חלפו ${m.toFixed(1)} חודשים מהאירוע מתוך ${need}. ההמלצה היא להימנע מעצימות בינונית ומעלה בחלון הזה.`;
+  if(m<need) out.push(`חלפו ${m.toFixed(1)} חודשים מהאירוע מתוך ${need}. ההמלצה היא להימנע מעצימות בינונית ומעלה בחלון הזה.`);
   if(st.n>=2){
     const miss=clearanceMissing();
-    if(miss.length) return `חסרות בדיקות לפני חזרה לעצימות בינונית ומעלה: ${miss.join(', ')}.`;
+    if(miss.length) out.push(`חסרות בדיקות לפני חזרה לעצימות בינונית ומעלה: ${miss.join(', ')}.`);
   }
-  return null;
+  return out;
 }
 function curBlock(){
   const want=S.plan.training.block;
@@ -1434,6 +1450,12 @@ function upgradePlan(){
   if(!S.plan) return;
   S.plan.event=Object.assign({date:null,kind:null,severity:null},S.plan.event||{});
   S.plan.clearance=Object.assign({markers:null,echo:null,ergo:null,holter:null},S.plan.clearance||{});
+  /* The old separate LDL field moves into the one table that is read. */
+  if(S.plan.ldlTarget!=null){
+    S.targets=S.targets||{};
+    if(S.targets.ldl==null) S.targets.ldl=S.plan.ldlTarget;
+    S.plan.ldlTarget=null;
+  }
   if(S.plan.ldlTarget===undefined) S.plan.ldlTarget=null;
 }
 function allFoods(){ return FOOD.concat(S.foods||[]).filter(f=>!(S.foodOff||[]).includes(f.id)); }
@@ -1785,7 +1807,7 @@ function chRHR(rows,h=150){
    high-risk goal is 70 and secondary prevention 55, so this line moves if a
    cardiologist reclassifies him. ALT 33 is the ACG men's threshold, lower than
    the 40 most labs still print. */
-const LAB_GOAL={ldl:100, tg:150, hdl:40, alt:33, ast:40, ggt:55, crp:1, tsh:4, a1c:5.7, cre:1.2,
+const LAB_GOAL={ldl:100, chol:200, tg:150, hdl:40, alt:33, ast:40, ggt:55, crp:1, tsh:4, a1c:5.7, cre:1.2,
                 vitd:30, b12:300};
 /* The LDL target is the cardiologist's call, by risk category, not this app's.
    100 is the figure for low to intermediate risk and is only the default. */
@@ -1827,10 +1849,14 @@ function applySources(){
    25 for women, and the HDL floor is 40 and 50. */
 const LAB_GOAL_SEX={alt:{m:33,f:25}, hdl:{m:40,f:50}};
 function labGoal(k){
+  /* Three places could set a target and only two were read. The order is the
+     one a person would expect: a clinician's letter, then what he typed on
+     the targets screen, then the reference range. */
   if(k==='ldl'){ const r=rx('ldl'); if(r) return r.v; }
+  if(S.targets && S.targets[k]!=null && S.targets[k]!=='') return +S.targets[k];
   const sx=S.profile&&S.profile.sex;
   if(sx && LAB_GOAL_SEX[k]) return LAB_GOAL_SEX[k][sx];
-  if(k==='ldl' && S.plan && S.plan.ldlTarget) return S.plan.ldlTarget;
+
   return LAB_GOAL[k];
 }
 /* Who set a target, so the screen can say so and so nothing silently
@@ -2625,7 +2651,8 @@ function vFile(){
         ${ANALYTES.filter(a=>p.vals[a.k]!=null).map(a=>`<div class="due-r"><div class="k">${a.n}</div>
           <div class="v2 ltr">${p.vals[a.k]} ${a.u||''}</div></div>`).join('')}
         <div class="btns" style="margin-top:12px">
-          <button class="btn btn-soft sm" data-act="labDel" data-d="${p.date}" style="flex:1">מחק את הפאנל הזה</button>
+          <button class="btn btn-soft sm" data-act="labEdit" data-d="${p.date}" style="flex:1">תקן</button>
+          <button class="btn btn-soft sm" data-act="labDel" data-d="${p.date}" style="flex:1">מחק</button>
         </div>
       </details>`).join('')
       :`<div class="card z-measure"><div class="empty">אין בדיקות דם.</div>
@@ -3094,7 +3121,7 @@ function sheetQuick(){
   <div class="lbl">מה השתנה</div>
   <div class="chips" id="qc">${['אכלתי בחוץ','החלפתי חלבון','כמות קטנה יותר','אין לי עליי כלום','אכלתי מאוחר'].map(c=>`<button class="chip" data-c="${c}">${c}</button>`).join('')}</div>
   <div class="lbl">הרגשה חריגה</div>
-  <div class="chips" id="qs">${SYMPTOMS.map(s=>`<button class="chip sym" data-s="${s.k}" data-n="${s.n}">${s.n}</button>`).join('')}</div>
+  <div class="chips" id="qs">${liveSymptoms().map(s=>`<button class="chip sym" data-s="${s.k}" data-n="${s.n}">${s.n}</button>`).join('')}</div>
   <div class="lbl" style="color:var(--red)">דורש בדיקה מיידית</div>
   <div class="chips" id="qr">${RED_SYMPTOMS.map(s=>`<button class="chip red" data-s="${s.k}" data-n="${s.n}">${s.n}</button>`).join('')}</div>
   <div class="lbl">פירוט</div><textarea id="qtxt" placeholder="כמה מילים, לא חובה"></textarea>
@@ -3123,6 +3150,21 @@ const MED_RULES=[
    t:'תרופה לסוכר ואלכוהול',
    why:'אלכוהול מגביר את הסיכון לירידת סוכר, ובמטפורמין גם לחמצת לקטית. שווה לשאול את הרופא מה מותר.'},
 ];
+/* Said once, at the moment the number is entered, in the words a person can
+   act on. It names what to do and never what it means. */
+function bpAlert(kind,sy,di){
+  const txt={
+    crisis:`לחץ דם ${sy}/${di}. זה טווח שמבקשים לבדוק היום ולא בפגישה הבאה. מדוד שוב אחרי חמש דקות מנוחה, ואם זה חוזר התקשר לרופא או למוקד. אם יש גם כאב בחזה, קוצר נשימה, כאב ראש חזק או טשטוש, זה 101.`,
+    high:`לחץ דם ${sy}/${di}, גבוה. מדוד שוב אחרי חמש דקות מנוחה. אם זה חוזר בכמה מדידות, זה מספר להביא לרופא בימים הקרובים.`,
+    low:`לחץ דם ${sy}/${di}, נמוך. אם אתה מסוחרר בקימה, שב או שכב. אם זה חוזר, זה שייך לרופא, במיוחד אם שינית תרופה לאחרונה.`
+  }[kind];
+  if(!txt) return;
+  openSheet(`<h3>${kind==='crisis'?'המדידה הזאת דורשת תשומת לב עכשיו':'שים לב למדידה'}</h3>
+    <div class="anchor-sub" style="line-height:1.6">${txt}</div>
+    ${kind==='crisis'?`<div class="btns" style="margin-top:16px">
+      <a class="btn btn-terra" href="tel:101" style="flex:1;text-align:center;line-height:44px">חיוג 101</a></div>`:''}
+    <div class="btns" style="margin-top:12px"><button class="btn btn-soft" data-act="closeSheet" style="flex:1">הבנתי</button></div>`);
+}
 function medWarnings(){
   const out=[], names=liveMeds().map(m=>m.name).join(' | ');
   const avoid=(S.avoid||[]).join(' | ');
@@ -3229,18 +3271,18 @@ const INTAKE_CH=[
   intro:'אני רוצה להכיר את האוכל שלך כמו שהוא, לא כמו שהוא אמור להיות. אין כאן תשובות נכונות.',
   q:[
    {id:'cook', t:'מי מבשל אצלכם ברוב הימים?', a:['אני','בן או בת זוג','מתחלקים','קונים מוכן']},
-   {id:'out',  t:'כמה ימים בשבוע אתה אוכל מחוץ לבית?', a:['אחד או פחות','שניים עד שלושה','ארבעה עד חמישה','כמעט כל יום']},
-   {id:'meals',t:'כמה ארוחות ביום אתה אוכל בפועל?', a:['שתיים','שלוש','ארבע','חמש או יותר']},
+   {id:'out',  t:'כמה ימים בשבוע יוצא לאכול מחוץ לבית?', a:['אחד או פחות','שניים עד שלושה','ארבעה עד חמישה','כמעט כל יום']},
+   {id:'meals',t:'כמה ארוחות ביום יוצאות בפועל?', a:['שתיים','שלוש','ארבע','חמש או יותר']},
    {id:'lunchT',t:'באיזו שעה בערך הצהריים?', type:'time'},
    {id:'prep', t:'כמה זמן יש לך להכנה בבוקר?', a:['עד חמש דקות','עשר דקות','עשרים דקות','יש לי זמן']},
-   {id:'never',t:'מה אתה לא אוכל בשום אופן?', type:'text', ph:'דברים שלא ייכנסו לתפריט, שורה לכל אחד'},
+   {id:'never',t:'מה לא נכנס לצלחת בשום אופן?', type:'text', ph:'דברים שלא ייכנסו לתפריט, שורה לכל אחד'},
    {id:'allergy',t:'אלרגיה או רגישות למזון?', type:'text', ph:'או "אין"'},
-   {id:'love', t:'מה אתה הכי אוהב לאכול?', type:'text', ph:'תפריט שאין בו את זה לא ישרוד'},
+   {id:'love', t:'מה הכי אהוב עליך לאכול?', type:'text', ph:'תפריט שאין בו את זה לא ישרוד'},
    {id:'break',t:'איפה בדרך כלל זה נשבר?', a:['בערב בבית','בשטח כשאין מה','בלחץ או עייפות','בארוחות משפחה','לא ממש נשבר']},
    {id:'past', t:'ניסית לשנות תזונה בעבר? מה קרה?', type:'text'},
    {id:'coffee',t:'קפה: כמה ביום ומתי הראשון?', type:'text', ph:'למשל: שלוש, הראשון ב-6:30'},
    {id:'alc',  t:'אלכוהול?', a:['לא שותה','לעיתים רחוקות','בסוף שבוע','כמעט כל יום']},
-   {id:'water',t:'כמה אתה שותה ביום, בכנות?', a:['פחות מליטר','ליטר עד ליטר וחצי','שניים','יותר משניים']}
+   {id:'water',t:'כמה נשתה ביום, בכנות?', a:['פחות מליטר','ליטר עד ליטר וחצי','שניים','יותר משניים']}
   ]},
  {k:'move', n:'מאמן הכושר', zone:'z-move', icon:'standing',
   intro:'אני לא אציע כלום לפני שאדע מה הרופא אישר ומה באמת אפשרי אצלך בשבוע.',
@@ -3250,23 +3292,23 @@ const INTAKE_CH=[
    {id:'gear', t:'מה יש לך בבית?', type:'many', a:['שום דבר','מזרן','גומיות','משקולות יד','מתח או TRX','אופני כושר','הליכון']},
    {id:'time', t:'כמה זמן ריאלי לאימון אחד?', a:['עשר דקות','עשרים','שלושים','ארבעים וחמש ומעלה']},
    {id:'days', t:'אילו ימים הכי סבירים?', type:'many', a:['ראשון','שני','שלישי','רביעי','חמישי','שישי','שבת']},
-   {id:'hurts',t:'מה כואב או מגביל אותך פיזית?', type:'text', ph:'גב, ברך, כתף, או "כלום"'},
+   {id:'hurts',t:'מה כואב או מגביל פיזית?', type:'text', ph:'גב, ברך, כתף, או "כלום"'},
    {id:'enjoy',t:'מה היית נהנה לעשות?', type:'many', a:['הליכה','שחייה','אופניים','כוח בבית','חדר כושר','יוגה או מתיחות','שום דבר מזה']},
-   {id:'before',t:'איך היית מתאר את הכושר שלך לפני?', a:['יושבני','פעיל קצת','פעיל קבוע','ספורטיבי']},
+   {id:'before',t:'איך הכושר שלך נראה קודם?', a:['יושבני','פעיל קצת','פעיל קבוע','ספורטיבי']},
    {id:'rehab',t:'שיקום לב?', a:['לא הוצע לי','מחכה לתור','באמצע','סיימתי','לא רלוונטי']},
-   {id:'strap',t:'איך אתה מודד דופק?', a:['רק שעון','גם רצועת חזה','לא מודד']},
-   {id:'fear', t:'מה הכי מדאיג אותך בחזרה לפעילות?', type:'text'}
+   {id:'strap',t:'איך נמדד אצלך הדופק?', a:['רק שעון','גם רצועת חזה','לא מודד']},
+   {id:'fear', t:'מה הכי מדאיג בחזרה לפעילות?', type:'text'}
   ]},
  {k:'health', n:'יועץ הבריאות', zone:'z-measure', icon:'heart',
   intro:'אני מחזיק את התמונה הכוללת. השאלות כאן הן מה שאף אחד מהשניים האחרים לא שואל.',
   q:[
-   {id:'evDate',t:'מתי היה האירוע שממנו אתה מתאושש?', type:'date'},
+   {id:'evDate',t:'מתי היה האירוע שההתאוששות ממנו נמשכת?', type:'date'},
    {id:'evWhat',t:'מה קרה, במילים שלך?', type:'text'},
    {id:'sev',  t:'איך הרופא הגדיר את החומרה?', a:['קלה','לא קלה','לא נאמר לי']},
    {id:'cond', t:'אילו אבחנות קיימות אצלך?', type:'many',
      a:['תת-פעילות של בלוטת התריס','כבד שומני','כולסטרול גבוה','יתר לחץ דם','סוכרת או טרום סוכרת','אף אחת מאלה']},
-   {id:'wakeT',t:'באיזו שעה אתה קם?', type:'time'},
-   {id:'bedT', t:'באיזו שעה אתה נכנס למיטה?', type:'time'},
+   {id:'wakeT',t:'באיזו שעה מתחיל היום?', type:'time'},
+   {id:'bedT', t:'באיזו שעה נגמר היום?', type:'time'},
    {id:'sleepQ',t:'איך השינה?', a:['טובה','מקוטעת','קצרה','גרועה']},
    {id:'work', t:'איך נראה שבוע העבודה שלך?', type:'text', ph:'שעות, נסיעות, תורנויות, לילות'},
    {id:'stress',t:'רמת הלחץ בדרך כלל?', a:['נמוכה','בינונית','גבוהה','מאוד גבוהה']},
@@ -3277,8 +3319,8 @@ const INTAKE_CH=[
    {id:'supps',t:'תוספי תזונה או תרופות ללא מרשם?', type:'text', ph:'ויטמינים, צמחים, משככי כאבים, או "אין"'},
    {id:'surg',t:'ניתוחים, צנתורים או אשפוזים משמעותיים?', type:'text', ph:'מה ומתי, או "אין"'},
    {id:'drinks',t:'כמה משקאות אלכוהוליים בשבוע, בממוצע?', a:['אף אחד','עד 3','4 עד 7','8 עד 14','יותר מ-14']},
-   {id:'worry',t:'מה הכי מטריד אותך בבריאות שלך עכשיו?', type:'text'},
-   {id:'want', t:'איפה תרצה להיות בעוד חצי שנה?', type:'text'}
+   {id:'worry',t:'מה הכי מטריד בבריאות שלך עכשיו?', type:'text'},
+   {id:'want', t:'איפה היית רוצה להיות בעוד חצי שנה?', type:'text'}
   ]}
 ];
 const PRO_KINDS=['דיאטנית','קרדיולוג','רופא משפחה','מאמן כושר','פיזיותרפיסט','אחר'];
@@ -3955,13 +3997,17 @@ function sheetDirective(){
   document.querySelectorAll('#dk .chip').forEach(b=>b.onclick=()=>{
     document.querySelectorAll('#dk .chip').forEach(o=>o.classList.remove('on')); b.classList.add('on');});
 }
-function sheetLab(){
-  openSheet(`<h3>בדיקת דם</h3><div class="sub">הזן רק את מה שיש בדף. ריק נשאר ריק</div>
-   <div class="lbl">תאריך</div><input type="date" id="lD" value="${today()}">
+function sheetLab(d){
+  /* Opening a panel by its date loads it for correction, so one mistyped
+     value does not mean retyping the other ten. */
+  const ex=d?(S.labs||[]).find(p=>p.date===d):null;
+  const v=k=>ex&&ex.vals[k]!=null?ex.vals[k]:'';
+  openSheet(`<h3>${ex?'תיקון בדיקה':'בדיקת דם'}</h3><div class="sub">${ex?'שינוי ערך יחליף את מה ששמור. מחיקת ערך תסיר אותו':'הזן רק את מה שיש בדף. ריק נשאר ריק'}</div>
+   <div class="lbl">תאריך</div><input type="date" id="lD" value="${ex?ex.date:today()}"${ex?' disabled':''}>
    ${Array.from(new Set(ANALYTES.map(a=>a.g))).map(g=>`<div class="lbl">${g}</div>
      ${ANALYTES.filter(a=>a.g===g).map(a=>`<div class="list-row"><div class="k">${a.n} <span style="color:var(--ink-3);font-size:12px">${a.u}</span></div>
-       <input type="number" inputmode="decimal" step="0.01" id="L_${a.k}" style="width:110px" placeholder="אין"></div>`).join('')}`).join('')}
-   <div class="btns" style="margin-top:16px"><button class="btn btn-slate" data-act="saveLab" style="flex:1">שמור בדיקה</button></div>`);
+       <input type="number" inputmode="decimal" step="0.01" id="L_${a.k}" value="${v(a.k)}" style="width:110px" placeholder="אין"></div>`).join('')}`).join('')}
+   <div class="btns" style="margin-top:16px"><button class="btn btn-slate" data-act="saveLab"${ex?` data-d="${ex.date}"`:''} style="flex:1">${ex?'שמור תיקון':'שמור בדיקה'}</button></div>`);
 }
 function sheetTargets(){
   openSheet(`<h3>יעדים</h3><div class="sub">היעדים נקבעים על ידי הרופא. כאן רק רושמים אותם</div>
@@ -4683,6 +4729,7 @@ async function act(ds,el){
       break;}
     case 'fileOut': view='history'; fileBand='out'; render(); window.scrollTo(0,0);
       setTimeout(()=>{ const el=$('#expOut'); if(el) el.value=fileText(); },0); break;
+    case 'labEdit': sheetLab(ds.d); break;
     case 'labDel':{
       const i=(S.labs||[]).findIndex(p=>p.date===ds.d); if(i<0) break;
       const gone=S.labs.splice(i,1)[0];
@@ -4691,6 +4738,7 @@ async function act(ds,el){
          back whole rather than ask him to type it again. */
       toast('הפאנל נמחק והיעדים חושבו מחדש',()=>{ S.labs.splice(i,0,gone); });
       break;}
+    case 'closeSheet': closeSheet(); break;
     case 'fileBand': fileBand=ds.k; render(); window.scrollTo(0,0); break;
     case 'fileExport':{ const el=$('#expOut'); if(el){ el.value=fileText(); el.scrollTop=0; } break;}
     case 'fileCopy':{ const el=$('#expOut');
@@ -4786,6 +4834,9 @@ async function act(ds,el){
     case 'delMed':{
       MEDS=MEDS.filter(m=>m.id!==ds.id); S.meds=MEDS; save(); sheetMeds(); render(); break;}
     case 'editMetrics': sheetMetrics(); break;
+    /* A single reading can need attention today, which a fortnightly average
+       will never catch. The thresholds are the ones that change what a person
+       should do in the next hour, not the ones that change a target. */
     case 'saveMetrics':{
       {const errs=[];
        [['rhr','#mR'],['sleep','#mS'],['steps','#mT'],['hrv','#mV'],['weight','#mW'],
@@ -4804,6 +4855,12 @@ async function act(ds,el){
       x.metrics.sys=$('#mBS').value?+$('#mBS').value:null;
       x.metrics.dia=$('#mBD').value?+$('#mBD').value:null;
       x.alcohol=$('#mAL').value===''?null:+$('#mAL').value;
+      {const sy=x.metrics.sys, di=x.metrics.dia;
+       if(sy!=null&&di!=null){
+         if(sy>=180||di>=120) bpAlert('crisis',sy,di);
+         else if(sy>=160||di>=100) bpAlert('high',sy,di);
+         else if(sy<90||di<60) bpAlert('low',sy,di);
+       }}
       closeSheet(); save(); render(); toast('נשמר'); break;}
     case 'editWake': sheetWake(); break;
     case 'saveWake': x.wake=$('#wk').value; closeSheet(); save(); render(); toast('היום חושב מחדש'); break;
@@ -4974,6 +5031,13 @@ async function act(ds,el){
       /* An empty form used to say the panel was saved. */
       if(!Object.keys(vals).length){ toast('לא הוזן אף ערך, אז אין מה לשמור'); break; }
       const dup=(S.labs||[]).findIndex(p=>p.date===dt);
+      if(ds.d){
+        /* A correction replaces the panel, because a value he cleared is a
+           value he means to remove, and merging would put it back. */
+        const i2=(S.labs||[]).findIndex(p=>p.date===ds.d);
+        if(i2>=0) S.labs[i2]={date:ds.d,vals}; else S.labs.push({date:ds.d,vals});
+        save(); closeSheet(); render(); toast('התיקון נשמר'); break;
+      }
       if(dup>=0) S.labs[dup]={date:dt,vals:Object.assign({},S.labs[dup].vals,vals)};
       else S.labs.push({date:dt,vals});
       save(); closeSheet(); render();
