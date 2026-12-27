@@ -1107,33 +1107,89 @@ function applyDecision(act){
    needCeiling is the pulse the stage's work actually reaches. A stage whose
    work stays under a given ceiling is allowed under it; null here means the
    stage sets no requirement of its own. */
+/* What a person can actually get to. The bank used to be twelve floor and
+   breathing exercises for everyone, so a swimmer with a doctor's approval and
+   a man who trains six days a week were both offered diaphragmatic breathing.
+   An exercise now says what it needs and what it loads, and the plan is built
+   from the two: what he has, and what he was told not to do. */
+const GEAR_OPTS=[
+  ['none','שום דבר'], ['mat','מזרן'], ['bands','גומיות'], ['dumbbells','משקולות יד'],
+  ['bar','מתח או TRX'], ['bike_static','אופני כושר'], ['treadmill','הליכון'],
+  ['pool','בריכה'], ['gym','חדר כושר'], ['bike_road','אופניים בחוץ'],
+  ['stairs','מדרגות בבית'], ['outdoors','מקום ללכת בחוץ'],
+];
+const GEAR_HE=Object.fromEntries(GEAR_OPTS);
+/* Nothing in the bank may assume more than this without saying so. */
+function haveGear(){
+  const P=(S.plan&&S.plan.intake)||{};
+  const g=new Set(P.gear||[]);
+  /* A gym covers the machines it contains; a road bike covers a static one
+     for the purpose of pedalling. */
+  if(g.has('gym')){ ['dumbbells','bar','treadmill','bike_static','mat'].forEach(x=>g.add(x)); }
+  if(g.has('bike_road')) g.add('bike_static');
+  g.add('body');                       // a body is always available
+  return g;
+}
+/* An exercise is offered when he has everything it needs and nothing it
+   loads is on his banned list. */
+function exUsable(e){
+  const have=haveGear();
+  if((e.needs||['body']).some(k=>!have.has(k))) return false;
+  const P=(S.plan&&S.plan.intake)||{};
+  const banned=[].concat(P.hurts?avoidTerms(P.hurts):[], rxLines('noMove').map(x=>x.l));
+  if(!banned.length) return true;
+  const words=[e.n].concat(e.load||[]).join(' ');
+  return !banned.some(b=>{
+    const terms=typeof b==='string'?avoidTerms(b):[];
+    return terms.some(t=>words.includes(t));
+  });
+}
 const TRAIN_STAGES=[
  {n:0, name:'רק לא לשכב', needCeiling:70,
   aim:'לא פעילות אלא הסרת הגבלה. ישיבה, עמידה, תנועה בבית.',
-  ex:[{n:'נשימה סרעפתית בישיבה', dose:'2 סטים × 8 נשימות', note:'בלי לעצור נשימה בשום שלב'},
-      {n:'טווחי תנועה איטיים לכתפיים ולירכיים', dose:'פעם ביום, בלי עומס', note:'בלי להתאמץ, בלי להחזיק'}],
+  ex:[{n:'נשימה סרעפתית בישיבה', dose:'2 סטים × 8 נשימות', note:'בלי לעצור נשימה בשום שלב', needs:['body'], load:[]},
+      {n:'טווחי תנועה איטיים לכתפיים ולירכיים', dose:'פעם ביום, בלי עומס', note:'בלי להתאמץ, בלי להחזיק', needs:['body'], load:['כתף','ירך']},
+      {n:'הליכה בתוך הבית', dose:'5 דקות, שלוש פעמים ביום', note:'קימה מהכיסא כל שעה נחשבת', needs:['body'], load:['הליכה','ברך']},
+      {n:'הליכה במים עד המותן', dose:'10 דקות', note:'המים נושאים את המשקל, הברכיים כמעט לא עובדות', needs:['pool'], load:[]}],
   aerobic:'אין יעד הליכה. הצעדים נמדדים מהשעון ולא נדרש ממך דבר.',
   measures:'צעדים יומיים והבועה הרציפה הארוכה ביותר, שניהם מהשעון'},
  {n:1, name:'הליכה שטוחה', needCeiling:90,
   aim:'הליכה רציפה אחת במישור, בקצב שמאפשר לדבר.',
-  ex:[{n:'הליכה קבועה במישור', dose:'10 דקות, אותה שעה ואותו מסלול', note:'אם אפשר לדבר תוך כדי, הקצב נכון'},
-      {n:'נשימה סרעפתית', dose:'2 סטים × 8 נשימות', note:''}],
+  ex:[{n:'הליכה קבועה במישור', dose:'10 דקות, אותה שעה ואותו מסלול', note:'אם אפשר לדבר תוך כדי, הקצב נכון', needs:['outdoors'], load:['ברך','הליכה']},
+      {n:'נשימה סרעפתית', dose:'2 סטים × 8 נשימות', note:'', needs:['body'], load:[]},
+      {n:'שחייה קלה או הליכה בבריכה', dose:'10 עד 15 דקות ברצף', note:'קצב שמאפשר לדבר. בלי מאמץ בנשימה', needs:['pool'], load:[]},
+      {n:'אופני כושר בהתנגדות קלה', dose:'10 דקות', note:'קצב אחיד, בלי עמידה על הפדלים', needs:['bike_static'], load:['ברך']},
+      {n:'הליכון בשיפוע אפס', dose:'10 דקות', note:'אותה מהירות בכל פעם, כדי שהדופק יהיה מדידה', needs:['treadmill'], load:['הליכה','ברך']},
+      {n:'עלייה במדרגות, קומה אחת', dose:'פעמיים ביום', note:'לעצור אם אי אפשר לדבר', needs:['stairs'], load:['ברך','מדרגות']}],
   aerobic:'ההליכה הקבועה היא האימון. אותו מסלול בכל פעם, כדי שהדופק יהיה מדידה ולא רעש.',
   measures:'דופק שיא בהליכה הקבועה, והתאוששות הדופק בדקה שאחריה'},
  {n:2, name:'כוח ראשון, בלי איזומטרי', needCeiling:110,
   aim:'עבודת כוח ראשונה, עם נשיפה במאמץ ובלי החזקות.',
-  ex:[{n:'גשר ירכיים', dose:'2 סטים × 10', note:'לנשוף בעלייה. בלי להחזיק למעלה'},
-      {n:'Bird dog', dose:'2 סטים × 8 לכל צד', note:'תנועה רציפה, בלי לקפוא בסוף'},
-      {n:'Dead bug עם נשימה רציפה', dose:'2 סטים × 8 לכל צד', note:'הנשימה לא נעצרת אף רגע'},
-      {n:'קימה מכיסא', dose:'2 סטים × 8', note:'לנשוף בקימה'}],
+  ex:[{n:'גשר ירכיים', dose:'2 סטים × 10', note:'לנשוף בעלייה. בלי להחזיק למעלה', needs:['mat'], load:['ירך','גב']},
+      {n:'Bird dog', dose:'2 סטים × 8 לכל צד', note:'תנועה רציפה, בלי לקפוא בסוף', needs:['mat'], load:['גב']},
+      {n:'Dead bug עם נשימה רציפה', dose:'2 סטים × 8 לכל צד', note:'הנשימה לא נעצרת אף רגע', needs:['mat'], load:[]},
+      {n:'קימה מכיסא', dose:'2 סטים × 8', note:'לנשוף בקימה', needs:['body'], load:['ברך']},
+      {n:'שחייה רציפה', dose:'15 עד 20 דקות', note:'חזה או גב. בלי ספרינטים', needs:['pool'], load:[]},
+      {n:'אופני כושר, התנגדות בינונית', dose:'15 דקות', note:'בישיבה לכל האורך', needs:['bike_static'], load:['ברך']},
+      {n:'רכיבה שטוחה בחוץ', dose:'20 דקות, מסלול מישורי', note:'בלי עליות ובלי קבוצה. קצב שמאפשר לדבר', needs:['bike_road'], load:['ברך','רכיבה']},
+      {n:'לחיצת רגליים במכונה', dose:'2 סטים × 10, משקל קל', note:'לנשוף בדחיפה, בלי לנעול ברכיים', needs:['gym'], load:['ברך']},
+      {n:'חתירה בישיבה במכונה', dose:'2 סטים × 10', note:'לנשוף במשיכה', needs:['gym'], load:['גב','כתף']},
+      {n:'כפיפת מרפק עם משקולות', dose:'2 סטים × 10', note:'משקל שמאפשר לדבר לאורך הסט', needs:['dumbbells'], load:['מרפק']},
+      {n:'משיכת גומייה לחזה', dose:'2 סטים × 12', note:'בלי עצירת נשימה', needs:['bands'], load:['כתף','גב']}],
   aerobic:'ההליכה הקבועה ממשיכה, מוסיפים משך ולא קצב.',
   measures:'דירוג המאמץ, ודופק המנוחה בבוקר שאחרי'},
  {n:3, name:'החזקות קצרות', needCeiling:120,
   aim:'הוספת עבודה איזומטרית קצרה, רק אחרי ששלב 2 נסבל היטב.',
-  ex:[{n:'פלאנק על הברכיים', dose:'2 סטים × 15 שניות', note:'לנשום לאורך כל ההחזקה. אם עוצרים נשימה, לרדת'},
-      {n:'גשר ירך על רגל אחת', dose:'2 סטים × 8 לכל צד', note:'לנשוף בעלייה'},
-      {n:'Pallof press עם גומייה', dose:'2 סטים × 10 לכל צד', note:'התנגדות לסיבוב, בלי עצירת נשימה'},
-      {n:'Dead bug מלא', dose:'3 סטים × 10 לכל צד', note:''}],
+  ex:[{n:'פלאנק על הברכיים', dose:'2 סטים × 15 שניות', note:'לנשום לאורך כל ההחזקה. אם עוצרים נשימה, לרדת', needs:['mat'], load:['ברך','כתף']},
+      {n:'גשר ירך על רגל אחת', dose:'2 סטים × 8 לכל צד', note:'לנשוף בעלייה', needs:['mat'], load:['ירך','גב']},
+      {n:'Pallof press עם גומייה', dose:'2 סטים × 10 לכל צד', note:'התנגדות לסיבוב, בלי עצירת נשימה', needs:['bands'], load:['גב']},
+      {n:'Dead bug מלא', dose:'3 סטים × 10 לכל צד', note:'', needs:['mat'], load:[]},
+      {n:'שחייה עם שינויי קצב', dose:'25 דקות, כולל 4 קטעים מהירים של דקה', note:'הקטעים המהירים בתוך התקרה', needs:['pool'], load:[]},
+      {n:'רכיבה עם עליות קצרות', dose:'30 עד 40 דקות', note:'עליות בישיבה, בלי יציאה מהאוכף', needs:['bike_road'], load:['ברך','רכיבה']},
+      {n:'סקוואט עם משקולות', dose:'3 סטים × 8', note:'עומק נוח, לנשוף בעלייה', needs:['dumbbells'], load:['ברך','גב']},
+      {n:'מתח בסיוע או TRX', dose:'3 סטים × 6', note:'ירידה איטית. בלי עצירת נשימה', needs:['bar'], load:['כתף','מרפק']},
+      {n:'עליות מדרגות רציפות', dose:'3 סטים × 2 קומות', note:'ירידה בהליכה, לא בריצה', needs:['stairs'], load:['ברך','מדרגות']},
+      {n:'הליכון בשיפוע', dose:'25 דקות, שיפוע 4 עד 6', note:'שיפוע במקום מהירות', needs:['treadmill'], load:['הליכה','ברך']}],
   aerobic:'הליכה 25 עד 30 דקות, שלוש פעמים בשבוע.',
   measures:'דירוג המאמץ, דקות מעל התקרה, ודופק ההליכה הקבועה'}
 ];
@@ -1198,7 +1254,11 @@ function curBlock(){
   // the ladder is climbed, never jumped: the highest allowed stage at or below
   // the one he is on, and no higher
   const upTo=allowed.filter(st=>st.n<=want);
-  return (upTo.length?upTo[upTo.length-1]:allowed[0]);
+  const st=(upTo.length?upTo[upTo.length-1]:allowed[0]);
+  /* The stage is the same for everyone; the session is not. Only what he has
+     the means for and is not banned from. */
+  const usable=(st.ex||[]).filter(exUsable);
+  return Object.assign({}, st, {ex:usable, exAll:(st.ex||[]).length, exDropped:(st.ex||[]).length-usable.length});
 }
 
 /* sessions logged in the seven days ending on d */
@@ -1308,10 +1368,17 @@ function trainingToday(d){
         why:`אמרת שהימים שלך הם ${P.trainDays.join(', ')}. אם בכל זאת מתחשק, התוכנית של השלב פתוחה בדלת.`, block:b};
   }
   /* And he said what hurts, which until now was a sentence nobody read. */
-  const bOut=Object.assign({},b,{ex:(b.ex||[]).filter(e=>exOk(e.n))});
-  const dropped=(b.ex||[]).length-(bOut.ex||[]).length;
-  return {state:'go', title:`שלב ${b.n} · ${b.name}`, why:b.aim, block:bOut,
-    dropped, left:sessionsPerWeek()-nw, ceiling:ceil, aerobic:bOut.aerobic};
+  if(!(b.ex||[]).length){
+    const P2=(S.plan&&S.plan.intake)||{};
+    return {state:'nogear', title:'אין תרגיל שמתאים לך בשלב הזה',
+      why:(P2.gear||[]).length
+        ? `כל התרגילים בשלב ${b.n} דורשים ציוד שאין לך, או נוגעים במה שכתבת שאסור. עדכן למה יש לך גישה ואבנה מחדש.`
+        : 'לא סימנת למה יש לך גישה, אז אין לי ממה להרכיב אימון. זה לוקח חצי דקה.',
+      block:b};
+  }
+  const dropped=b.exDropped||0;
+  return {state:'go', title:`שלב ${b.n} · ${b.name}`, why:b.aim, block:b,
+    dropped, left:sessionsPerWeek()-nw, ceiling:ceil, aerobic:b.aerobic};
 }
 
 /* Can the food bank actually reach today's targets? A plan that quietly
@@ -2538,7 +2605,7 @@ function vToday(){
   const tr=trainingToday(d);
   h+=`<section class="card z-move">
     <button class="zone-tag" data-act="zone" data-z="move" style="width:100%;justify-content:space-between"><span style="display:inline-flex;align-items:center;gap:8px">${ic('standing')}אימון · ${
-      tr.state==='unknown'?'—':tr.state==='blocked'?'מנוחה':tr.state==='go'?`נותרו ${tr.left} השבוע`:tr.state==='done'?'בוצע':'התאוששות'}</span><span style="display:inline-flex">${chev(17)}</span></button>
+      tr.state==='unknown'||tr.state==='nogear'?'—':tr.state==='blocked'?'מנוחה':tr.state==='go'?`נותרו ${tr.left} השבוע`:tr.state==='done'?'בוצע':'התאוששות'}</span><span style="display:inline-flex">${chev(17)}</span></button>
     <div class="anchor-title">${tr.title}</div>
     <div class="anchor-sub">${tr.why}</div>`;
 
@@ -2548,6 +2615,12 @@ function vToday(){
       <button class="btn btn-soft" data-act="setupOpen">להקמה</button>
     </div>`;
   }
+  if(tr.state==='nogear'){
+    h+=`<div class="actions-row" style="margin-top:12px">
+      <button class="btn btn-terra" data-act="gearEdit">למה יש לי גישה</button>
+    </div>`;
+  }
+  if(tr.dropped) h+=`<div class="hint">${tr.dropped} תרגילים הוסרו: ציוד שאין לך או מגבלה שציינת.</div>`;
   if(tr.state==='go'){
     h+=`<div style="margin-top:16px">${tr.block.ex.map(e=>`
       <div class="metric-row" style="padding:8px 0;border-bottom:1px solid var(--z3-line)">
@@ -3478,6 +3551,17 @@ function medWarnings(){
   return out;
 }
 
+/* Access changes: a pool membership starts, a knee stops a bike. It should
+   not take redoing the first appointment to say so. */
+function sheetGear(){
+  const have=new Set(((S.plan&&S.plan.intake)||{}).gear||[]);
+  openSheet(`<h3>למה יש לך גישה</h3>
+   <div class="sub">זה מה שקובע אילו תרגילים אני מציע. סמן הכל</div>
+   <div class="chips" id="gearC">${GEAR_OPTS.filter(([k])=>k!=='none').map(([k,n])=>
+     `<button class="chip${have.has(k)?' on':''}" data-g="${k}">${n}</button>`).join('')}</div>
+   <div class="btns" style="margin-top:16px"><button class="btn btn-sage" data-act="gearSave" style="flex:1">שמור</button></div>`);
+  document.querySelectorAll('#gearC .chip').forEach(b=>b.onclick=()=>b.classList.toggle('on'));
+}
 function sheetMeds(){
   openSheet(`<h3>התרופות שלי</h3>
     <div class="sub">נשמרות במכשיר שלך בלבד. הן לא נמצאות בקוד של האפליקציה, שהוא ציבורי.</div>
@@ -3577,7 +3661,8 @@ const INTAKE_CH=[
   q:[
    {id:'allow',t:'מה הרופא אישר לך כרגע?', a:['כלום, מנוחה','הליכה קלה','הליכה וכוח קל','בלי הגבלה','לא בטוח']},
    {id:'allowOn',t:'מתי זה נאמר לך?', type:'date'},
-   {id:'gear', t:'מה יש לך בבית?', type:'many', a:['שום דבר','מזרן','גומיות','משקולות יד','מתח או TRX','אופני כושר','הליכון']},
+   {id:'gear', t:'למה יש לך גישה? סמן הכל', type:'many',
+     a:['מזרן','גומיות','משקולות יד','מתח או TRX','אופני כושר','הליכון','בריכה','חדר כושר','אופניים בחוץ','מדרגות בבית','מקום ללכת בחוץ','שום דבר']},
    {id:'time', t:'כמה זמן ריאלי לאימון אחד?', a:['עשר דקות','עשרים','שלושים','ארבעים וחמש ומעלה']},
    {id:'days', t:'אילו ימים הכי סבירים?', type:'many', a:['ראשון','שני','שלישי','רביעי','חמישי','שישי','שבת']},
    {id:'hurts',t:'מה כואב או מגביל פיזית?', type:'text', ph:'גב, ברך, כתף, או "כלום"'},
@@ -3782,6 +3867,10 @@ function intakeApply2(){
   if(Array.isArray(a.enjoy)) P.likes=a.enjoy.filter(x=>x!=='שום דבר מזה');
   if(a.before) P.fitnessBefore=a.before;
   if(a.strap) P.hrSource=a.strap;
+  if(Array.isArray(a.gear)){
+    const back={}; GEAR_OPTS.forEach(([k,n])=>back[n]=k);
+    P.gear=a.gear.map(n=>back[n]).filter(k=>k&&k!=='none');
+  }
   /* What the doctor has allowed is the directive. It was being collected and
      then described in a sentence, while the plan went on saying nothing had
      been set. */
@@ -5099,6 +5188,11 @@ async function act(ds,el){
       toast('הפאנל נמחק והיעדים חושבו מחדש',()=>{ S.labs.splice(i,0,gone); });
       break;}
     case 'closeSheet': closeSheet(); break;
+    case 'gearEdit': sheetGear(); break;
+    case 'gearSave':{
+      S.plan.intake=S.plan.intake||{};
+      S.plan.intake.gear=Array.from(document.querySelectorAll('#gearC .chip.on')).map(b=>b.dataset.g);
+      save(); closeSheet(); render(); toast('עודכן'); break;}
     case 'fileBand': fileBand=ds.k; render(); window.scrollTo(0,0); break;
     case 'fileExport':{ const el=$('#expOut'); if(el){ el.value=fileText(); el.scrollTop=0; } break;}
     case 'fileCopy':{ const el=$('#expOut');
