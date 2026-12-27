@@ -4821,7 +4821,9 @@ async function pdfLib(){
    the value keeps its name */
 async function pdfText(buf){
   const pdfjs=await pdfLib();
-  const doc=await pdfjs.getDocument({data:new Uint8Array(buf),isEvalSupported:false}).promise;
+  /* its own copy: the worker detaches whatever it is given, and the same
+     bytes are needed again if this finds no text layer */
+  const doc=await pdfjs.getDocument({data:new Uint8Array(buf.slice(0)),isEvalSupported:false}).promise;
   let out='';
   const pages=Math.min(doc.numPages,20);
   for(let i=1;i<=pages;i++){
@@ -4836,6 +4838,41 @@ async function pdfText(buf){
   }
   try{ doc.destroy(); }catch(e){}
   return out;
+}
+/* A clinic that scans the printout produces a PDF with no text layer at all:
+   a picture in a wrapper. Reading the text found nothing and the person was
+   sent back to typing, even though the recogniser that reads a photograph was
+   already here. The page is drawn to a canvas and read as the photograph it
+   actually is. */
+async function pdfPages(buf, maxPages){
+  const pdfjs=await pdfLib();
+  const doc=await pdfjs.getDocument({data:new Uint8Array(buf.slice(0)),isEvalSupported:false}).promise;
+  const out=[];
+  const n=Math.min(doc.numPages, maxPages||3);
+  for(let i=1;i<=n;i++){
+    const page=await doc.getPage(i);
+    /* about 1700px on the long side: enough for a recogniser, small enough
+       that a phone does not run out of memory on a three-page report */
+    const base=page.getViewport({scale:1});
+    const scale=Math.min(3, 1700/Math.max(base.width, base.height));
+    const vp=page.getViewport({scale});
+    const cv=document.createElement('canvas');
+    cv.width=Math.ceil(vp.width); cv.height=Math.ceil(vp.height);
+    await page.render({canvasContext:cv.getContext('2d'), viewport:vp}).promise;
+    out.push(cv.toDataURL('image/jpeg',0.86).split(',')[1]);
+    cv.width=cv.height=0;
+  }
+  try{ doc.destroy(); }catch(e){}
+  return out;
+}
+/* The recogniser takes the bytes it is given, whether they came from a camera
+   or from a page we drew ourselves. */
+async function ocrBase64(b64){
+  const P=(window.Capacitor&&Capacitor.Plugins)||{};
+  if(!P.Ocr||!P.Ocr.recognize) return {text:'',why:'קריאת סריקות זמינה באפליקציה המותקנת בלבד.'};
+  try{ const r=await P.Ocr.recognize({data:b64});
+    return {text:(r&&r.text)||'', why:''}; }
+  catch(e){ return {text:'',why:'קריאת הסריקה נכשלה.'}; }
 }
 /* The original belongs in the medical file whatever happens next: a value read
    wrong can be checked against the page it came from. localStorage cannot hold
@@ -5812,7 +5849,22 @@ async function act(ds,el){
         let txt=''; try{ txt=await pdfText(buf); }
         catch(e){ say('<div class="hint">לא הצלחתי לקרוא את ה-PDF. אפשר להדביק את הטבלה ידנית למטה.</div>'); return; }
         if(!txt.replace(/\s/g,'')){
-          say(`<div class="hint">${saved?'הקובץ נשמר בתיק הרפואי. ':''}ה-PDF הזה סרוק ואין בו שכבת טקסט, אז אין מה לקרוא ממנו. אפשר להדביק ידנית למטה.</div>`);
+          /* No text layer means a scan. The recogniser is already here, so
+             the page is drawn and read rather than handed back to him. */
+          say('<div class="hint">ה-PDF סרוק, אז אני קורא אותו כתמונה. רגע.</div>');
+          let pages=[];
+          try{ pages=await pdfPages(buf,3); }catch(e){ pages=[]; }
+          let all='';
+          for(const b64 of pages){ const r=await ocrBase64(b64); if(r.text) all+=r.text+'\n'; }
+          const pr2=all?parseLabText(all):{keys:[]};
+          if(pr2.keys.length){
+            lpPending=Object.assign({},pr2,{docId:saved?id:null});
+            say(`<div class="hint">נקראו ${pr2.keys.length} ערכים מהסריקה. בדוק אותם למטה.</div>`);
+            lpShow(pr2); return; }
+          say(`<div class="hint">${saved?'הקובץ נשמר בתיק הרפואי. ':''}${
+            pages.length? (all?'קראתי את הסריקה אבל לא זיהיתי בה ערכים מוכרים.'
+                              :'קריאת סריקות זמינה באפליקציה המותקנת בלבד.')
+                        : 'לא הצלחתי לצייר את העמודים כדי לקרוא אותם.'} אפשר להדביק ידנית למטה.</div>`);
           return; }
         const pr=parseLabText(txt);
         if(!pr.keys.length){
