@@ -1337,7 +1337,29 @@ function migratePlan(){
   if(S.plan.baselineKg==null && bodyKg()!=null){ S.plan.baselineKg=bodyKg(); save(); }
 }
 function load(){ try{const r=localStorage.getItem(KEY); if(r){const p=JSON.parse(r); return Object.assign({},DEFAULT,p);} }catch(e){} return JSON.parse(JSON.stringify(DEFAULT)); }
-function save(){ try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){} }
+/* A write that fails must be heard. Swallowing the error meant that once the
+   browser's store filled up, everything entered after that was lost without a
+   word, which is the worst way for an app that holds a medical record to
+   fail. The failure is shown once per session and the record is left intact
+   in memory, so the export still carries everything. */
+/* var, not let: save() runs during start-up, before a let binding exists */
+var saveBroken=false;
+function save(){
+  try{
+    localStorage.setItem(KEY,JSON.stringify(S));
+    if(saveBroken){ saveBroken=false; toast('השמירה חזרה לעבוד'); }
+    return true;
+  }catch(e){
+    if(!saveBroken){
+      saveBroken=true;
+      try{ toast('השמירה נכשלה. הנתונים קיימים במסך אבל לא נשמרו. ייצא את התיק עכשיו.'); }catch(_){}
+    }
+    return false;
+  }
+}
+/* Roughly how much of the browser's store the record takes, so the file can
+   say so before the store is the thing that decides what is kept. */
+function storeSize(){ try{ return JSON.stringify(S).length; }catch(e){ return 0; } }
 
 const today=()=>iso(new Date());
 /* Reading a future day must not create a record for it: the appointment counts
@@ -2275,10 +2297,43 @@ function writeSummary(kind){
              next:kind==='intake'?dayAdd(d,visitWindow()):dayAdd(d,visitWindow()),
              flags:(t.flags||[]).slice()};
   S.summaries.unshift(rec);
-  if(S.summaries.length>60) S.summaries.length=60;
+  /* Nothing is dropped without leaving a mark. A file that is quietly
+     incomplete reads as a complete one, which is worse than a short file. */
+  if(S.summaries.length>SUM_CAP){
+    const cut=S.summaries.splice(SUM_CAP);
+    const old=S.sumDropped||{n:0,oldest:null,newest:null,on:null};
+    S.sumDropped={n:old.n+cut.length,
+      oldest:old.oldest||cut[cut.length-1].date,
+      newest:cut[0].date, on:d};
+  }
   return rec;
 }
+/* The store holds megabytes and a summary is a couple of kilobytes, so the old
+   limit of sixty was far tighter than anything required it to be. */
+const SUM_CAP=200, SUM_WARN=Math.round(SUM_CAP*0.8);
 const SUM_KIND={intake:'פגישת היכרות', visit:'פגישת מעקב'};
+/* What the file should say about its own completeness, before the cap decides
+   for him and not after. */
+function sumHealth(){
+  const n=(S.summaries||[]).length, dr=S.sumDropped||null;
+  return {n, cap:SUM_CAP, near:n>=SUM_WARN, left:Math.max(0,SUM_CAP-n), dropped:dr,
+          broken:saveBroken, bytes:storeSize()};
+}
+function sumWarn(){
+  const h=sumHealth();
+  if(!h.near && !h.dropped && !h.broken) return '';
+  return `<div class="nodata">
+    <div class="nodata-k">${h.broken?'השמירה נכשלת'
+      :h.dropped?'חלק מהסיכומים כבר נמחקו'
+      :'התיק מתקרב למלא'}</div>
+    <div class="nodata-v">${h.broken
+      ? 'הדפדפן מסרב לשמור, כנראה מחוסר מקום. מה שעל המסך קיים, אבל הוא לא ייכתב. ייצא עכשיו ושמור את הטקסט אצלך.'
+      : h.dropped
+      ? `${h.dropped.n} סיכומים מלפני ${heFull(h.dropped.newest)} הוסרו ב${heFull(h.dropped.on)} כשהתיק הגיע למכסה. הם לא ניתנים לשחזור כאן. ייצא ושמור את הטקסט כדי שזה לא יחזור.`
+      : `${h.n} סיכומים מתוך ${h.cap}. עוד ${h.left} והישנים יתחילו להימחק. ייצא ושמור את הטקסט אצלך.`}</div>
+    <div class="nodata-b"><button class="btn sm" data-act="fileOut">לייצוא</button></div>
+  </div>`;
+}
 function sumCard(r,i){
   const sec=(ttl,arr)=>arr&&arr.length?`<div class="sum-s">${ttl}</div>
     ${arr.map(t=>`<div class="sum-l">${t}</div>`).join('')}`:'';
@@ -2302,6 +2357,7 @@ function vFile(){
     `<button class="tab${fileBand===k?' on':''}" data-act="fileBand" data-k="${k}">${n}</button>`).join('')}</div>`;
   const S2=S.summaries||[];
   if(fileBand==='sum'){
+    h+=sumWarn();
     h+=S2.length?S2.map(sumCard).join('')
       :`<div class="card z-measure"><div class="empty">אין עדיין סיכומי פגישות. הראשון נכתב בסוף פגישת ההיכרות.</div>
         <button class="btn btn-sage" data-act="goVisit" style="width:100%;margin-top:12px">לפגישה</button></div>`;
@@ -2348,12 +2404,15 @@ function vFile(){
     </div>`;
   }
   if(fileBand==='out'){
+    h+=sumWarn();
+    const sh=sumHealth();
     h+=`<div class="card z-measure">
       <div class="z-head">${ic('file')}לקחת לרופא</div>
       <div class="anchor-sub">כל מה שבתיק, כטקסט אחד. אפשר להעתיק ולהדביק בהודעה, במייל או להדפיס.</div>
       <button class="btn btn-sage" data-act="fileExport" style="width:100%;margin-top:12px">צור טקסט</button>
       <textarea id="expOut" class="exp" readonly placeholder="הטקסט יופיע כאן"></textarea>
       <button class="btn btn-soft" data-act="fileCopy" style="width:100%;margin-top:8px">העתק</button>
+      <div class="hint" style="margin-top:12px">${sh.n} סיכומים שמורים מתוך ${sh.cap} · התיק תופס ${Math.round(sh.bytes/1024)} קילובייט</div>
     </div>`;
   }
   return h;
@@ -2439,6 +2498,17 @@ function dueList(){
   if(su.complete && typeof visitDue==='function' && visitDue() && S.visit?.doneOn!==d)
     push(1,'visit','פגישת מעקב',
       'עברו מספיק ימים מהפגישה הקודמת. בערך שלוש דקות, והיא מסתיימת בהחלטה.','goVisit');
+
+  /* the file approaching its own limit, or failing to save at all */
+  const sh=sumHealth();
+  if(sh.broken)
+    push(0,'save','לייצא את התיק עכשיו',
+      'הדפדפן מסרב לשמור, כנראה מחוסר מקום. מה שעל המסך קיים אבל לא נכתב, וסגירת האפליקציה תאבד אותו.','fileOut');
+  else if(sh.near||sh.dropped)
+    push(2,'cap','לייצא ולשמור את התיק',
+      sh.dropped?`${sh.dropped.n} סיכומים ישנים כבר הוסרו כשהתיק הגיע למכסה.`
+                :`${sh.n} סיכומים מתוך ${sh.cap}. עוד ${sh.left} והישנים יתחילו להימחק.`,
+      'fileOut');
 
   /* the medicine list goes stale quietly */
   const medSeen=S.setup&&S.setup.medsSeen;
@@ -4181,6 +4251,8 @@ async function act(ds,el){
     case 'swapTo':{
       x.meals[ds.slot+'_pick']=ds.id; save(); closeSheet(); render(); toast('הוחלף');
       break;}
+    case 'fileOut': view='history'; fileBand='out'; render(); window.scrollTo(0,0);
+      setTimeout(()=>{ const el=$('#expOut'); if(el) el.value=fileText(); },0); break;
     case 'fileBand': fileBand=ds.k; render(); window.scrollTo(0,0); break;
     case 'fileExport':{ const el=$('#expOut'); if(el){ el.value=fileText(); el.scrollTop=0; } break;}
     case 'fileCopy':{ const el=$('#expOut');
