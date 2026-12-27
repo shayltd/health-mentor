@@ -447,6 +447,8 @@ const WATER_BASE=1500;
 /* Where he is now sets how far the target may move: telling someone who
    drinks under a litre to reach two and a half is how a target gets ignored. */
 function waterGoal(){
+  const wRx=(typeof rx==='function')?rx('water'):null;
+  if(wRx) return +wRx.v;            // what a dietitian set, not what a formula guesses
   const now=(S.plan&&S.plan.intake&&S.plan.intake.waterNow)||null;
   if(now==null) return WATER_BASE;
   return Math.max(WATER_BASE, Math.min(2500, now+500));
@@ -817,6 +819,13 @@ function deriveTargets(){
   const FIB={m:[38,30], f:[25,21]};
   const fibGoal = (sex&&age!=null)?FIB[sex][age<50?0:1] : (age!=null?(age<50?30:25):30);
   const sexN = sex==='f'?'לאישה':sex==='m'?'לגבר':null;
+  /* A dietitian who set a figure outranks the national default, the same way a
+     cardiologist's LDL target does. */
+  const fibRx=(typeof rx==='function')?rx('fiber'):null;
+  if(fibRx){
+    add('fiber','סיבים',fibRx.v,'גרם',
+      `לפי ${fibRx.who}${fibRx.name?' ('+fibRx.name+')':''}: ${fibRx.v} גרם ליום. זה גובר על ברירת המחדל.`);
+  } else
   add('fiber','סיבים',fibGoal,'גרם',
     (sex&&age!=null)
       ? `משרד הבריאות קובע ${fibGoal} גרם ${sexN} ${sex==='f'?'בת':'בן'} ${age}. מתחת לזה גם הכולסטרול וגם הכבד נפגעים.`
@@ -1213,7 +1222,11 @@ const SESSIONS_BASE=3;
    The days he named are the plan's ceiling, within what the stage allows. */
 function sessionsPerWeek(){
   const P=(S.plan&&S.plan.intake)||{};
-  const days=(P.trainDays||[]).length;
+  /* A trainer who prescribed a number of sessions outranks the days he ticked,
+     but never the stage's own ceiling: a prescription cannot put someone two
+     weeks after an event into five sessions a week. */
+  const sRx=(typeof rx==='function')?rx('sessions'):null;
+  const days=sRx?+sRx.v:(P.trainDays||[]).length;
   if(!days) return SESSIONS_BASE;
   const b=typeof curBlock==='function'?curBlock():null;
   /* The early stages are short and daily-ish; the later ones are real
@@ -2131,6 +2144,10 @@ const LDL_TARGETS=[[100,'סיכון נמוך עד בינוני'],[70,'סיכון
    the parts he transcribed into fields, and they are read by the engines that
    set the targets. The free text stays free text: an app cannot read a letter,
    so it must not pretend one is binding when nothing acts on it. */
+const RX_HE={ldl:'יעד LDL', kcal:'תקרת קלוריות ליום', proPerKg:'חלבון לכל ק״ג',
+  sodium:'תקרת נתרן', avoid:'אסור לאכול', noMove:'אסור בתנועה', okMove:'אושר בתנועה',
+  hrCeiling:'תקרת דופק', fiber:'יעד סיבים', sessions:'אימונים בשבוע',
+  water:'יעד שתייה', targetKg:'משקל יעד'};
 function rxAll(){
   const v=(S.intake&&S.intake.sources)||[];
   return v.filter(s=>s&&s.rx).sort((a,b)=>(a.date||'')<(b.date||'')?1:-1);
@@ -2975,8 +2992,16 @@ function sumCard(r,i){
 /* The third tab: everything the app holds about him in one place, because a
    plan you cannot audit is a plan you have to take on faith. */
 const FILE_BANDS=[['sum','סיכומים'],['labs','בדיקות דם'],['metrics','מדדים'],
-                  ['meds','תרופות'],['plan','הנחיות פעילות'],['out','ייצוא']];
+                  ['meds','תרופות'],['pro','אנשי מקצוע'],['plan','הנחיות פעילות'],['out','ייצוא']];
 let fileBand='sum';
+/* Bring the tab you are on into view. Without this the strip keeps whatever
+   position it had and the active tab can sit outside the screen entirely. */
+function showBand(){
+  requestAnimationFrame(()=>{
+    const t=document.querySelector('.tab.on');
+    if(t&&t.scrollIntoView) try{ t.scrollIntoView({inline:'center',block:'nearest'}); }catch(e){}
+  });
+}
 function vFile(){
   let h=`<div class="tabs scroll" style="margin-bottom:12px">${FILE_BANDS.map(([k,n])=>
     `<button class="tab${fileBand===k?' on':''}" data-act="fileBand" data-k="${k}">${n}</button>`).join('')}</div>`;
@@ -3004,6 +3029,30 @@ function vFile(){
         <button class="btn btn-sage" data-act="addLab" style="width:100%;margin-top:12px">הזן בדיקה</button></div>`;
   }
   if(fileBand==='metrics') h+=vWeek()+vMonth();
+  /* What a real dietitian, cardiologist or trainer said. It used to be
+     reachable only from the introductory appointment, which disappears once
+     that appointment is finished: a summary from a visit six months from now
+     had nowhere to go. It belongs in the file, with the rest of the record. */
+  if(fileBand==='pro'){
+    const src=[...((S.intake&&S.intake.sources)||[])].sort((a,b)=>(a.date||'')<(b.date||'')?1:-1);
+    h+=`<div class="card z-measure" style="margin-bottom:10px">
+      <div class="z-head">${ic('heart')}מה נאמר לך בפגישה אמיתית</div>
+      <div class="anchor-sub">ההנחיות שלהם גוברות על כל מה שהאפליקציה מחשבת לבד.</div>
+      <button class="btn btn-sage" data-act="inSources" style="width:100%;margin-top:12px">הוסף סיכום מפגישה</button>
+    </div>`;
+    h+=src.length?src.map(x=>{
+      const keys=Object.entries(x.rx||{}).filter(([k,v])=>v!=null&&v!==''&&!(Array.isArray(v)&&!v.length));
+      return `<details class="card z-measure sum" style="margin-bottom:10px">
+        <summary><span class="sum-k">${x.who}${x.name?' · '+x.name:''}</span>
+          <span class="sum-d ltr">${x.date?heFull(x.date):''}</span>${chev(14)}</summary>
+        ${x.text?`<div class="anchor-sub" style="margin-top:8px;white-space:pre-wrap">${x.text}</div>`:''}
+        ${keys.length?`<div class="grp">מה שהאפליקציה מכבדת מתוך זה</div>`+keys.map(([k,v])=>
+          `<div class="due-r"><div class="k">${RX_HE[k]||k}</div>
+            <div class="v2">${Array.isArray(v)?v.join(', '):'<span class="ltr">'+v+'</span>'}</div></div>`).join('')
+          :'<div class="hint" style="margin-top:10px">לא סומן שום ערך שהמנוע צריך לכבד, אז הסיכום שמור כתיעוד בלבד.</div>'}
+      </details>`;}).join('')
+      :'<div class="card z-measure"><div class="empty">אין נתונים</div></div>';
+  }
   if(fileBand==='meds'){
     const all=S.meds||[];
     h+=all.length?all.map(m=>`<div class="card z-measure" style="margin-bottom:10px">
@@ -3901,6 +3950,10 @@ function sheetSources(){
     <div class="lbl">מה אסור בתנועה</div><textarea id="srcNoMove" placeholder="שורה לכל פריט, למשל ריצה"></textarea>
     <div class="lbl">מה אושר בתנועה</div><input type="text" id="srcOkMove" placeholder="למשל אירובי מתון">
     <div class="lbl">תקרת דופק שנקבעה</div><input type="number" inputmode="numeric" id="srcHr" placeholder="ריק אם לא נקבעה">
+    <div class="lbl">יעד סיבים, גרם ליום</div><input type="number" inputmode="numeric" id="srcFib" placeholder="אם הדיאטנית קבעה">
+    <div class="lbl">יעד שתייה, מ״ל ליום</div><input type="number" inputmode="numeric" id="srcWater" placeholder="למשל 2500">
+    <div class="lbl">כמה אימונים בשבוע נקבעו</div><input type="number" inputmode="numeric" id="srcSess" placeholder="אם המאמן קבע">
+    <div class="lbl">משקל יעד, ק״ג</div><input type="number" inputmode="decimal" step="0.1" id="srcKg" placeholder="אם נקבע יעד">
     <div class="btns" style="margin-top:14px"><button class="btn btn-sage" data-act="addSrc" style="flex:1">הוסף</button></div>`);
 }
 
@@ -5377,7 +5430,8 @@ document.addEventListener('click', e=>{
     });
   }
 });
-document.querySelectorAll('.nv').forEach(b=>b.onclick=()=>{view=b.dataset.v;render();window.scrollTo(0,0);});
+document.querySelectorAll('.nv').forEach(b=>b.onclick=()=>{view=b.dataset.v;render();window.scrollTo(0,0);
+  if(view==='history') showBand();});
 $('#btnSettings').onclick=sheetSettings;
 
 async function act(ds,el){
@@ -5513,7 +5567,7 @@ async function act(ds,el){
       S.plan.intake=S.plan.intake||{};
       S.plan.intake.gear=Array.from(document.querySelectorAll('#gearC .chip.on')).map(b=>b.dataset.g);
       save(); closeSheet(); render(); toast('עודכן'); break;}
-    case 'fileBand': fileBand=ds.k; render(); window.scrollTo(0,0); break;
+    case 'fileBand': fileBand=ds.k; render(); window.scrollTo(0,0); showBand(); break;
     case 'fileExport':{ const el=$('#expOut'); if(el){ el.value=fileText(); el.scrollTop=0; } break;}
     case 'fileCopy':{ const el=$('#expOut');
       if(el&&el.value){ el.select();
@@ -5554,6 +5608,14 @@ async function act(ds,el){
       if(pro!=null&&(pro<0.4||pro>3)) errs.push('חלבון לקילו לא סביר');
       if(na!=null&&(na<500||na>5000)) errs.push('תקרת נתרן לא סבירה');
       if(hr!=null&&(hr<60||hr>220)) errs.push('תקרת דופק לא סבירה');
+      /* These override the engine, so a slipped digit here is worse than a
+         slipped digit anywhere else: 250 grams of fibre a day would silently
+         become the target every meal is scored against. */
+      const fib=num('srcFib'), wtr=num('srcWater'), sess=num('srcSess'), kg=num('srcKg');
+      if(fib!=null&&(fib<10||fib>80)) errs.push('יעד סיבים לא סביר');
+      if(wtr!=null&&(wtr<800||wtr>5000)) errs.push('יעד שתייה לא סביר');
+      if(sess!=null&&(sess<1||sess>14)) errs.push('מספר אימונים בשבוע לא סביר');
+      if(kg!=null&&(kg<35||kg>250)) errs.push('משקל יעד לא סביר');
       const sd=$('#srcDate')&&$('#srcDate').value;
       const de=checkDate(sd,'תאריך הסיכום',{maxYearsBack:30}); if(de) errs.push(de);
       if(refuse(errs)) break;
@@ -5563,6 +5625,7 @@ async function act(ds,el){
          nothing acts on it. */
       const rec={who:$('#srcWho').value, name:$('#srcName').value.trim(), date:sd, text:t,
         rx:{ldl, kcal, proPerKg:pro, sodium:na, hrCeiling:hr,
+            fiber:fib, water:wtr, sessions:sess, targetKg:kg,
             avoid:lines('srcAvoid'), noMove:lines('srcNoMove'),
             okMove:($('#srcOkMove')&&$('#srcOkMove').value.trim())||null}};
       v.sources=(v.sources||[]).concat([rec]);
