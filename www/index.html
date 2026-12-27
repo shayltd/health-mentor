@@ -4061,6 +4061,10 @@ function sheetSources(){
     <select id="srcWho">${PRO_KINDS.map(k=>`<option>${k}</option>`).join('')}</select>
     <div class="lbl">שם, אם בא לך</div><input type="text" id="srcName" autocomplete="off" placeholder="לא חובה">
     <div class="lbl">מתי</div><input type="date" id="srcDate" value="${today()}">
+    <input type="file" id="srcF" accept="application/pdf,image/*" style="display:none">
+    <div class="btns" style="margin-bottom:4px">
+      <button class="btn btn-sage" data-act="srcPick" style="flex:1">קרא מקובץ או מצילום של המכתב</button></div>
+    <div class="hint" id="srcFile">אם יש לך את המכתב כקובץ או כצילום, אני אקרא אותו ואמלא את הטקסט. מה שהמנוע צריך לכבד עדיין צריך לסמן בשדות למטה.</div>
     <div class="lbl">מה נאמר, ומה ההמלצה</div>
     <textarea id="srcText" style="min-height:120px" placeholder="אפשר להכתיב. מה הם אמרו, מה הם המליצו, ומה הם ביקשו לבדוק"></textarea>
     <div class="grp first">מה מתוך זה האפליקציה צריכה לכבד</div>
@@ -4400,6 +4404,10 @@ function sheetSamsung(){
   openSheet(`<h3>ייבוא מהייצוא של סמסונג</h3>
     <div class="sub">פעם אחת, כדי למלא את ההיסטוריה. בסמסונג הלת': My page, הגדרות, הורדת נתונים אישיים. הקבצים נוחתים ב-Downloads, בתיקייה Samsung Health.</div>
     <div class="hint">אפשר להדביק כמה קבצים אחד אחרי השני. הקבצים שמחזיקים את מה ש-Health Connect לא מעביר הם אלה של HRV, סטרס והרכב הגוף.</div>
+    <input type="file" id="shF" accept=".csv,text/csv,text/plain" style="display:none">
+    <div class="btns" style="margin-bottom:4px">
+      <button class="btn btn-sage" data-act="shPick" style="flex:1">בחר קובץ מהייצוא</button></div>
+    <div class="hint" id="shFile">אפשר לבחור את קבצי ה-CSV אחד אחרי השני, או להדביק את תוכנם למטה.</div>
     <textarea id="shPaste" style="min-height:200px;direction:ltr" placeholder="הדבק כאן את תוכן קובץ ה-CSV"></textarea>
     <div class="btns" style="margin-top:12px">
       <button class="btn btn-sage" data-act="shGo" style="flex:1">ייבא</button></div>
@@ -4819,6 +4827,63 @@ async function pdfLib(){
 }
 /* one line per printed line, so "LDL 141 mg/dL (up to 100)" stays one line and
    the value keeps its name */
+
+/* ---------- one way in for a document, wherever it is asked for ---------- */
+/* Reading a file was built once, in the blood-panel form, and every other
+   place that wants a document — a letter from a cardiologist, the watch's own
+   export — still asked him to retype it. The chain is the same every time:
+   keep the original, get text out of it however the file allows, and say
+   honestly which route was taken. */
+async function readDoc(file, onStep){
+  const step=t=>{ try{ onStep&&onStep(t); }catch(e){} };
+  const out={text:'', how:'', docId:null, why:''};
+  if(file.size>12*1024*1024){ out.why='הקובץ גדול מדי (מעל 12MB). צילום מסך קטן יותר מצילום מצלמה.'; return out; }
+  let buf; try{ buf=await file.arrayBuffer(); }
+  catch(e){ out.why='לא הצלחתי לקרוא את הקובץ.'; return out; }
+  const name=file.name||'', type=file.type||'';
+  const isPdf=/pdf$/i.test(type)||/\.pdf$/i.test(name);
+  const isText=/^text\//i.test(type)||/\.(csv|txt|tsv)$/i.test(name);
+  /* the original is kept whatever happens next, so a value read wrong can be
+     checked against the page it came from */
+  const id='d'+Date.now();
+  try{ await docPut({id,name:name||'מסמך',type:type||(isPdf?'application/pdf':'application/octet-stream'),
+        added:today(),bytes:file.size,blob:new Blob([buf],{type:type||'application/octet-stream'})});
+       out.docId=id; }catch(e){}
+
+  if(isText){
+    try{ out.text=new TextDecoder('utf-8').decode(new Uint8Array(buf)); out.how='text'; }
+    catch(e){ out.why='לא הצלחתי לקרוא את הטקסט בקובץ.'; }
+    return out;
+  }
+  if(!isPdf){
+    step('קורא את הצילום...');
+    const r=await ocrImage(buf,type);
+    out.text=r.text||''; out.how='ocr';
+    if(!out.text) out.why=r.why||'לא זוהה טקסט בצילום.';
+    return out;
+  }
+  step('קורא את ה-PDF...');
+  let txt=''; try{ txt=await pdfText(buf); }
+  catch(e){ out.why='לא הצלחתי לפתוח את ה-PDF.'; return out; }
+  if(txt.replace(/\s/g,'')){ out.text=txt; out.how='pdf'; return out; }
+  /* no text layer: a scan, so it is drawn and read as the picture it is */
+  step('ה-PDF סרוק, אז אני קורא אותו כתמונה. רגע.');
+  let pages=[]; try{ pages=await pdfPages(buf,3); }catch(e){ pages=[]; }
+  if(!pages.length){ out.why='לא הצלחתי לצייר את העמודים כדי לקרוא אותם.'; return out; }
+  let all='';
+  for(const b64 of pages){ const r=await ocrBase64(b64); if(r.text) all+=r.text+'\n'; }
+  out.text=all; out.how='scan';
+  if(!all) out.why='קריאת סריקות זמינה באפליקציה המותקנת בלבד.';
+  return out;
+}
+/* Every file button behaves the same: one hidden input, one handler. */
+function pickDoc(inputId, onRead){
+  const f=document.getElementById(inputId); if(!f) return;
+  f.onchange=async()=>{ const file=f.files&&f.files[0]; if(!file) return;
+    await onRead(file); f.value=''; };
+  f.click();
+}
+
 async function pdfText(buf){
   const pdfjs=await pdfLib();
   /* its own copy: the worker detaches whatever it is given, and the same
@@ -5817,65 +5882,21 @@ async function act(ds,el){
     case 'fileOut': view='history'; fileBand='out'; render(); window.scrollTo(0,0);
       setTimeout(()=>{ const el=$('#expOut'); if(el) el.value=fileText(); },0); break;
     case 'labPaste': sheetLabPaste(); break;
-    case 'lpPick':{
-      const f=$('#lpF'); if(!f) break;
-      f.onchange=async()=>{
-        const file=f.files&&f.files[0]; if(!file) return;
-        const out=$('#lpFile'); const say=h=>{ if(out) out.innerHTML=h; };
-        const big=file.size>12*1024*1024;
-        if(big){ say('<div class="hint">הקובץ גדול מדי (מעל 12MB). נסה צילום מסך במקום צילום מצלמה.</div>'); return; }
-        say('<div class="hint">קורא את הקובץ...</div>');
-        let buf; try{ buf=await file.arrayBuffer(); }
-        catch(e){ say('<div class="hint">לא הצלחתי לקרוא את הקובץ.</div>'); return; }
-        const isPdf=/pdf$/i.test(file.type)||/\.pdf$/i.test(file.name);
-        /* the original is kept whatever happens next, so a value can be checked
-           against the page it was read from */
-        const id='d'+Date.now();
-        let saved=false;
-        try{ await docPut({id,name:file.name,type:file.type||(isPdf?'application/pdf':'image/*'),
-                           added:today(),bytes:file.size,blob:new Blob([buf],{type:file.type||'application/octet-stream'})});
-             saved=true; }catch(e){}
-        if(!isPdf){
-          const r=await ocrImage(buf,file.type);
-          if(r&&r.text){
-            const pr=parseLabText(r.text);
-            if(pr.keys.length){ lpPending=Object.assign({},pr,{docId:saved?id:null});
-              say(`<div class="hint">נקראו ${pr.keys.length} ערכים מהצילום. בדוק אותם למטה.</div>`);
-              lpShow(pr); return; }
-          }
-          say(`<div class="hint">${saved?'הצילום נשמר בתיק הרפואי. ':''}${r&&r.why?r.why:'קריאת צילומים זמינה באפליקציה המותקנת בלבד.'} את הערכים צריך להזין ידנית למטה, והצילום יישאר כמקור.</div>`);
-          return;
-        }
-        let txt=''; try{ txt=await pdfText(buf); }
-        catch(e){ say('<div class="hint">לא הצלחתי לקרוא את ה-PDF. אפשר להדביק את הטבלה ידנית למטה.</div>'); return; }
-        if(!txt.replace(/\s/g,'')){
-          /* No text layer means a scan. The recogniser is already here, so
-             the page is drawn and read rather than handed back to him. */
-          say('<div class="hint">ה-PDF סרוק, אז אני קורא אותו כתמונה. רגע.</div>');
-          let pages=[];
-          try{ pages=await pdfPages(buf,3); }catch(e){ pages=[]; }
-          let all='';
-          for(const b64 of pages){ const r=await ocrBase64(b64); if(r.text) all+=r.text+'\n'; }
-          const pr2=all?parseLabText(all):{keys:[]};
-          if(pr2.keys.length){
-            lpPending=Object.assign({},pr2,{docId:saved?id:null});
-            say(`<div class="hint">נקראו ${pr2.keys.length} ערכים מהסריקה. בדוק אותם למטה.</div>`);
-            lpShow(pr2); return; }
-          say(`<div class="hint">${saved?'הקובץ נשמר בתיק הרפואי. ':''}${
-            pages.length? (all?'קראתי את הסריקה אבל לא זיהיתי בה ערכים מוכרים.'
-                              :'קריאת סריקות זמינה באפליקציה המותקנת בלבד.')
-                        : 'לא הצלחתי לצייר את העמודים כדי לקרוא אותם.'} אפשר להדביק ידנית למטה.</div>`);
-          return; }
-        const pr=parseLabText(txt);
-        if(!pr.keys.length){
-          say('<div class="hint">קראתי את ה-PDF אבל לא זיהיתי בו ערכים מוכרים. אפשר להדביק את הטבלה ידנית למטה.</div>');
-          const ta=$('#lpIn'); if(ta) ta.value=txt.slice(0,4000);
-          return; }
-        lpPending=Object.assign({},pr,{docId:saved?id:null});
-        say(`<div class="hint">נקראו ${pr.keys.length} ערכים מהקובץ. בדוק אותם למטה.</div>`);
-        lpShow(pr);
-      };
-      f.click(); break;}
+    case 'lpPick': pickDoc('lpF', async file=>{
+      const out=$('#lpFile'); const say=h=>{ if(out) out.innerHTML='<div class="hint">'+h+'</div>'; };
+      say('קורא את הקובץ...');
+      const d=await readDoc(file, say);
+      if(!d.text){ say((d.docId?'הקובץ נשמר בתיק הרפואי. ':'')+(d.why||'לא הצלחתי לקרוא ממנו.')+' אפשר להדביק ידנית למטה.'); return; }
+      const pr=parseLabText(d.text);
+      if(!pr.keys.length){
+        say('קראתי את הקובץ אבל לא זיהיתי בו ערכים מוכרים. אפשר להדביק את הטבלה ידנית למטה.');
+        const ta=$('#lpIn'); if(ta && d.how!=='ocr' && d.how!=='scan') ta.value=d.text.slice(0,4000);
+        return; }
+      lpPending=Object.assign({},pr,{docId:d.docId});
+      const from={pdf:'מהקובץ',scan:'מהסריקה',ocr:'מהצילום',text:'מהקובץ'}[d.how]||'מהקובץ';
+      say(`נקראו ${pr.keys.length} ערכים ${from}. בדוק אותם למטה.`);
+      lpShow(pr);
+    }); break;
     case 'lpGo':{
       const r=parseLabText(($('#lpIn')&&$('#lpIn').value)||'');
       const el=$('#lpOut'); if(!el) break;
@@ -5951,6 +5972,34 @@ async function act(ds,el){
     case 'inBack':{ const v=intakeState(); const q=qList(v.ch)[v.i];
       const f=$('#inF'); if(f && !q.a){ const val=f.value.trim(); if(val!=='') v.answers[q.id]=val; }
       v.i=Math.max(0,v.i-1); save(); render(); break;}
+    case 'srcPick': pickDoc('srcF', async file=>{
+      const say=h=>{ const e=$('#srcFile'); if(e) e.innerHTML=h; };
+      say('קורא את הקובץ...');
+      const d=await readDoc(file, say);
+      if(!d.text){ say((d.docId?'הקובץ נשמר. ':'')+(d.why||'לא הצלחתי לקרוא ממנו.')+' אפשר להקליד למטה.'); return; }
+      const ta=$('#srcText');
+      /* the letter's own words, into the box he was about to fill by hand */
+      if(ta) ta.value=(ta.value?ta.value+'\n\n':'')+d.text.trim().slice(0,4000);
+      const from={pdf:'מהקובץ',scan:'מהסריקה',ocr:'מהצילום',text:'מהקובץ'}[d.how]||'מהקובץ';
+      say(`הטקסט נקרא ${from} ומולא למטה. עבור עליו, ואז סמן בשדות מה שהאפליקציה צריכה לכבד.`);
+      /* a date in the letter is usually its own */
+      const m=d.text.match(/(\d{1,2})[./](\d{1,2})[./](\d{2,4})/);
+      if(m){ let y=+m[3]; if(y<100) y+=2000;
+        const iso=`${y}-${String(+m[2]).padStart(2,'0')}-${String(+m[1]).padStart(2,'0')}`;
+        const de=$('#srcDate'); if(de && !checkDate(iso,'תאריך',{maxYearsBack:30})) de.value=iso; }
+    }); break;
+    case 'shPick': pickDoc('shF', async file=>{
+      const say=h=>{ const e=$('#shFile'); if(e) e.innerHTML=h; };
+      say('קורא את הקובץ...');
+      const d=await readDoc(file, say);
+      if(!d.text){ say(d.why||'לא הצלחתי לקרוא את הקובץ.'); return; }
+      const r=importSamsungExport(d.text);
+      say(r.n ? `נקלטו <span class="ltr">${r.n}</span> ערכים מ-${file.name}.`
+               +(r.bad?` <span class="ltr">${r.bad}</span> נדחו כי הם מחוץ לטווח סביר.`:'')
+               +' אפשר לבחור עוד קובץ.'
+              : `לא זוהה עמוד מוכר ב-${file.name}. נסה קובץ אחר מהתיקייה.`);
+      if(r.n){ S.sync=S.sync||{}; S.sync.shLast=today(); save(); render(); }
+    }); break;
     case 'inSources': sheetSources(); break;
     case 'addSrc':{ const v=intakeState(); const t=$('#srcText').value.trim(); if(!t) break;
       const num=id=>{const e=$('#'+id); return e&&e.value!==''?+e.value:null;};
