@@ -1657,6 +1657,7 @@ const slotName=s=>({bridge1:'גשר הבוקר',bridge2:'גשר הערב'}[s])||
    opens by itself once per session while the record is incomplete, and it
    closes for good when he says so. */
 let setupSeen=false;
+let lpPending=null;
 /* Offered once per session while the record is incomplete, unless he has
    closed it for good. Not on the very first paint, so the screen behind it is
    there to come back to. */
@@ -4469,6 +4470,80 @@ function sheetDirective(){
   document.querySelectorAll('#dk .chip').forEach(b=>b.onclick=()=>{
     document.querySelectorAll('#dk .chip').forEach(o=>o.classList.remove('on')); b.classList.add('on');});
 }
+/* A panel is a printed page or a copied table, and typing twenty-three fields
+   by hand is the one piece of work he will repeat for every panel for years.
+   The names below are what Israeli laboratories actually print, in Hebrew and
+   in English, so a pasted report can be read instead of retyped. */
+const LAB_ALIAS={
+  ldl:['ldl','ldl-c','ldl cholesterol','כולסטרול ldl','ldl כולסטרול'],
+  hdl:['hdl','hdl-c','hdl cholesterol','כולסטרול hdl'],
+  chol:['total cholesterol','cholesterol total','cholesterol','כולסטרול כללי','כולסטרול total','סך כולסטרול'],
+  tg:['triglycerides','trig','tg','טריגליצרידים','שומנים בדם'],
+  alt:['alt','sgpt','alt (sgpt)','גפט','אלט'],
+  ast:['ast','sgot','ast (sgot)','גוט'],
+  ggt:['ggt','gamma gt','gamma-gt','גמא gt'],
+  alp:['alp','alkaline phosphatase','פוספטאזה בסיסית'],
+  crp:['crp','hs-crp','hscrp','c reactive protein','crp רגיש'],
+  a1c:['hba1c','a1c','hemoglobin a1c','haemoglobin a1c','המוגלובין מסוכרר','המוגלובין a1c'],
+  glu:['glucose','fasting glucose','glu','גלוקוז','סוכר בצום','גלוקוז בצום'],
+  tsh:['tsh','thyroid stimulating hormone','טי אס אייץ'],
+  cre:['creatinine','creat','cre','קריאטינין'],
+  plt:['platelets','plt','טסיות','טרומבוציטים'],
+  vitd:['vitamin d','25-oh vitamin d','25 oh d','ויטמין d','ויטמין די'],
+  b12:['vitamin b12','b12','ב12','ויטמין b12'],
+};
+/* A number on the same line as a name, and the first one, because the lines
+   that follow it are the reference range. */
+function parseLabText(txt){
+  const found={}, seen=[];
+  const lines=String(txt).split(/[\r\n]+/);
+  for(const raw of lines){
+    const line=raw.trim(); if(!line) continue;
+    const low=line.toLowerCase();
+    /* A line naming a specific fraction is not a line about the total. */
+    const specific=/\b(ldl|hdl)\b|כולסטרול\s*(ldl|hdl)|(ldl|hdl)\s*כולסטרול/.test(low);
+    for(const k in LAB_ALIAS){
+      if(found[k]!=null) continue;
+      if(k==='chol' && specific) continue;
+      const hit=LAB_ALIAS[k].some(a=>{
+        const i=low.indexOf(a);
+        if(i<0) return false;
+        /* the name has to stand on its own, so "alt" does not match "alternative" */
+        const before=i===0?' ':low[i-1], after=low[i+a.length]||' ';
+        return !/[a-z\u0590-\u05ff]/.test(before) && !/[a-z\u0590-\u05ff]/.test(after);
+      });
+      if(!hit) continue;
+      /* strip the name itself so a digit inside it is not read as the value */
+      let rest=line;
+      LAB_ALIAS[k].forEach(a=>{ rest=rest.replace(new RegExp(a.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'ig'),' '); });
+      const nums=rest.match(/-?\d+(?:[.,]\d+)?/g);
+      if(!nums||!nums.length) continue;
+      const v=+nums[0].replace(',','.');
+      if(!isFinite(v)) continue;
+      if(checkNum(k,v,LAB_RANGE)) continue;     // outside anything a laboratory prints
+      found[k]=v; seen.push(k);
+    }
+  }
+  /* a date anywhere in the page, in the forms Israeli labs print */
+  let date=null;
+  const dm=String(txt).match(/(\d{1,2})[./](\d{1,2})[./](\d{2,4})/);
+  if(dm){
+    let [_,d2,m2,y2]=dm; y2=+y2; if(y2<100) y2+=2000;
+    const iso=`${y2}-${String(+m2).padStart(2,'0')}-${String(+d2).padStart(2,'0')}`;
+    if(!checkDate(iso,'תאריך',{maxYearsBack:30})) date=iso;
+  }
+  const iso2=String(txt).match(/(20\d{2})-(\d{2})-(\d{2})/);
+  if(!date && iso2 && !checkDate(iso2[0],'תאריך',{maxYearsBack:30})) date=iso2[0];
+  return {vals:found, keys:seen, date};
+}
+function sheetLabPaste(){
+  openSheet(`<h3>הדבקת בדיקת דם</h3>
+   <div class="sub">העתק את הטבלה מאתר הקופה או מה-PDF והדבק כאן. אני אזהה מה שאפשר ואראה לך לפני ששומרים</div>
+   <textarea id="lpIn" style="min-height:200px" placeholder="LDL 141&#10;HDL 52&#10;Triglycerides 165&#10;ALT 29&#10;HbA1c 5.8"></textarea>
+   <div class="btns" style="margin-top:12px"><button class="btn btn-sage" data-act="lpGo" style="flex:1">זהה</button></div>
+   <div id="lpOut"></div>`);
+}
+
 function sheetLab(d){
   /* Opening a panel by its date loads it for correction, so one mistyped
      value does not mean retyping the other ten. */
@@ -4479,7 +4554,8 @@ function sheetLab(d){
    ${Array.from(new Set(ANALYTES.map(a=>a.g))).map(g=>`<div class="lbl">${g}</div>
      ${ANALYTES.filter(a=>a.g===g).map(a=>`<div class="list-row"><div class="k">${a.n} <span style="color:var(--ink-3);font-size:12px">${a.u}</span></div>
        <input type="number" inputmode="decimal" step="0.01" id="L_${a.k}" value="${v(a.k)}" style="width:110px" placeholder="אין"></div>`).join('')}`).join('')}
-   <div class="btns" style="margin-top:16px"><button class="btn btn-slate" data-act="saveLab"${ex?` data-d="${ex.date}"`:''} style="flex:1">${ex?'שמור תיקון':'שמור בדיקה'}</button></div>`);
+   <div class="btns" style="margin-top:16px"><button class="btn btn-slate" data-act="saveLab"${ex?` data-d="${ex.date}"`:''} style="flex:1">${ex?'שמור תיקון':'שמור בדיקה'}</button></div>
+   ${ex?'':`<div class="btns" style="margin-top:8px"><button class="btn btn-soft" data-act="labPaste" style="flex:1">או הדבק את הטבלה מהקופה</button></div>`}`);
 }
 function sheetTargets(){
   openSheet(`<h3>יעדים</h3><div class="sub">היעדים נקבעים על ידי הרופא. כאן רק רושמים אותם</div>
@@ -5200,6 +5276,30 @@ async function act(ds,el){
       break;}
     case 'fileOut': view='history'; fileBand='out'; render(); window.scrollTo(0,0);
       setTimeout(()=>{ const el=$('#expOut'); if(el) el.value=fileText(); },0); break;
+    case 'labPaste': sheetLabPaste(); break;
+    case 'lpGo':{
+      const r=parseLabText(($('#lpIn')&&$('#lpIn').value)||'');
+      const el=$('#lpOut'); if(!el) break;
+      if(!r.keys.length){ el.innerHTML='<div class="hint">לא זוהה אף ערך. אפשר להזין ידנית.</div>'; break; }
+      el.innerHTML=`<div class="grp first">מה שזוהה</div>
+        ${r.keys.map(k=>{const a=ANALYTES.find(x=>x.k===k)||{n:k};
+          return `<div class="due-r"><div class="k">${a.n}</div><div class="v2"><span class="ltr">${r.vals[k]}</span> ${a.u||''}</div></div>`;}).join('')}
+        <div class="lbl">תאריך הבדיקה</div>
+        <input type="date" id="lpD" value="${r.date||today()}">
+        <div class="hint">${r.keys.length} ערכים. מה שלא זוהה אפשר להשלים אחר כך בעריכה.</div>
+        <div class="btns" style="margin-top:12px">
+          <button class="btn btn-sage" data-act="lpSave" style="flex:1">שמור</button></div>`;
+      lpPending=r; break;}
+    case 'lpSave':{
+      if(!lpPending||!lpPending.keys.length){ toast('אין מה לשמור'); break; }
+      const dt=($('#lpD')&&$('#lpD').value)||today();
+      const de=checkDate(dt,'תאריך הבדיקה',{maxYearsBack:30});
+      if(de){ toast(de); break; }
+      const i=(S.labs||[]).findIndex(pn=>pn.date===dt);
+      if(i>=0) S.labs[i]={date:dt,vals:Object.assign({},S.labs[i].vals,lpPending.vals)};
+      else S.labs.push({date:dt,vals:Object.assign({},lpPending.vals)});
+      lpPending=null; save(); closeSheet(); render();
+      toast(i>=0?'הבדיקה מאותו תאריך עודכנה':'הבדיקה נשמרה'); break;}
     case 'labEdit': sheetLab(ds.d); break;
     case 'labDel':{
       const i=(S.labs||[]).findIndex(p=>p.date===ds.d); if(i<0) break;
