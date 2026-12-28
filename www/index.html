@@ -200,6 +200,11 @@ header{display:flex;align-items:flex-start;justify-content:space-between;padding
 .let-h{font-size:12px;font-weight:700;color:var(--ink-1);margin:24px 0 12px;
   padding-bottom:8px;border-bottom:1px solid var(--z2-line);letter-spacing:.01em}
 .letter .let-h:first-child{margin-top:8px}
+/* A checkbox and its label on one line, both of them the target, at the
+   44px the rest of the app uses. */
+.row-chk{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;
+  font-size:13.5px;color:var(--ink-1)}
+.row-chk input{width:20px;height:20px;flex:none;accent-color:var(--z2-ink);margin:0}
 /* A sub-heading inside a section: the parts of the day, the way a letter
    breaks a long section without starting a new one. */
 .let-sub{font-size:12.5px;font-weight:700;color:var(--ink-2);margin:16px 0 8px}
@@ -2940,6 +2945,62 @@ function unstable(){
   if(c) return 'הנחיה רפואית חדשה';
   return null;
 }
+/* ---------------------------------------------------------------------------
+   The reminder.
+
+   The app knew when the next visit was due and said so inside itself, which
+   reaches nobody who has not opened the app. A reminder is only useful if it
+   arrives on the day, so the due date is handed to Android as a scheduled
+   notification. It is rescheduled whenever the date moves, which it does
+   whenever the interval changes, and that is often: the interval follows the
+   numbers.
+
+   Without the restricted exact-alarm permission Android delivers this within
+   a window rather than to the minute. For "come in for your visit" that is
+   exactly right, and it saves asking for a permission the app does not need.
+   --------------------------------------------------------------------------- */
+const VISIT_NOTIF_ID=4101, VISIT_HOUR=19;
+function notifPlugin(){ return (window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.LocalNotifications)||null; }
+async function notifAllowed(ask){
+  const N=notifPlugin(); if(!N) return false;
+  try{
+    let p=await N.checkPermissions();
+    if(p.display==='granted') return true;
+    if(p.display==='denied'||!ask) return false;
+    p=await N.requestPermissions();
+    return p.display==='granted';
+  }catch(e){ return false; }
+}
+/* When the reminder should fire: the due date at seven in the evening, which
+   is when he is likely to have ten minutes. Never in the past. */
+function visitNotifAt(){
+  const last=S.plan&&S.plan.lastReview;
+  if(!last) return null;
+  const d=new Date(dayAdd(last, visitWindow())+'T00:00:00');
+  d.setHours(VISIT_HOUR,0,0,0);
+  return d.getTime()>Date.now()+6e4 ? d : null;
+}
+/* Rescheduling is cancel-then-set, because the date moves whenever the
+   interval does and two reminders for one visit is worse than none. */
+async function syncVisitReminder(ask){
+  const N=notifPlugin(); if(!N) return;
+  try{ await N.cancel({notifications:[{id:VISIT_NOTIF_ID}]}); }catch(e){}
+  if(S.plan&&S.plan.remind===false) return;
+  const at=visitNotifAt(); if(!at) return;
+  if(!await notifAllowed(!!ask)) return;
+  const d=Math.round((at-new Date(today()+'T00:00:00'))/864e5);
+  try{
+    await N.schedule({notifications:[{
+      id:VISIT_NOTIF_ID,
+      title:'הגיע הזמן לפגישה',
+      body: d<=1 ? 'עשר דקות של סיכום, ואפשר לעדכן את התוכנית.'
+                 : 'עברו ' + visitWindow() + ' ימים מהפגישה הקודמת. עשר דקות, ואפשר לעדכן את התוכנית.',
+      schedule:{at, allowWhileIdle:true},
+      smallIcon:'ic_stat_icon_config_sample'
+    }]});
+    S.plan.remindAt=at.toISOString(); save();
+  }catch(e){}
+}
 function visitDue(){
   const last=S.plan.lastReview;
   if(!last) return true;
@@ -3649,6 +3710,26 @@ function vFile(){
     `<button class="tab${fileBand===k?' on':''}" data-act="fileBand" data-k="${k}">${n}</button>`).join('')}</div>`;
   const S2=S.summaries||[];
   if(fileBand==='sum'){
+    /* The cadence and the reminder are decisions about the follow-up, so they
+       sit above the letters rather than in a settings sheet. */
+    {const w=visitWindow(), own=S.plan&&S.plan.visitEvery, nx=S.plan.lastReview?dayAdd(S.plan.lastReview,w):null;
+     const tr=labTrend();
+     h+=`<div class="card z-measure" style="margin-bottom:10px">
+       <div class="lbl" style="margin-top:0">כל כמה זמן פגישה</div>
+       <select id="fEvery">
+         <option value="" ${!own?'selected':''}>לפי ההתקדמות${own?'':` · כרגע ${w} ימים`}</option>
+         ${[7,10,14,21,30].map(d=>`<option value="${d}" ${own===d?'selected':''}>כל ${d} ימים</option>`).join('')}
+       </select>
+       <div class="hint">${own?'אתה קבעת את המרווח.'
+         : tr==='better' ? 'המרווח מתארך כי הערכים משתפרים.'
+         : tr==='worse'  ? 'המרווח התקצר כי חלק מהערכים נעו לכיוון הלא נכון.'
+         : 'המרווח מתקצר כשמשהו משתנה ומתארך כשהערכים משתפרים.'}</div>
+       <label class="row-chk" style="margin-top:10px">
+         <input type="checkbox" id="fRemind" ${(S.plan&&S.plan.remind===false)?'':'checked'}>
+         <span>להזכיר לי בתאריך${nx?` · ${heFull(nx)}`:''}</span></label>
+       <div class="btns" style="margin-top:12px">
+         <button class="btn btn-sage sm" data-act="saveVisitEvery" style="flex:1">שמור</button></div>
+     </div>`;}
     h+=sumWarn();
     h+=S2.length?S2.map(sumCard).join('')
       :`<div class="card z-measure"><div class="empty">אין עדיין סיכומי פגישות. הראשון נכתב בסוף פגישת ההיכרות.</div>
@@ -6843,7 +6924,9 @@ async function act(ds,el){
       S.plan.lastReview=today();
       if(S.visit) S.visit.from=today();
       writeSummary('intake'); save(); fileBand='sum'; view='history'; render(); window.scrollTo(0,0);
-      toast('הסיכום נשמר בתיק'); break;}
+      toast('הסיכום נשמר בתיק');
+      syncVisitReminder(true);     // the first visit is when asking for the permission makes sense
+      break;}
     case 'inReopen':{ const v=intakeState(); v.done=null; v.i=-1; intakeShow=false; save(); closeSheet(); view='visit'; render(); window.scrollTo(0,0); break;}
     case 'visitGo': visitState().step=1; save(); render(); break;
     case 'visitSkip': visitState().step++; save(); render(); window.scrollTo(0,0); break;
@@ -6860,7 +6943,7 @@ async function act(ds,el){
       dec.forEach((d,i)=>{ if(!(v.veto||[]).includes(i)){ applyDecision(d.act); v.decided.push(d.title); } });
       if(ds.act==='visitAuto' && !v.decided.length) v.decided=['לא נדרש שינוי בתקופה הזאת.'];
       v.doneOn=today(); v.step=0; v.from=today(); v.veto=[];
-      S.plan.lastReview=today(); writeSummary('visit'); save(); render(); window.scrollTo(0,0);
+      S.plan.lastReview=today(); writeSummary('visit'); save(); syncVisitReminder(); render(); window.scrollTo(0,0);
       toast(ds.act==='visitAuto'?'החלטתי בלי לשאול':'הפגישה נסגרה');
       break;}
     case 'visitReset':{ S.visit={step:0,answers:{},from:dayAdd(today(),-visitWindow()),doneOn:null}; save(); render(); break;}
@@ -7134,6 +7217,12 @@ async function act(ds,el){
     case 'targets': sheetTargets(); break;
     case 'saveTargets': ANALYTES.forEach(a=>{const e=$('#T_'+a.k); S.targets[a.k]=e&&e.value?+e.value:undefined;});
       closeSheet(); save(); render(); toast('היעדים נשמרו'); break;
+    case 'saveVisitEvery':{
+      const e=$('#fEvery'), r=$('#fRemind');
+      if(e) S.plan.visitEvery = e.value?+e.value:null;
+      if(r) S.plan.remind = !!r.checked;
+      save(); await syncVisitReminder(true); render();
+      toast(S.plan.remind===false?'התזכורת כבויה':'נשמר'); break;}
     case 'saveLdl':{
       const e=$('#fLDL'); if(!e) break;
       S.targets=S.targets||{}; S.targets.ldl=e.value?+e.value:null;
@@ -7288,6 +7377,9 @@ if(NATIVE) setTimeout(()=>nativeAuthAndSync(false),600);
 else if(S.sync.sheet) setTimeout(sheetSync,800);
 render();
 shotLoad();   /* the plates come back from storage, then the strip redraws */
+/* The interval follows the numbers, so the date can move without a visit
+   happening. Re-checking at launch keeps the scheduled reminder honest. */
+syncVisitReminder();
 maybeOfferSetup();
 setInterval(()=>{ if(NATIVE) nativeSync(7).then(()=>render()).catch(()=>{}); else if(S.sync.sheet) sheetSync(); },3600000);
 setInterval(()=>{ if(view==='today') render(); },60000);
