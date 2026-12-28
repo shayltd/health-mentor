@@ -809,7 +809,12 @@ function needsWeightLoss(){
    EASL-EASD-EASO MASLD guideline. Each rule names the value that triggered it. */
 let fz_gaps_cache=[];
 function deriveTargets(){
-  const out={items:[], flags:[], energy:energyTarget()};
+  /* Two different things used to share one list. "No weight on record" is a
+     gap in what the app knows; "ALT three times the ceiling" is a finding a
+     clinician needs to see. Printing an abnormal liver enzyme under the
+     heading "what was missing" is simply wrong, so they are kept apart:
+     flags for what is absent, attn for what a doctor should look at. */
+  const out={items:[], flags:[], attn:[], energy:energyTarget()};
   const kcal=out.energy?out.energy.maintain:2000;   // ceilings come off maintenance, not off the deficit
   const est=!out.energy;
   const ldl=lastLab('ldl'), tg=lastLab('tg'), hdl=lastLab('hdl'), alt=lastLab('alt'),
@@ -934,19 +939,19 @@ function deriveTargets(){
 
   /* things a rule should not decide alone */
   if(tsh && (tsh.v<0.4||tsh.v>4.0))
-    out.flags.push(`TSH ${tsh.v} מחוץ לטווח. מינון תרופת התריס הוא החלטה של הרופא, לא של התוכנית.`);
+    out.attn.push(`TSH ${tsh.v} מחוץ לטווח. מינון תרופת התריס הוא החלטה של הרופא, לא של התוכנית.`);
   if(alt && alt.v>3*40)
-    out.flags.push(`ALT ${alt.v}, גבוה פי שלושה מהגבול. זה לא משהו שתזונה לבדה מטפלת בו.`);
+    out.attn.push(`ALT ${alt.v}, גבוה פי שלושה מהגבול. זה לא משהו שתזונה לבדה מטפלת בו.`);
   if(hdl && hdl.v<40)
-    out.flags.push(`HDL ${hdl.v}, נמוך. תנועה מעלה אותו יותר מכל שינוי תזונתי.`);
+    out.attn.push(`HDL ${hdl.v}, נמוך. תנועה מעלה אותו יותר מכל שינוי תזונתי.`);
   if(a1c && a1c.v>=5.7)
-    out.flags.push(takingMed(GLUC_RE)
+    out.attn.push(takingMed(GLUC_RE)
       ? `HbA1c ${a1c.v}. יש כאן כבר טיפול, ותחת טיפול היעד המקובל הוא מתחת ל-7, אז זה איזון סביר. הרופא שלך הוא זה שקובע את היעד שלך.`
       : a1c.v>=6.5
       ? `HbA1c ${a1c.v}. מ-6.5 ומעלה זה כבר טווח של סוכרת ולא טרום-סוכרת, וזו אבחנה שרק רופא קובע. קבע תור ובקש לחזור על הבדיקה.`
       : `HbA1c ${a1c.v}, בטווח טרום-סוכרתי. שווה להעלות מול הרופא.`);
   if(crp && crp.v>5)
-    out.flags.push(`CRP ${crp.v}. אם זה נמדד בזמן אירוע חריף זה צפוי, אחרת שווה בדיקה חוזרת.`);
+    out.attn.push(`CRP ${crp.v}. אם זה נמדד בזמן אירוע חריף זה צפוי, אחרת שווה בדיקה חוזרת.`);
   if(tsh && (tsh.v<0.4||tsh.v>4.0)) logUnresolved('tsh','TSH מחוץ לטווח, והמינון הוא של הרופא.');
   if(alt && alt.v>40) logUnresolved('alt_nsaid','ALT מוגבר בזמן נטילת NSAID מתמשך. אי אפשר להפריד בין התרופה לכבד.');
   if(fz_gaps_cache.length) fz_gaps_cache.forEach(g=>logUnresolved('bank_'+g.k,g.msg));
@@ -1186,9 +1191,12 @@ function haveGear(){
 }
 /* An exercise is offered when he has everything it needs and nothing it
    loads is on his banned list. */
-function exUsable(e){
+function exHasGear(e){
   const have=haveGear();
-  if((e.needs||['body']).some(k=>!have.has(k))) return false;
+  return !(e.needs||['body']).some(k=>!have.has(k));
+}
+function exUsable(e){
+  if(!exHasGear(e)) return false;
   const P=(S.plan&&S.plan.intake)||{};
   const banned=[].concat(P.hurts?avoidTerms(P.hurts):[], rxLines('noMove').map(x=>x.l));
   if(!banned.length) return true;
@@ -1330,7 +1338,17 @@ function curBlock(){
   const st=(upTo.length?upTo[upTo.length-1]:allowed[0]);
   /* The stage is the same for everyone; the session is not. Only what he has
      the means for and is not banned from. */
-  let usable=(st.ex||[]).filter(exUsable);
+  const all=(st.ex||[]);
+  let usable=all.filter(exUsable);
+  /* Why each one went. Missing equipment and a banned movement are different
+     facts about a person, and a letter that confuses them is wrong about him. */
+  const lack=all.filter(e=>!exHasGear(e));
+  const noGear=lack.length;
+  const noMove=all.length-usable.length-noGear;
+  /* Which of them he is actually without, so the letter names those and not a
+     stock list that may include things he owns. */
+  const have=haveGear();
+  const missing=[...new Set([].concat(...lack.map(e=>(e.needs||[]).filter(k=>!have.has(k)))))];
   /* He said how long a session can realistically be. Six exercises offered to
      someone with ten minutes is a session he does not start, so the list is
      cut to fit the time, keeping the order the stage put them in. Never below
@@ -1349,8 +1367,9 @@ function curBlock(){
     const liked=f=>likes.some(w=>w&&w.length>2&&((f.n||'').includes(w)||(f.needs||[]).some(g=>w.includes(g))));
     usable=[...usable.filter(liked), ...usable.filter(f=>!liked(f))];
   }
-  return Object.assign({}, st, {ex:usable, exAll:(st.ex||[]).length,
-    exDropped:(st.ex||[]).length-usable.length-exCut, exCut, sessionMin:mins});
+  return Object.assign({}, st, {ex:usable, exAll:all.length,
+    exDropped:all.length-usable.length, exNoGear:noGear, exNoMove:noMove,
+    exCut, sessionMin:mins, exMissing:missing});
 }
 
 /* sessions logged in the seven days ending on d */
@@ -1468,9 +1487,9 @@ function trainingToday(d){
         : 'לא נרשם למה יש גישה, אז אין לי ממה להרכיב אימון. זה לוקח חצי דקה.',
       block:b};
   }
-  const dropped=b.exDropped||0;
   return {state:'go', title:`שלב ${b.n} · ${b.name}`, why:b.aim, block:b,
-    dropped, left:sessionsPerWeek()-nw, ceiling:ceil, aerobic:b.aerobic};
+    dropped:b.exDropped||0, noGear:b.exNoGear||0, noMove:b.exNoMove||0,
+    left:sessionsPerWeek()-nw, ceiling:ceil, aerobic:b.aerobic};
 }
 
 /* Can the food bank actually reach today's targets? A plan that quietly
@@ -2773,7 +2792,8 @@ function vToday(){
       <button class="btn btn-terra" data-act="gearEdit">למה יש לי גישה</button>
     </div>`;
   }
-  if(tr.dropped) h+=`<div class="hint">${tr.dropped} תרגילים הוסרו: ציוד שאין לך או מגבלה שציינת.</div>`;
+  if(tr.noGear||tr.noMove) h+=`<div class="hint">${[tr.noGear?`${tr.noGear} בגלל גישה שאין לך`:'',
+    tr.noMove?`${tr.noMove} בגלל מגבלה שציינת`:''].filter(Boolean).join(', ')} — תרגילים שלא נכנסו.</div>`;
   if(tr.state==='go'){
     h+=`<div style="margin-top:16px">${tr.block.ex.map(e=>`
       <div class="metric-row" style="padding:8px 0;border-bottom:1px solid var(--z3-line)">
@@ -3071,15 +3091,20 @@ function writeSummary(kind){
    const mins=PP.sessionMin||null;
    if(blk){
      plan.push(`אימון: ${sess} פעמים בשבוע${mins?`, ${mins} דקות`:''}, שלב ${blk.n}${blk.n2?' מתוך '+blk.n2:''}`);
-     if(blk.goal) plan.push('— '+blk.goal);
+     if(blk.aim) plan.push('— '+blk.aim);     // the stage's own purpose, in its words
      const names=(blk.ex||[]).slice(0,4).map(e=>e.n);
      if(names.length) plan.push('— מה בפועל: '+names.join(', '));
      const sRx=(typeof rx==='function')?rx('sessions'):null;
      if(sRx) plan.push(`— ${sRx.who} קבע ${sRx.v} בשבוע, וזה מה שנלקח.`);
      else if(sess<3) plan.push('— פחות משלוש בשבוע לא בונה כושר, זה שומר. אם יש עוד יום פנוי הוא שווה יותר מלהאריך אימון קיים.');
-     if(blk.exDropped) plan.push(blk.exDropped===1
-     ? '— תרגיל אחד הושמט כי הוא לא מתאים למה שאמרת שכואב או למה שאושר לך.'
-     : `— ${blk.exDropped} תרגילים הושמטו כי הם לא מתאימים למה שאמרת שכואב או למה שאושר לך.`);
+     /* Say which reason, because they call for different things: one is solved
+      by buying a mat, the other is a limit to respect. */
+   const ex1=n=>n===1?'תרגיל אחד':`${n} תרגילים`;
+   if(blk.exNoGear){
+     const names=(blk.exMissing||[]).map(k=>GEAR_HE[k]||k).filter(Boolean);
+     plan.push(`— ${ex1(blk.exNoGear)} לא נכנסו כי אין לך גישה ל${names.length?names.join(', '):'מה שהם דורשים'}. אם זה משתנה, התוכנית מתרחבת.`);
+   }
+   if(blk.exNoMove) plan.push(`— ${ex1(blk.exNoMove)} הושמטו כי הם לא מתאימים למה שאמרת שכואב או למה שאושר לך.`);
      if(blk.exCut) plan.push(`— הרשימה קוצרה ל-${(blk.ex||[]).length} תרגילים לפי הזמן שיש לך.`);
    }
    const hrc=(typeof hrCeiling==='function')?hrCeiling():null;
@@ -3093,7 +3118,7 @@ function writeSummary(kind){
 
   const rec={date:d, kind, seen, findings, plan,
              next:kind==='intake'?dayAdd(d,visitWindow()):dayAdd(d,visitWindow()),
-             flags:(t.flags||[]).slice()};
+             flags:(t.flags||[]).slice(), attn:(t.attn||[]).slice()};
   S.summaries.unshift(rec);
   /* Nothing is dropped without leaving a mark. A file that is quietly
      incomplete reads as a complete one, which is worse than a short file. */
@@ -3142,7 +3167,8 @@ function sumCard(r,i){
     ${sec('מה נבדק',r.seen)}
     ${sec('ממצאים',r.findings.length?r.findings:['לא נמצאה חריגה.'])}
     ${sec('ההמלצה',r.plan)}
-    ${r.flags&&r.flags.length?sec('מה היה חסר',r.flags):''}
+    ${r.attn&&r.attn.length?sec('לתשומת לב הרופא',r.attn):''}
+    ${r.flags&&r.flags.length?sec('מה חסר במידע',r.flags):''}
     <div class="sum-s">מעקב</div><div class="sum-l">הפגישה הבאה בסביבות ${heFull(r.next)}</div>
   </details>`;
 }
@@ -4756,7 +4782,8 @@ function zoneMove(){
         directiveUnset()?'עוד לא יודע':tr.state==='stopped'?'אין אימון היום':tr.state==='blocked'?'מנוחה לפי הנחיה':tr.state==='rest'?'יום מנוחה':(st?'שלב '+st.n+' · '+st.name:'אין שלב מתאים')}</div>
       <div class="v2" style="margin-top:4px;line-height:1.5">${tr.why}</div>
     </div>
-    ${tr.dropped?`<div class="hint">${tr.dropped} תרגילים הוסרו לפי מה שכתבת שכואב או מגביל.</div>`:''}
+    ${tr.noMove?`<div class="hint">${tr.noMove} תרגילים הוסרו לפי מה שכתבת שכואב או מגביל אותך.</div>`:''}
+    ${tr.noGear?`<div class="hint">${tr.noGear} תרגילים לא נכנסו כי אין לך גישה למה שהם דורשים.</div>`:''}
     ${st&&tr.state!=='stopped'&&tr.state!=='blocked'?`<div class="sec">התרגילים של היום</div>
       ${st.ex.map(e=>`<div class="list-row"><div class="k">${e.n}</div><div class="v2">${e.dose}</div></div>`).join('')}`:''}
     <div class="sec">ההנחיה בתוקף</div>
@@ -4866,12 +4893,14 @@ function zoneData(){
         <div class="v2" style="margin-top:4px;line-height:1.5">${GOAL_WHY[k]}</div></div>`;}).join('')}`;
 
   const whyB=`
-    ${t.flags.length?`<div class="sec">מה שווה להעלות מול הרופא</div>
+    ${(t.attn||[]).length?`<div class="sec">מה שווה להעלות מול הרופא</div>
+      ${t.attn.map(f=>`<div class="insight">${f}</div>`).join('')}`:''}
+    ${t.flags.length?`<div class="sec">מה חסר כדי לדייק את היעדים</div>
       ${t.flags.map(f=>`<div class="insight">${f}</div>`).join('')}`:''}
     ${(S.plan.unresolved||[]).length?`<div class="sec">מה שהחוקים לא ידעו להכריע</div>
       ${(S.plan.unresolved||[]).slice(0,6).map(u=>`<div class="insight">${u.msg}${u.seen>1?` <span class="v2">(${u.seen} פעמים)</span>`:''}</div>`).join('')}
       <div class="hint">הרשימה הזאת היא מה שיגיד לנו בעוד חודש אם צריך שכבת שיקול דעת אמיתית.</div>`:''}
-    ${!t.flags.length&&!(S.plan.unresolved||[]).length?'<div class="empty">אין כרגע מה להעלות. כשחוק ייתקל במשהו שהוא לא יודע להכריע, הוא ירשום אותו כאן.</div>':''}`;
+    ${!t.flags.length&&!(t.attn||[]).length&&!(S.plan.unresolved||[]).length?'<div class="empty">אין כרגע מה להעלות. כשחוק ייתקל במשהו שהוא לא יודע להכריע, הוא ירשום אותו כאן.</div>':''}`;
 
   door('data','מדידות ובדיקות','מאיפה המספרים, ומה הם שינו בתוכנית',{now,see,change,why:whyB});
 }
