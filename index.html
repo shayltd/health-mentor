@@ -3114,10 +3114,37 @@ function vFile(){
     </div>
     <div class="card z-food">
       <div class="z-head">${ic('utensils')}יעדים יומיים</div>
-      ${(t.items||[]).map(i=>`<div class="due-r"><div><div class="k">${i.label}</div>
-        <div class="hint" style="margin-top:2px">${i.why}</div></div>
-        <div class="v2" style="white-space:nowrap"><span class="ltr">${i.value}</span> ${i.unit}</div></div>`).join('')}
-      ${en&&en.target?`<div class="due-r"><div class="k">קלוריות</div><div class="v2 ltr">${en.target}</div></div>`:''}
+      ${(()=>{
+        /* What the phone logged, beside what the day asked for. The app has
+           been proposing a day and never seeing what became of it. */
+        const a=(day(today())||{}).ate||null;
+        /* the engine's own keys, not the ones the record happens to use */
+        const got=a?{satfat:a.sf, fiber:a.fib, sodium:a.na, sugar:a.sugar}:{};
+        return (t.items||[]).map(i=>{
+          const g=got[i.k];
+          const pct=(g!=null&&i.value>0)?Math.round(100*g/i.value):null;
+          return `<div class="due-r"><div><div class="k">${i.label}</div>
+            <div class="hint" style="margin-top:2px">${i.why}</div></div>
+            <div class="v2" style="white-space:nowrap">${g!=null
+              ? `<span class="ltr">${g}</span> <span style="color:var(--ink-3)">מתוך</span> <span class="ltr">${i.value}</span> ${i.unit}`
+              : `<span class="ltr">${i.value}</span> ${i.unit}`}</div></div>
+            ${pct!=null?`<div class="hint" style="margin:-6px 0 8px">${
+              pct<70?`נאכלו ${pct}% מהיעד עד עכשיו.`
+              :pct<=110?`בערך לפי היעד, ${pct}%.`
+              :`מעל היעד, ${pct}%.`}</div>`:''}`;}).join('');
+      })()}
+      ${(()=>{ const a=(day(today())||{}).ate;
+        return a&&a.from==='watch'
+          ? `<div class="hint" style="margin-top:8px">מה שנאכל נקרא מרישום המזון בטלפון (${a.items} פריטים היום). מה שלא נרשם שם, לא נספר כאן.</div>`
+          : ''; })()}
+      ${(()=>{ if(!(en&&en.target)) return '';
+        const a=(day(today())||{}).ate, g=a&&a.kcal;
+        return `<div class="due-r"><div class="k">קלוריות</div><div class="v2" style="white-space:nowrap">${
+          g!=null? `<span class="ltr">${g}</span> <span style="color:var(--ink-3)">מתוך</span> <span class="ltr">${en.target}</span>`
+                 : `<span class="ltr">${en.target}</span>`}</div></div>`; })()}
+      ${(()=>{ const a=(day(today())||{}).ate;
+        return (a&&a.pro!=null)?`<div class="due-r"><div class="k">חלבון</div>
+          <div class="v2"><span class="ltr">${a.pro}</span> גרם נאכלו היום</div></div>`:''; })()}
       ${(t.flags||[]).map(f=>`<div class="hint" style="margin-top:8px">${f}</div>`).join('')}
     </div>`;
   }
@@ -5455,14 +5482,26 @@ async function nativeSync(days){
   days=days||30;
   const endI=new Date().toISOString(), startI=new Date(Date.now()-days*864e5).toISOString();
   S.diag=S.diag||{};
-  const grab=async t=>{ try{
-    const r=await H.readSamples({dataType:t,startDate:startI,endDate:endI,limit:20000,ascending:true});
-    const a=(r&&r.samples)||[]; S.diag[t]=a.length+' דגימות'; return a;
-  }catch(e){ S.diag[t]='שגיאה: '+(e&&(e.message||e.errorMessage)||e); return []; } };
-  const [hr,rhrS,hrvS,sleep,steps,weight,fat,bp,spo2,vo2S,respS,tempS,bcal,tcal,dwater]=await Promise.all(
+  /* Our own reader knows every record type Health Connect has. The old one
+     mapped five and rejected the other ten without saying so, which is why
+     sleep, variability, blood pressure and water were always empty. It stays
+     as the fallback for the five it does cover, so nothing that works today
+     stops working if ours is missing. */
+  const HC=(window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.Hc)||null;
+  const grab=async t=>{
+    if(HC){ try{
+      const r=await HC.read({dataType:t,startDate:startI,endDate:endI});
+      const a=(r&&r.samples)||[]; S.diag[t]=a.length+' דגימות'; return a;
+    }catch(e){ S.diag[t]='שגיאה: '+(e&&(e.message||e.errorMessage)||e); return []; } }
+    try{
+      const r=await H.readSamples({dataType:t,startDate:startI,endDate:endI,limit:20000,ascending:true});
+      const a=(r&&r.samples)||[]; S.diag[t]=a.length+' דגימות'; return a;
+    }catch(e){ S.diag[t]='לא נתמך בקורא הישן'; return []; } };
+  const [hr,rhrS,hrvS,sleep,steps,weight,fat,bp,spo2,vo2S,respS,tempS,bcal,tcal,dwater,food]=await Promise.all(
     ['heartRate','restingHeartRate','heartRateVariability','sleep','steps',
      'weight','bodyFat','bloodPressure','oxygenSaturation','vo2Max',
-     'respiratoryRate','bodyTemperature','basalCalories','totalCalories','dietaryWater'].map(grab));
+     'respiratoryRate','bodyTemperature','basalCalories','totalCalories','dietaryWater',
+     'nutrition'].map(grab));
   let touched=0;
 
   /* A resting heart rate the watch computed itself beats one derived from the
@@ -5494,6 +5533,35 @@ async function nativeSync(days){
   const wm=sumBy(dwater);
   Object.keys(wm).forEach(d=>{ const ml=wm[d]<=20?wm[d]*1000:wm[d];   // litres or millilitres
     const x2=day(d); if(ml>x2.water){ x2.water=Math.round(ml); touched++; } });
+
+  /* What he actually ate, as his phone recorded it. The app plans a day and
+     until now had no way of knowing what happened to the plan, so the weekly
+     review compared its own proposal against nothing. Only the fields that
+     were really filled in are kept: a meal logged by barcode carries all of
+     them, one typed by hand often carries calories alone. */
+  const fsum={};
+  (food||[]).forEach(s=>{
+    const d=dayOf(s.startDate); const f=fsum[d]=fsum[d]||{n:0};
+    ['value','protein','carbs','fat','satFat','fiber','sodium','sugar'].forEach(k=>{
+      const v=Number(s[k]); if(isFinite(v)&&v>0) f[k]=(f[k]||0)+v; });
+    f.n++;
+  });
+  Object.keys(fsum).forEach(d=>{
+    const f=fsum[d], e=day(d);
+    /* beyond these it is a logging error, not a day of eating */
+    if(f.value>6000||f.protein>400) return;
+    e.ate=Object.assign({}, e.ate, {
+      kcal:f.value!=null?Math.round(f.value):undefined,
+      pro:f.protein!=null?Math.round(f.protein):undefined,
+      carb:f.carbs!=null?Math.round(f.carbs):undefined,
+      fat:f.fat!=null?Math.round(f.fat):undefined,
+      sf:f.satFat!=null?Math.round(f.satFat):undefined,
+      fib:f.fiber!=null?Math.round(f.fiber):undefined,
+      na:f.sodium!=null?Math.round(f.sodium):undefined,
+      sugar:f.sugar!=null?Math.round(f.sugar):undefined,
+      items:f.n, from:'watch'});
+    touched++;
+  });
 
   const stepSum={};
   steps.forEach(s=>{const d=dayOf(s.startDate); stepSum[d]=(stepSum[d]||0)+s.value;});
@@ -5536,7 +5604,8 @@ async function nativeSync(days){
   S.sync.last=new Date().toLocaleString('he-IL',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'});
   S.sync.counts={hr:hr.length,rhr:rhrS.length,hrv:hrvS.length,sleep:sleep.length,steps:steps.length,
     weight:weight.length,fat:fat.length,bp:bp.length,spo2:spo2.length,vo2:vo2S.length,
-    resp:respS.length,temp:tempS.length,bmr:bcal.length,tdee:tcal.length,water:dwater.length};
+    resp:respS.length,temp:tempS.length,bmr:bcal.length,tdee:tcal.length,water:dwater.length,
+    food:(food||[]).length};
   const _tot=hr.length+sleep.length+steps.length+weight.length+fat.length;
   if(typeof toast==='function') toast(_tot?`נקראו ${_tot} דגימות מהשעון`:'חזרו אפס דגימות, כנראה אין הרשאה');
   save();

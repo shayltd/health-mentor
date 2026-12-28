@@ -10,6 +10,7 @@ public class MainActivity extends BridgeActivity {
     registerPlugin(SamsungPlugin.class);
         registerPlugin(OcrPlugin.class);
         registerPlugin(ConnectPlugin.class);
+        registerPlugin(HcPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }
