@@ -24,6 +24,7 @@
 :root{
   --bg:#F6F6F3; --body:#E9E9E4; --surface:#FDFDFA; --line:#E2E2DC;
   --scrim:rgba(20,30,40,.42); --wash:rgba(255,253,248,.85);
+  --shot-cap:rgba(20,30,40,.62);   /* caption over a photograph */
   --ink:#1C252E; --ink-2:#52606D; --ink-3:#606A77;
   --z1:#ECF1F5; --z1-line:#D9E2EA; --z1-ink:#3A5568; --z1-track:#D3DEE7;
   --z2:#EBF4EE; --z2-line:#D4E4D9; --z2-ink:#47745A; --z2-track:#D5E4DA;
@@ -138,13 +139,13 @@ header{display:flex;align-items:flex-start;justify-content:space-between;padding
   margin-top:16px;width:100%}
 /* The strip of today's plates. Small, in a row, scrollable, and in RTL the
    first photo of the day sits on the right. */
-.shot-strip{display:flex;gap:8px;margin-top:10px;overflow-x:auto;padding-bottom:2px;-webkit-overflow-scrolling:touch}
+.shot-strip{display:flex;gap:8px;margin-top:12px;overflow-x:auto;padding-bottom:2px;-webkit-overflow-scrolling:touch}
 .shot-strip::-webkit-scrollbar{display:none}
 .shot{position:relative;flex:0 0 auto;width:64px;height:64px;padding:0;border:1px solid var(--z2-line);
   border-radius:10px;overflow:hidden;background:var(--z2-bg2);cursor:pointer}
 .shot img{width:100%;height:100%;object-fit:cover;display:block}
 .shot-at{position:absolute;inset-inline-start:0;inset-block-end:0;padding:1px 4px;font-size:10px;
-  background:rgba(0,0,0,.55);color:#fff;border-start-end-radius:6px}
+  background:var(--shot-cap);color:var(--surface);border-start-end-radius:6px}
 .water-row{display:flex;align-items:center;gap:12px;margin-top:16px;padding-top:16px;border-top:1px solid var(--z2-line)}
 .water-info{flex:1;display:flex;flex-direction:column;gap:8px}
 .water-label{display:flex;align-items:center;justify-content:space-between;font-size:12.5px;font-weight:600;color:var(--z2-ink)}
@@ -2868,12 +2869,6 @@ function visitQuestions(){
    conversation. Each step reads the real record rather than a flag, so a step
    cannot be ticked off by visiting it. */
 const SETUP=[
-  {k:'who', n:'הפרטים שלך', icon:'heart', zone:'z-measure',
-   why:'שנת לידה, גובה ומין קובעים את יעד הסיבים, את חישוב הקלוריות ואת ערכי הייחוס של המעבדה. בלעדיהם כל מספר באפליקציה הוא של אדם ממוצע.',
-   how:'בהגדרות, שלושת השדות הראשונים: שנת לידה, גובה ומין.',
-   act:'setMe', btn:'מלא את הפרטים',
-   done:()=>!!(S.profile&&S.profile.birthYear&&S.profile.height&&S.profile.sex)},
-
   {k:'intake', n:'פגישת ההיכרות', icon:'utensils', zone:'z-food',
    why:'שאלות לשלושה אנשי מקצוע. זה מה שהופך תפריט סביר לתפריט שאתה באמת תאכל, וזה מה שמייצר את הסיכום הראשון.',
    how:'אפשר לעצור באמצע, התשובות נשמרות. אם יש לך סיכומים מרופא, דיאטנית או פיזיותרפיסט אמיתיים, יש שם מקום להדביק אותם.',
@@ -2905,11 +2900,17 @@ const SETUP=[
    skip:true, skipLabel:'אין לי שעון',
    done:()=>lastMetric('weight')!=null || !!(S.setup&&S.setup.skipped&&S.setup.skipped.watch)},
 
-  {k:'event', n:'האירוע ובדיקות החזרה', icon:'heart', zone:'z-move',
-   why:'שער החזרה לפעילות נעול עד שהמידע הזה קיים, והוא לא נפתח לבד. התאריך קובע את חלון המנוחה, וארבע הבדיקות קובעות מה מותר אחריו.',
-   how:'תאריך האירוע, אם הוא הוגדר קל או לא, ואיזה מארבע הבדיקות כבר נעשו: מדדי דלקת, אקו לב, ארגומטריה והולטר.',
-   act:'setEvent', btn:'הזן את האירוע', skip:true, skipLabel:'לא היה לי אירוע',
-   done:()=>!!(S.plan&&S.plan.event&&S.plan.event.date)
+  /* The event used to be a step of its own, which told everyone who opened the
+     app that something had happened to them. The interview's first question
+     asks whether anything did, and only then asks the rest. What a step is
+     still needed for is the four clearance tests, and only for someone who
+     answered yes. */
+  {k:'event', n:'בדיקות החזרה לפעילות', icon:'heart', zone:'z-move',
+   when:()=>!!(S.plan&&S.plan.event&&S.plan.event.date),
+   why:'שער החזרה לפעילות נעול עד שארבע הבדיקות קיימות, והוא לא נפתח לבד.',
+   how:'איזה מארבע הבדיקות כבר נעשו: מדדי דלקת, אקו לב, ארגומטריה והולטר.',
+   act:'setEvent', btn:'הזן את הבדיקות', skip:true, skipLabel:'עוד לא נעשו',
+   done:()=>!clearanceMissing().length
             || !!(S.setup&&S.setup.skipped&&S.setup.skipped.event)},
 
   {k:'meds', n:'התרופות', icon:'pill', zone:'z-measure',
@@ -2922,7 +2923,8 @@ const SETUP=[
 function setupState(){
   if(!S.setup) S.setup={skipped:{},dismissed:false};
   if(!S.setup.skipped) S.setup.skipped={};
-  const steps=SETUP.map(s=>Object.assign({},s,{ok:!!s.done()}));
+  /* a step that does not apply to this person is not a step */
+  const steps=SETUP.filter(s=>!s.when||s.when()).map(s=>Object.assign({},s,{ok:!!s.done()}));
   const next=steps.find(s=>!s.ok)||null;
   return {steps, next, doneN:steps.filter(s=>s.ok).length, total:steps.length,
           complete:steps.every(s=>s.ok)};
@@ -3142,6 +3144,17 @@ function vFile(){
       :`<div class="card z-measure"><div class="empty">אין עדיין תמונות ארוחות. בלשונית היום יש כפתור צילום מתחת לכל ארוחה. התמונות נשמרות רק במכשיר שלך.</div></div>`;
   }
   if(fileBand==='labs'){
+    /* The LDL target sat on the event screen, so someone who never had an
+       event could not reach it, and someone who did met it beneath four
+       cardiac clearance tests it has nothing to do with. It belongs beside
+       the number it judges. */
+    h+=`<div class="card z-measure" style="margin-bottom:10px">
+      <div class="lbl" style="margin-top:0">יעד LDL, לפי קטגוריית הסיכון שהרופא קבע</div>
+      <select id="fLDL">
+        ${LDL_TARGETS.map(([v,n])=>`<option value="${v}" ${((S.targets&&S.targets.ldl)||S.plan.ldlTarget||100)===v?'selected':''}>${v} · ${n}</option>`).join('')}
+      </select>
+      <div class="btns" style="margin-top:10px"><button class="btn btn-sage sm" data-act="saveLdl" style="flex:1">שמור יעד</button></div>
+    </div>`;
     const labs=[...(S.labs||[])].sort((a,b)=>a.date<b.date?1:-1);
     h+=labs.length?`<div class="card z-measure" style="margin-bottom:10px">
       <div class="ttl" style="font-size:15px;margin-bottom:4px">כל הסמנים מול היעד שלהם</div>${chLabGrid()}</div>`
@@ -3961,6 +3974,15 @@ const INTAKE_CH=[
      t:'מה קרה, במילים שלך?', type:'text'},
    {id:'sev', core:1, when:a=>!!a.evDate||!!(S.plan&&S.plan.event&&S.plan.event.date),
      t:'איך הרופא הגדיר את החומרה?', a:['קלה','לא קלה','לא נאמר לי']},
+   {id:'byr', core:1, when:a=>!(S.profile&&S.profile.birthYear),
+     t:'באיזו שנה נולדת?', type:'num', ph:'למשל 1986'},
+   {id:'hgt', core:1, when:a=>!(S.profile&&S.profile.height),
+     t:'מה הגובה שלך, בסנטימטרים?', type:'num', ph:'למשל 178'},
+   {id:'sexQ', core:1, when:a=>!(S.profile&&S.profile.sex),
+     t:'ערכי הייחוס של המעבדה ויעד הסיבים שונים בין גברים לנשים. מה מתאים לך?',
+     a:['גבר','אישה']},
+   {id:'cardio', when:a=>!!a.evDate||!!(S.plan&&S.plan.event&&S.plan.event.date),
+     t:'מספר הקרדיולוג, לכרטיס החירום?', type:'text', ph:'או "אין"'},
    {id:'cond', core:1, t:'אילו אבחנות קיימות אצלך?', type:'many',
      a:['תת-פעילות של בלוטת התריס','כבד שומני','כולסטרול גבוה','יתר לחץ דם','סוכרת או טרום סוכרת','מחלת לב איסכמית','ארתרוזיס','משהו אחר','אף אחת מאלה']},
    /* Eight options and "none of these" told anyone with asthma or kidney
@@ -4281,6 +4303,14 @@ function intakeApply2(){
   }
   /* What hurts belongs with the physiotherapist's bans, not in a paragraph. */
   if(a.hurts && !/^\s*(אין|לא|כלום)\s*$/.test(a.hurts)) P.hurts=String(a.hurts).trim();
+
+  /* Who he is. These used to live in settings alone, where they read as
+     application configuration and were asked again by the wizard. */
+  S.profile=S.profile||{};
+  if(a.byr){ const y=+a.byr; if(y>=1900&&y<=new Date().getFullYear()) S.profile.birthYear=y; }
+  if(a.hgt){ const c=+a.hgt; if(c>=100&&c<=250) S.profile.height=c; }
+  if(a.sexQ) S.profile.sex=(a.sexQ==='גבר')?'m':'f';
+  if(a.cardio && !/^\s*(אין|לא|כלום)\s*$/.test(a.cardio)) S.profile.emergency=String(a.cardio).trim();
 
   /* the narrative answers, which belong in the record rather than in a rule */
   ['past','fear','evWhat','work','worry','want'].forEach(k=>{ if(a[k]) P[k]=String(a[k]).trim(); });
@@ -5225,9 +5255,10 @@ function sheetTargets(){
    step now opens only its own, with one line back to everything. */
 let lastSettingsFocus=null;
 function sheetSettings(focus){
+  if(typeof focus!=='string') focus=null;   // a handler called with an event is calling with no focus
   connOwnSheet=false; lastSettingsFocus=focus||null;
-  const TITLE={me:'הפרטים שלך', event:'האירוע ובדיקות החזרה'};
-  openSheet(`<h3>${TITLE[focus]||'הגדרות'}</h3><div class="sub">${focus==='me'?'שנת לידה, גובה ומין הם מה שההקמה צריכה. מהם נגזרים יעד הסיבים, חישוב הקלוריות וערכי הייחוס של המעבדה.':focus==='event'?'התאריך קובע את חלון המנוחה, והבדיקות קובעות מתי נפתחת עצימות בינונית.':'זו פגישת הייעוץ. מה שתכתוב כאן קובע איך נבנה היום'}</div>
+  const TITLE={event:'בדיקות החזרה לפעילות'};
+  openSheet(`<h3>${TITLE[focus]||'הגדרות'}</h3><div class="sub">${focus==='event'?'ארבע הבדיקות שנייר העמדה של האיגוד הקרדיולוגי מבקש לפני חזרה לעצימות בינונית ומעלה. השער לא נפתח בלעדיהן.':'מה שנוגע לאפליקציה עצמה. הפרטים הרפואיים נמצאים בפגישת ההיכרות.'}</div>
    ${focus?'':`
    <div class="inner" style="margin-top:16px">
      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
@@ -5235,29 +5266,17 @@ function sheetSettings(focus){
        <button class="btn sm" data-act="checkUpd" style="flex:none">בדוק עדכון</button></div>
      <div class="hint" id="updLine">${NATIVE?'':'בדפדפן אין צורך בעדכון, הדף תמיד עדכני.'}</div>
    </div>
-   <button class="btn btn-soft" data-act="meds" style="width:100%;margin-top:16px">התרופות שלי (${liveMeds().length})</button>
-   <button class="btn btn-soft" data-act="inReopen" style="width:100%;margin-top:8px">פגישת ההיכרות (${intakeAnswered()} מתוך ${intakeTotal()})</button>
 
-   <div class="lbl">מה אני רוצה מהתוכנית</div><textarea id="sG">${S.goalsText}</textarea>
-   `}
-   ${focus&&focus!=='me'?'':`
-   <div class="lbl">שנת לידה, לחישוב FIB-4 וליעד הסיבים</div><input type="number" id="sB" inputmode="numeric" value="${S.profile.birthYear??''}" placeholder="1985">
-   <div class="lbl">גובה, לחישוב הקלוריות</div><input type="number" id="sH" inputmode="numeric" value="${S.profile.height??''}" placeholder="ס״מ">
-   <div class="lbl">מין, ליעדי הסיבים ולערכי הייחוס של המעבדה</div>
-   <select id="sSex">
-     <option value="" ${!S.profile.sex?'selected':''}>לא נבחר</option>
-     <option value="m" ${S.profile.sex==='m'?'selected':''}>גבר</option>
-     <option value="f" ${S.profile.sex==='f'?'selected':''}>אישה</option>
-   </select>
+   <div class="sec" style="margin-top:20px">היום שלך</div>
    <div class="lbl">שעת יקיצה רגילה</div><input type="time" id="sW" value="${S.profile.wakeDefault}">
-   <div class="lbl">מספר הקרדיולוג לכרטיס החירום</div><input type="text" id="sE" inputmode="tel" autocomplete="off" value="${S.profile.emergency}" placeholder="לא חובה">
-   <div class="lbl">מאכלים שלא נכנסים לתפריט</div><textarea id="sA" placeholder="שורה לכל פריט">${S.avoid.join('\n')}</textarea>
-   <div class="hint">מאכל שתרופה שלך לא מסתדרת איתו נכנס לכאן, והמנוע יפסיק להציע מנות שמכילות אותו.</div>
+   <div class="lbl">מה אני רוצה מהתוכנית</div><textarea id="sG">${S.goalsText}</textarea>
 
-   <div class="sec" style="margin-top:20px">נקודת ההתחלה</div>
-   <div class="hint" style="margin-top:0">בלי התאריך הזה אין לאפליקציה דרך לדעת כמה רחוק אתה מהאירוע, והיא לא תציע שום שלב מעבר להסרת הגבלה.</div>
+   <div class="sec" style="margin-top:20px">הפרטים הרפואיים</div>
+   <div class="hint" style="margin-top:0">שנת לידה, גובה, מין, אבחנות, מאכלים שלא נכנסים לתפריט ומספר הקרדיולוג נשאלים בפגישת ההיכרות, ושם גם משנים אותם.</div>
+   <button class="btn btn-soft" data-act="inReopen" style="width:100%">פגישת ההיכרות (${intakeAnswered()} מתוך ${intakeTotal()})</button>
+   <button class="btn btn-soft" data-act="meds" style="width:100%;margin-top:8px">התרופות שלי (${liveMeds().length})</button>
    `}
-   ${focus&&focus!=='event'?'':`
+   ${focus!=='event'?'':`
    <div class="lbl">תאריך האירוע</div><input type="date" id="sED" value="${(S.plan.event&&S.plan.event.date)||''}">
    <div class="lbl">חומרה, כפי שהרופא הגדיר</div>
    <select id="sES">
@@ -5283,10 +5302,6 @@ function sheetSettings(focus){
        </select></div>`;}).join('')}
    <div class="hint">נייר העמדה של האיגוד הקרדיולוגי הישראלי מבקש את ארבע אלה לפני חזרה לפעילות מלאה. תאריך לבדו אומר שהבדיקה נעשתה, לא שהיא התירה משהו, ולכן השער נפתח רק על תוצאה שנמסרה לך כתקינה. אם לא נמסרה לך תוצאה, זה בדיוק מה שכדאי לשאול.</div>
 
-   <div class="lbl">יעד LDL, לפי קטגוריית הסיכון שהרופא קבע</div>
-   <select id="sLDL">
-     ${LDL_TARGETS.map(([v,n])=>`<option value="${v}" ${(S.plan.ldlTarget||100)===v?'selected':''}>${v} · ${n}</option>`).join('')}
-   </select>
 
    `}
    <div class="btns" style="margin-top:16px"><button class="btn btn-sage" data-act="saveSettings" style="flex:1">שמור</button></div>
@@ -6043,7 +6058,7 @@ document.addEventListener('visibilitychange', ()=>{
 
 document.querySelectorAll('.nv').forEach(b=>b.onclick=()=>{view=b.dataset.v;render();window.scrollTo(0,0);
   if(view==='history') showBand();});
-$('#btnSettings').onclick=sheetSettings;
+$('#btnSettings').onclick=()=>sheetSettings();
 
 async function act(ds,el){
   const d=today(), x=day(d);
@@ -6594,6 +6609,11 @@ async function act(ds,el){
     case 'targets': sheetTargets(); break;
     case 'saveTargets': ANALYTES.forEach(a=>{const e=$('#T_'+a.k); S.targets[a.k]=e&&e.value?+e.value:undefined;});
       closeSheet(); save(); render(); toast('היעדים נשמרו'); break;
+    case 'saveLdl':{
+      const e=$('#fLDL'); if(!e) break;
+      S.targets=S.targets||{}; S.targets.ldl=e.value?+e.value:null;
+      S.plan.ldlTarget=S.targets.ldl;       // kept in step for anything still reading it
+      save(); render(); toast('היעד נשמר'); break;}
     case 'saveSettings':{
       const errs=[];
       [['birthYear','#sB'],['height','#sH']].forEach(([k,sel])=>{
@@ -6629,7 +6649,6 @@ async function act(ds,el){
       if(has('sLDL')){ S.targets=S.targets||{}; S.targets.ldl=v('sLDL')?+v('sLDL'):null;
                        S.plan.ldlTarget=S.targets.ldl; }
       closeSheet(); save(); render(); toast('נשמר'); break;}
-    case 'setMe': sheetSettings('me'); break;
     case 'setEvent': sheetSettings('event'); break;
     case 'setEmerg': sheetSettings(); break;
     case 'importAll':
