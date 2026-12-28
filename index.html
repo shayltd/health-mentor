@@ -136,6 +136,15 @@ header{display:flex;align-items:flex-start;justify-content:space-between;padding
 .z-food .btn-soft{border-color:var(--z2-line)}
 .z-move .btn-soft{border-color:var(--z3-line);background:var(--wash);color:var(--z3-ink);
   margin-top:16px;width:100%}
+/* The strip of today's plates. Small, in a row, scrollable, and in RTL the
+   first photo of the day sits on the right. */
+.shot-strip{display:flex;gap:8px;margin-top:10px;overflow-x:auto;padding-bottom:2px;-webkit-overflow-scrolling:touch}
+.shot-strip::-webkit-scrollbar{display:none}
+.shot{position:relative;flex:0 0 auto;width:64px;height:64px;padding:0;border:1px solid var(--z2-line);
+  border-radius:10px;overflow:hidden;background:var(--z2-bg2);cursor:pointer}
+.shot img{width:100%;height:100%;object-fit:cover;display:block}
+.shot-at{position:absolute;inset-inline-start:0;inset-block-end:0;padding:1px 4px;font-size:10px;
+  background:rgba(0,0,0,.55);color:#fff;border-start-end-radius:6px}
 .water-row{display:flex;align-items:center;gap:12px;margin-top:16px;padding-top:16px;border-top:1px solid var(--z2-line)}
 .water-info{flex:1;display:flex;flex-direction:column;gap:8px}
 .water-label{display:flex;align-items:center;justify-content:space-between;font-size:12.5px;font-weight:600;color:var(--z2-ink)}
@@ -2705,8 +2714,15 @@ function vToday(){
       `<div class="actions-row three">
         <button class="btn btn-sage" data-act="meal" data-slot="${key}" data-v="ate">אכלתי</button>
         <button class="btn btn-soft" data-act="change" data-slot="${key}" data-mslot="${cur.slot}">שיניתי</button>
-        <button class="btn btn-soft" data-act="meal" data-slot="${key}" data-v="skipped">דילגתי</button></div>`}`;
+        <button class="btn btn-soft" data-act="meal" data-slot="${key}" data-v="skipped">דילגתי</button></div>`}
+`;
   }
+  /* Always here, whatever the card above says, and whether or not a plan
+     exists. The slot is worked out when it is pressed. */
+  h+=`<input type="file" id="mealF" accept="image/*" capture="environment" style="display:none">
+      <div class="btns" style="margin-top:14px">
+        <button class="btn btn-soft sm" data-act="mealShot" style="flex:1">צלם את הארוחה</button></div>
+      ${shotStrip(d)}`;
   h+=`<div class="water-row">
       <div class="water-info">
         <div class="water-label"><span>מים</span><span class="ltr">${(x.water/1000).toFixed(1)} / ${(waterGoal()/1000).toFixed(1)}L</span></div>
@@ -3093,7 +3109,8 @@ function sumCard(r,i){
 /* The third tab: everything the app holds about him in one place, because a
    plan you cannot audit is a plan you have to take on faith. */
 const FILE_BANDS=[['sum','סיכומים'],['labs','בדיקות דם'],['metrics','מדדים'],
-                  ['meds','תרופות'],['pro','אנשי מקצוע'],['plan','הנחיות פעילות'],['out','ייצוא']];
+                  ['meds','תרופות'],['pro','אנשי מקצוע'],['plan','הנחיות פעילות'],
+                  ['shots','תמונות ארוחות'],['out','ייצוא']];
 let fileBand='sum';
 /* Bring the tab you are on into view. Without this the strip keeps whatever
    position it had and the active tab can sit outside the screen entirely. */
@@ -3112,6 +3129,17 @@ function vFile(){
     h+=S2.length?S2.map(sumCard).join('')
       :`<div class="card z-measure"><div class="empty">אין עדיין סיכומי פגישות. הראשון נכתב בסוף פגישת ההיכרות.</div>
         <button class="btn btn-sage" data-act="goVisit" style="width:100%;margin-top:12px">לפגישה</button></div>`;
+  }
+  /* A fortnight of plates, by day. This is the band to open in front of a
+     dietitian: what he actually ate, in order, with nothing computed from it. */
+  if(fileBand==='shots'){
+    const days=[...new Set(Object.values(SHOTS).map(s=>s.d))].sort().reverse().slice(0,14);
+    h+=days.length?days.map(dd=>{
+      const list=shotsOf(dd);
+      return `<div class="card z-measure" style="margin-bottom:10px">
+        <div class="ttl" style="font-size:15px;margin-bottom:8px">${heFull(dd)}<span class="muted" style="font-weight:400"> · ${list.length===1?'תמונה אחת':list.length+' תמונות'}</span></div>
+        ${shotStrip(dd)}</div>`;}).join('')
+      :`<div class="card z-measure"><div class="empty">אין עדיין תמונות ארוחות. בלשונית היום יש כפתור צילום מתחת לכל ארוחה. התמונות נשמרות רק במכשיר שלך.</div></div>`;
   }
   if(fileBand==='labs'){
     const labs=[...(S.labs||[])].sort((a,b)=>a.date<b.date?1:-1);
@@ -5045,6 +5073,52 @@ async function ocrBase64(b64){
 /* The original belongs in the medical file whatever happens next: a value read
    wrong can be checked against the page it came from. localStorage cannot hold
    a photo, so the files live in their own store. */
+/* Meal photos. He said what made him keep to a plan with his dietitian was
+   photographing the food, and that it worked because someone was going to see
+   it — not because anything was measured from it. So: no analysis, no calorie
+   guess from a picture, nothing that pretends to read a plate. A photo, the day
+   it belongs to, and a strip to look back at.
+   Photos are the only thing here big enough to fill a phone, so each one is
+   scaled to 1000px and saved as JPEG: a plate at that size is perfectly
+   readable and lands around 120 KB instead of four megabytes. */
+const SHOT_MAX=1000, SHOT_Q=0.72;
+async function shotShrink(file){
+  const url=URL.createObjectURL(file);
+  try{
+    const img=await new Promise((res,rej)=>{ const i=new Image();
+      i.onload=()=>res(i); i.onerror=()=>rej(new Error('image')); i.src=url; });
+    const s=Math.min(1, SHOT_MAX/Math.max(img.width,img.height));
+    const c=document.createElement('canvas');
+    c.width=Math.round(img.width*s); c.height=Math.round(img.height*s);
+    c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+    return c.toDataURL('image/jpeg',SHOT_Q);
+  } finally { URL.revokeObjectURL(url); }
+}
+async function shotAdd(file,d,slot){
+  const url=await shotShrink(file);
+  const id='sh'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  await docPut({id,kind:'shot',d:d||today(),slot:slot||'',at:new Date().toTimeString().slice(0,5),url});
+  SHOTS[id]={id,d:d||today(),slot:slot||'',at:new Date().toTimeString().slice(0,5),url};
+  return id;
+}
+/* Kept in memory as well, because the strip is drawn inside render(), which is
+   synchronous, and a plate that appears half a second after the tap reads as a
+   bug. Loaded once at start. */
+let SHOTS={};
+async function shotLoad(){
+  (await docList()).filter(r=>r.kind==='shot').forEach(r=>SHOTS[r.id]=r);
+  if(Object.keys(SHOTS).length) render();
+}
+function shotsOf(d){
+  return Object.values(SHOTS).filter(s=>s.d===d).sort((a,b)=>(a.at||'').localeCompare(b.at||''));
+}
+function shotStrip(d){
+  const list=shotsOf(d);
+  if(!list.length) return '';
+  return `<div class="shot-strip">${list.map(s=>
+    `<button class="shot" data-act="shotOpen" data-id="${s.id}" aria-label="ארוחה ${s.at}">
+       <img src="${s.url}" alt=""><span class="shot-at ltr">${s.at}</span></button>`).join('')}</div>`;
+}
 const DOC_DB='hmDocs';
 function docStore(mode){
   return new Promise((res,rej)=>{
@@ -5974,6 +6048,41 @@ $('#btnSettings').onclick=sheetSettings;
 async function act(ds,el){
   const d=today(), x=day(d);
   switch(ds.act){
+    case 'mealShot':{
+      const inp=document.getElementById('mealF');
+      if(!inp){ toast('לא נמצא שדה לצילום'); break; }
+      inp.value='';
+      inp.onchange=async()=>{
+        const f=inp.files&&inp.files[0]; if(!f) return;
+        try{
+          /* Which meal this is: the anchor showing now if it is a meal, else
+             nothing — a photo with no meal attached is still a photo. */
+          const a=currentAnchor(d);
+          const slot=(a&&a.kind==='meal')?(a.slot==='bridge'?a.id:a.slot):'';
+          const id=await shotAdd(f,d,slot);
+          /* A photo is a record of a meal, so it marks the meal as eaten if it
+             was not marked yet. That is the whole point: one tap instead of two. */
+          if(slot&&!x.meals[slot]){ x.meals[slot]='ate';
+            x.mealAt=x.mealAt||{}; x.mealAt[slot]=new Date().toTimeString().slice(0,5); save(); }
+          render();
+          toast('התמונה נשמרה',()=>{ docDel(id); delete SHOTS[id]; render(); });
+        }catch(e){ toast('התמונה לא נשמרה'); }
+      };
+      inp.click();
+      break;}
+    case 'shotOpen':{
+      const s=SHOTS[ds.id]; if(!s) break;
+      openSheet(`<div class="sheet-title">ארוחה ${s.at}</div>
+        <img src="${s.url}" alt="" style="width:100%;border-radius:12px;display:block">
+        <div class="btns" style="margin-top:12px">
+          <button class="btn btn-soft" data-act="shotDel" data-id="${s.id}" style="flex:1">מחק תמונה</button>
+          <button class="btn btn-sage" data-act="closeSheet" style="flex:1">סגור</button></div>`,'shot');
+      break;}
+    case 'shotDel':{
+      const s=SHOTS[ds.id]; if(!s) break;
+      await docDel(ds.id); delete SHOTS[ds.id]; closeSheet(); render();
+      toast('התמונה נמחקה',async()=>{ await docPut({...s,kind:'shot'}); SHOTS[s.id]=s; render(); });
+      break;}
     case 'meal':{
       const prev=x.meals[ds.slot];
       // remember what was offered, so a skip teaches the plan something
@@ -6634,6 +6743,7 @@ if('serviceWorker' in navigator){
 if(NATIVE) setTimeout(()=>nativeAuthAndSync(false),600);
 else if(S.sync.sheet) setTimeout(sheetSync,800);
 render();
+shotLoad();   /* the plates come back from storage, then the strip redraws */
 maybeOfferSetup();
 setInterval(()=>{ if(NATIVE) nativeSync(7).then(()=>render()).catch(()=>{}); else if(S.sync.sheet) sheetSync(); },3600000);
 setInterval(()=>{ if(view==='today') render(); },60000);
