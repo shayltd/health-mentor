@@ -1280,9 +1280,24 @@ function stageBlockedBy(st){
 /* He was asked whether anything happened and said no. Everything downstream
    has to honour that answer instead of waiting for a date that will never
    come. */
+/* Whether anything happened to this person at all. The interview's first
+   question asks it outright, and that answer is the one that counts; the
+   skipped setup step is the older way of saying the same thing, and is kept
+   for anyone who answered it that way. Until one of the two says so, the
+   app assumes nothing either way: the sentence that nags for a missing event
+   date is for someone who said there was an event. */
 function noEvent(){
   if(S.plan && S.plan.event && S.plan.event.date) return false;
+  const a=(S.intake&&S.intake.answers)||{};
+  if(a.hasEv) return a.hasEv!=='אני מתאושש מאירוע רפואי';
   return !!(S.setup && S.setup.skipped && S.setup.skipped.event);
+}
+/* Unanswered is not the same as "no event": before the first question is
+   answered, nothing about an event should be asserted in either direction. */
+function evUnknown(){
+  if(S.plan && S.plan.event && S.plan.event.date) return false;
+  const a=(S.intake&&S.intake.answers)||{};
+  return !a.hasEv && !(S.setup&&S.setup.skipped&&S.setup.skipped.event);
 }
 function stageBlockers(st){
   const out=[];
@@ -2954,6 +2969,29 @@ function writeSummary(kind){
     const answered=INTAKE_CH.reduce((n,c,ci)=>n+qList(ci).filter(q=>{const x=ans[q.id];
       return !(x==null||x===''||(Array.isArray(x)&&!x.length));}).length,0);
     const total=INTAKE_CH.reduce((n,c,ci)=>n+qList(ci).length,0);
+    /* The opening line of any letter: who this is. Age, sex, and the
+       diagnoses on record, in one sentence, before anything else. */
+    {const yrs=(S.profile&&S.profile.birthYear)?(new Date().getFullYear()-S.profile.birthYear):null;
+     const f=S.profile&&S.profile.sex==='f';
+     /* "בן 40" already says man, so adding "גבר" after it reads like a form,
+        not a letter. The age word carries the gender in Hebrew. */
+     const who=yrs?`${f?'בת':'בן'} ${yrs}`:(f?'אישה':(S.profile&&S.profile.sex==='m'?'גבר':''));
+     const dx=(S.profile&&S.profile.conditions||[]).map(c=>CONDITIONS[c]||COND_HE[c]||c);
+     if(who||dx.length) seen.push([who, dx.length?'עם '+dx.join(', '):''].filter(Boolean).join(', '));}
+    /* What brought him, in his own words or in the gate answer. */
+    {const ev=S.plan&&S.plan.event;
+     if(ev&&ev.date){ const m=monthsSinceEvent();
+       seen.push(`אירוע ב-${heFull(ev.date)}${m!=null?`, לפני ${m.toFixed(1)} חודשים`:''}${ev.severity&&SEVERITY[ev.severity]?`, ${SEVERITY[ev.severity].n}`:''}`);
+     } else if(noEvent()) seen.push('לא דווח על אירוע רפואי. הפנייה היא לשיפור המצב, לא להתאוששות.');}
+    /* Medicines, smoking and family history: the three a letter never omits. */
+    {const ms=liveMeds(); if(ms.length) seen.push(`תרופות קבועות: ${ms.map(m=>m.name).join(', ')}`);
+     else seen.push('לא דווח על תרופות קבועות.');}
+    if(ans.smoke) seen.push(`עישון: ${ans.smoke}`);
+    if(Array.isArray(ans.famhx)&&ans.famhx.length)
+      seen.push(`במשפחה: ${ans.famhx.filter(x=>x!=='אף אחת').join(', ')||'לא דווח'}`);
+    if(ans.drugAllergy && !/^\s*(אין|לא|כלום)\s*$/.test(ans.drugAllergy))
+      seen.push(`אלרגיה לתרופות: ${ans.drugAllergy}`);
+    if(ans.surg && !/^\s*(אין|לא|כלום)\s*$/.test(ans.surg)) seen.push(`ניתוחים ואשפוזים: ${ans.surg}`);
     seen.push(`פגישת היכרות, ${answered} תשובות מתוך ${total}`);
     (v.sources||[]).forEach(s=>seen.push(`סיכום מ${s.who}${s.name?', '+s.name:''}${s.date?', '+heFull(s.date):''}`));
     crossFindings().forEach(f=>findings.push(`${f.t} ${f.why}`));
@@ -4352,7 +4390,7 @@ function crossFindings(){
       add('המאמן ויועץ הבריאות','מה שאושר לך מול חלון ההמתנה',
         `הרופא אישר "${a.allow}", וחלפו ${m.toFixed(1)} חודשים מתוך ${need} שההנחיה מבקשת להימנע בהם מעצימות בינונית ומעלה. ההוראה של הרופא שלך גוברת, אבל שווה לוודא איתו שהוא מתכוון גם לעצימות ולא רק לסוג הפעילות.`);
   }
-  if(!a.evDate && !noEvent())
+  if(!a.evDate && !noEvent() && !evUnknown())
     add('יועץ הבריאות','אין תאריך לאירוע','בלי התאריך אי אפשר לדעת היכן זה עומד בחלון ההתאוששות, ולכן שום שלב אימון מעבר להסרת הגבלה לא ייפתח.');
 
   if(Array.isArray(a.gear) && (a.gear.indexOf('שום דבר')>=0 || !a.gear.length) && a.time && a.time!=='עשר דקות')
