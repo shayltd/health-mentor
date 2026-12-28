@@ -191,6 +191,28 @@ header{display:flex;align-items:flex-start;justify-content:space-between;padding
 .sum-d{font-size:12px;color:var(--ink-3)}
 .sum>summary svg{transition:transform var(--dur-short) var(--ease-out)}
 .sum[open]>summary svg{transform:rotate(-90deg)}
+/* The letter. It is read the way a letter is read, so the measure is set for
+   prose: paragraphs with a real line height and space between them, headings
+   that separate sections without shouting, and bullets only where the content
+   is a list. A bullet's reason sits beneath it, quieter, so the eye can run
+   down the bold items alone and stop where it wants to. */
+.letter{padding-top:4px}
+.let-h{font-size:12px;font-weight:700;color:var(--ink-1);margin:24px 0 12px;
+  padding-bottom:8px;border-bottom:1px solid var(--z2-line);letter-spacing:.01em}
+.letter .let-h:first-child{margin-top:8px}
+/* A sub-heading inside a section: the parts of the day, the way a letter
+   breaks a long section without starting a new one. */
+.let-sub{font-size:12.5px;font-weight:700;color:var(--ink-2);margin:16px 0 8px}
+.let-p{font-size:13.5px;line-height:1.72;color:var(--ink-2);margin-bottom:12px}
+.let-kv{display:flex;gap:12px;align-items:baseline;padding:8px 0;
+  border-bottom:1px solid var(--z2-line)}
+.let-kv:last-child{border-bottom:0}
+.let-k{flex:0 0 38%;font-size:12.5px;color:var(--ink-3)}
+.let-v{flex:1;font-size:13px;line-height:1.5;color:var(--ink-1)}
+.let-li{padding:8px 0;border-bottom:1px solid var(--z2-line)}
+.let-li:last-child{border-bottom:0}
+.let-b{display:block;font-size:13.5px;line-height:1.5;color:var(--ink-1);font-weight:600}
+.let-w{display:block;font-size:12.5px;line-height:1.6;color:var(--ink-3);margin-top:4px}
 .sum-s{font-size:11.5px;font-weight:600;color:var(--ink-3);margin:16px 0 8px;letter-spacing:.02em}
 .sum-l{font-size:13px;line-height:1.55;color:var(--ink-2);padding:4px 0}
 .sum-l::before{content:'';display:inline-block;width:4px;height:4px;border-radius:50%;background:var(--ink-3);vertical-align:middle;margin-inline-end:8px}
@@ -890,8 +912,8 @@ function deriveTargets(){
    const sess=(typeof sessionsPerWeek==='function')?sessionsPerWeek():0;
    add('water','שתייה',wg,'מ"ל',
      wrx ? `נקבע על ידי ${wrx.who}${wrx.name?', '+wrx.name:''}. זה גובר על החישוב.`
-     : hot && sess>=3 ? `${wg} מ"ל, ובחודשים החמים ובימי אימון צריך יותר. מתחת לזה הדופק במנוחה עולה והאימון מרגיש קשה יותר ממה שהוא.`
-     : `${wg} מ"ל ליום. זה מה שמאפשר ליעד הסיבים לעבוד בלי אי נוחות, ולתקרת הנתרן להיות מורגשת פחות.`);}
+     : hot && sess>=3 ? 'בחודשים החמים ובימי אימון צריך יותר. מתחת לזה הדופק במנוחה עולה והאימון מרגיש קשה יותר ממה שהוא.'
+     : 'זה מה שמאפשר ליעד הסיבים לעבוד בלי אי נוחות, ולתקרת הנתרן להיות מורגשת פחות.');}
 
   /* protein: enough to keep muscle while the weight comes down */
   const kg=bodyKg(), fatp=bodyFatPct();
@@ -2262,6 +2284,30 @@ function applySources(){
 /* Two of these differ by sex: the ACG upper limit for ALT is 33 for men and
    25 for women, and the HDL floor is 40 and 50. */
 const LAB_GOAL_SEX={alt:{m:33,f:25}, hdl:{m:40,f:50}};
+/* For an analyte whose direction is 'flat', LAB_GOAL holds the top of the
+   reference range and the bottom was nowhere, so anything below it read as a
+   target not yet reached. A TSH of 2.1 is not a man failing to reach 4. */
+const LAB_LOW={tsh:0.4, cre:0.6, plt:150, ft4:0.8};
+/* Where a value sits against its reference: 'high', 'low' or 'ok', and null
+   when there is nothing to compare it to. */
+function labStatus(k,v){
+  if(v==null) return null;
+  const an=ANALYTES.find(a=>a.k===k); if(!an) return null;
+  const g=labGoal(k), lo=LAB_LOW[k];
+  if(an.dir==='up')   return g==null?null:(v<g?'low':'ok');
+  if(an.dir==='flat'){ if(g!=null&&v>g) return 'high';
+                       if(lo!=null&&v<lo) return 'low';
+                       return (g!=null||lo!=null)?'ok':null; }
+  return g==null?null:(v>g?'high':'ok');
+}
+/* How to write that reference on the page, in the form the analyte calls for. */
+function labRefText(k){
+  const an=ANALYTES.find(a=>a.k===k); if(!an) return '';
+  const g=labGoal(k), lo=LAB_LOW[k];
+  if(an.dir==='up')   return g==null?'':`יעד מעל ${g}`;
+  if(an.dir==='flat') return (lo!=null&&g!=null)?`טווח ${lo}–${g}`:(g!=null?`עד ${g}`:'');
+  return g==null?'':`יעד עד ${g}`;
+}
 function labGoal(k){
   /* Three places could set a target and only two were read. The order is the
      one a person would expect: a clinician's letter, then what he typed on
@@ -2841,12 +2887,49 @@ function visitState(){
   return S.visit;
 }
 /* frequent at first, spacing out as things settle, tightening when ground moves */
+/* How often to meet. It was a function of elapsed time alone, so someone whose
+   numbers were going the wrong way was seen less often simply because months
+   had passed. Frequency should follow the person: close together at the start
+   when nothing is known and everything is being set up, and further apart as
+   the numbers actually improve. And he can set it himself, which overrides
+   all of it. */
 function visitWindow(){
+  const own=S.plan&&S.plan.visitEvery;
+  if(own) return Math.max(3,Math.min(90,+own));          // what he asked for wins
   const since=S.plan.started?Math.floor((new Date(today())-new Date(S.plan.started))/864e5):0;
   if(unstable()) return 7;
-  if(since<42) return 7;
-  if(since<120) return 10;
-  return 14;
+  if(since<42) return 7;                                  // the first six weeks are the setting-up
+  const tr=labTrend();
+  if(tr==='worse') return 7;                              // going the wrong way: back to weekly
+  if(tr==='better') return since<120?14:21;               // improving: give him room
+  return since<120?10:14;                                 // unknown or flat: as before
+}
+/* Which way the numbers are going, comparing the two most recent panels on the
+   analytes that have a target. "Better" needs a real majority, not one value
+   drifting, so a single improved number among several worse ones does not
+   loosen the follow-up. */
+function labTrend(){
+  const ls=[...(S.labs||[])].sort((a,b)=>b.date.localeCompare(a.date));
+  if(ls.length<2) return null;
+  const [now,prev]=ls;
+  let better=0, worse=0;
+  ANALYTES.forEach(an=>{
+    const a=now.vals&&now.vals[an.k], b=prev.vals&&prev.vals[an.k];
+    if(a==null||b==null||an.dir==='flat') return;
+    const g=labGoal(an.k); if(g==null) return;
+    /* Only count a value that was off target to begin with, and only a move
+       worth more than measurement noise. */
+    const wasOff=an.dir==='down'?b>g:b<g;
+    if(!wasOff) return;
+    const d=(a-b)/Math.abs(b||1);
+    if(Math.abs(d)<0.05) return;                          // under 5% is noise
+    const good=an.dir==='down'?d<0:d>0;
+    good?better++:worse++;
+  });
+  if(!better&&!worse) return null;
+  if(worse>better) return 'worse';
+  if(better>=2&&better>worse) return 'better';
+  return null;
 }
 function unstable(){
   const lab=[...(S.labs||[])].sort((a,b)=>a.date<b.date?1:-1)[0];
@@ -3118,7 +3201,8 @@ function writeSummary(kind){
 
   const rec={date:d, kind, seen, findings, plan,
              next:kind==='intake'?dayAdd(d,visitWindow()):dayAdd(d,visitWindow()),
-             flags:(t.flags||[]).slice(), attn:(t.attn||[]).slice()};
+             flags:(t.flags||[]).slice(), attn:(t.attn||[]).slice(),
+             L:buildLetter(kind)};
   S.summaries.unshift(rec);
   /* Nothing is dropped without leaving a mark. A file that is quietly
      incomplete reads as a complete one, which is worse than a short file. */
@@ -3158,19 +3242,393 @@ function sumWarn(){
     <div class="nodata-b"><button class="btn sm" data-act="fileOut">לייצוא</button></div>
   </div>`;
 }
+/* ============================================================================
+   The clinic letter.
+
+   What stood here was four headings of bullet lists. He asked for what a
+   careful final-year student writes before handing a file over: numbered
+   sections, nothing left implicit, and every recommendation carrying the
+   number, the reason for that number, and what to do on Tuesday morning.
+
+   The rule throughout is to state what IS rather than what is not. "The
+   session is these four exercises, this dose each" rather than "three
+   exercises were dropped".
+
+   Every line is built from what the app actually holds about him. Nothing
+   here would read the same for the next person.
+   ========================================================================= */
+
+/* The letter quotes him back to himself. His own words reach it from text
+   fields, so they are escaped before they become markup. */
+function esc(v){ return String(v==null?'':v)
+  .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+/* A Hebrew one-letter prefix takes a hyphen before a Latin word or a digit:
+   ל-LDL, not לLDL. Without this the letter is full of "וALT". */
+function hePre(pre,w){ w=String(w==null?'':w);
+  return pre + (/^[A-Za-z0-9]/.test(w)?'-':'') + w; }
+function heList(a){ a=(a||[]).filter(Boolean);
+  return a.length<2?(a[0]||'') : a.slice(0,-1).join(', ')+' '+hePre('ו',a[a.length-1]); }
+function bmiOf(){ const kg=bodyKg(), cm=S.profile&&S.profile.height;
+  if(kg==null||!cm) return null; return +(kg/Math.pow(cm/100,2)).toFixed(1); }
+function bmiBand(b){ return b==null?'' : b<18.5?'תת-משקל' : b<25?'טווח תקין'
+  : b<30?'עודף משקל' : b<35?'השמנה דרגה 1' : b<40?'השמנה דרגה 2' : 'השמנה דרגה 3'; }
+
+/* Foods to reduce, chosen by what is abnormal in HIS results. A general "eat
+   less junk" list would read the same for everyone and so would say nothing.
+   These are the specific drivers of the specific numbers. */
+const LIMIT_ITEM={
+  fat:   ['חמאה, שמנת וגבינות צהובות וקשות','שומן רווי הוא הגורם התזונתי היחיד שמעלה LDL באופן עקבי'],
+  procm: ['נקניק, נקניקיות, קבב וכל בשר מעובד','שומן רווי ונתרן באותה מנה'],
+  pastry:['בורקס, מאפים תעשייתיים, עוגיות וחטיפים','שומן רווי וטראנס שלא רואים על הצלחת'],
+  fatmeat:['בשר בקר שמן ועור של עוף','החלק השמן של המנה הוא גם החלק הרווי'],
+  sweetd:['משקאות ממותקים, מיצים וסירופים, גם מיץ שנחשב טבעי','פרוקטוז נוזלי מגיע ישר לכבד והופך שם לשומן, ובלי סיבים לצדו הסוכר נספג מהר'],
+  alc:   ['אלכוהול','אפילו כמות קטנה, והכבד השומני והאלכוהול פוגעים באותו מקום'],
+  refcar:['לחם לבן, אורז לבן ופסטה לבנה בכמויות','פחמימה מזוקקת בלי סיבים הופכת לשומן בכבד'],
+  sweets:['ממתקים ודברי מאפה מתוקים, ובמיוחד בין הארוחות','סוכר מוסף, ובלי ארוחה סביבו הקפיצה חדה יותר'],
+  fried: ['מזון מטוגן ומעובד','שומן רווי וקלוריות ריקות שמצטברות בכבד'],
+  salty: ['מרק אבקה, רטבים מוכנים, קטשופ, רוטב סויה, חמוצים וזיתים','מקור המלח העיקרי אינו המלחייה; כפית רוטב סויה היא כ-900 מ"ג נתרן'],
+  carbonly:['ארוחה של פחמימה בלבד, בלי חלבון או שומן לצדה','זה מה שנותן את הקפיצה הגדולה ביותר בסוכר']
+};
+/* Which items each abnormal value calls for, and what that value adds to the
+   reason. One food driving three abnormal numbers should be said once, with
+   all three reasons, rather than three times under three headings. */
+const LIMIT_BY={
+  ldl:   {n:'LDL',          items:['fat','procm','pastry','fatmeat']},
+  tg:    {n:'טריגליצרידים', items:['sweetd','alc','refcar','sweets']},
+  a1c:   {n:'HbA1c',        items:['sweetd','sweets','carbonly']},
+  alt:   {n:'ALT',          items:['alc','sweetd','fried']},
+  sodium:{n:'נתרן',         items:['salty','procm']}
+};
+
+/* Habits. Each carries the reason, because a habit without one is an order. */
+const HABIT_GOOD=[
+  ['לאכול ארוחת בוקר שיש בה חלבון','מונע את הרעב של אחת-עשרה, שהוא מקור החטיף'],
+  ['לשתות כוס מים לפני כל ארוחה','גם משלים את יעד השתייה וגם מקטין את הכמות בארוחה'],
+  ['לקנות אחרי שאכלת, לא לפניה','העגלה נראית אחרת כשאתה שבע'],
+  ['להכין מראש את ארוחת הצהריים בימים שאתה בשטח','זה הקו שבו התוכנית נשברת או מחזיקה'],
+  ['לשקול פעם בשבוע, באותו יום ובאותה שעה','שקילה יומית מודדת מים, לא שומן'],
+  ['לצלם את הארוחה','זה מה שעבד לך מול הדיאטן, ובלי שתצטרך למדוד דבר']
+];
+const HABIT_BAD=[
+  ['לאכול מול הטלוויזיה','הכמות עולה בלי שמרגישים, וזה המקום שבו אמרת שזה נשבר'],
+  ['לדלג על ארוחה כדי "לחסוך"','הארוחה הבאה גדולה יותר ממה שנחסך'],
+  ['לשתות את הקלוריות','משקה ממותק אחד עובר את יעד הסוכר של כל היום'],
+  ['לשקול כל יום ולהגיב לכל תנודה','תנודה של קילו ביום היא מים'],
+  ['להתחיל דיאטה חדשה כל שלושה שבועות','אמרת שזה הדפוס. תוכנית בינונית שנמשכת מנצחת תוכנית מצוינת שנפסקת']
+];
+
+/* The dishes that serve HIS targets best, with the reason each was picked. */
+function bestDishes(t,n){
+  const tg={}; (t.items||[]).forEach(i=>tg[i.k]=i.value);
+  const banned=[].concat(((S.plan&&S.plan.intake&&S.plan.intake.never)?avoidTerms(S.plan.intake.never):[]),
+                         ((S.avoidOwn||[]).map(x=>typeof x==='string'?x:x&&x.l).filter(Boolean)));
+  const ok=f=>!banned.some(b=>{ const terms=typeof b==='string'?avoidTerms(b):[];
+    return terms.some(x=>x&&(f.n||'').includes(x)); });
+  /* Ranked by what his own numbers need: fibre and soluble fibre up, saturated
+     fat, sugar and sodium down, protein up. */
+  const score=f=>(f.fib||0)*2 + (f.sfib||0)*6 + (f.pro||0)*0.4
+    - (f.sf||0)*3 - (f.sg||0)*1.2 - (f.na||0)/120;
+  return FOOD.filter(ok).sort((a,b)=>score(b)-score(a)).slice(0,n||8);
+}
+
+/* ---- the letter --------------------------------------------------------- */
+function clinicLetter(kind){
+  const t=deriveTargets(), en=t.energy, L=[];
+  const P=(S.plan&&S.plan.intake)||{};
+  const A=(S.intake&&S.intake.answers)||{};
+  const sec=(h,rows)=>{ rows=(rows||[]).filter(r=>r&&(r.t||r.k)); if(rows.length) L.push({h,rows}); };
+  const p=t=>({t});                       // a paragraph
+  const kv=(k,v)=>({k,t:v});              // a labelled fact
+  const li=(t,why)=>({t,why,li:1});       // a bullet, with its reason
+
+  /* 1. who this is — a sentence, the way a letter opens, not a form */
+  const yrs=(S.profile&&S.profile.birthYear)?(new Date().getFullYear()-S.profile.birthYear):null;
+  const f=S.profile&&S.profile.sex==='f', kg=bodyKg(), cm=S.profile&&S.profile.height, bmi=bmiOf();
+  {const bits=[];
+   bits.push(`${yrs?(f?`בת ${yrs}`:`בן ${yrs}`):(f?'אישה':'גבר')}`);
+   if(cm&&kg!=null) bits.push(`גובה ${cm} ס"מ, משקל ${kg} ק"ג`);
+   else if(cm) bits.push(`גובה ${cm} ס"מ`);
+   else if(kg!=null) bits.push(`משקל ${kg} ק"ג`);
+   if(bmi!=null) bits.push(`BMI ${bmi}, ${bmiBand(bmi)}`);
+   const o=[p(bits.join(', ')+'.')];
+   if(kg==null) o.push(p('אין משקל עדכני במערכת, ולכן אין BMI ואין יעד חלבון מחושב.'));
+   o.push(p(`${kind==='intake'?'סיכום פגישת היכרות':'סיכום פגישת מעקב'}, ${heFull(today())}.`));
+   sec('1. פרטים כלליים', o);}
+
+  /* 2. why he came */
+  const ev=S.plan&&S.plan.event, mo=monthsSinceEvent();
+  sec('2. סיבת הפנייה',[
+    ev&&ev.date
+      ? p(`התאוששות מאירוע רפואי שאירע ב-${heFull(ev.date)}${mo!=null?`, לפני ${mo.toFixed(1)} חודשים`:''}${ev.severity&&SEVERITY[ev.severity]?`, שהוגדר ${SEVERITY[ev.severity].n}`:''}.`)
+      : noEvent() ? p('לא דווח על אירוע רפואי. הפנייה היא לשיפור המצב התפקודי והמטבולי, לא להתאוששות.')
+      : p('טרם נמסר אם קדם אירוע רפואי.'),
+    P.worry?p(`מה שמטריד אותו, בלשונו: "${P.worry}".`):null,
+    P.want ?p(`המטרה שהציב לעצמו: "${P.want}".`):null,
+    S.goalsText?p(`מה שביקש מהתוכנית: "${S.goalsText}".`):null
+  ]);
+
+  /* 3. medical history */
+  const dx=(S.profile&&S.profile.conditions||[]).map(c=>CONDITIONS[c]||COND_HE[c]||c);
+  const clean=v=>v&&!/^\s*(אין|לא|כלום|שום דבר)\s*\.?\s*$/.test(v);
+  {const o=[];
+   o.push(p(dx.length?`אבחנות ידועות: ${heList(dx)}.`:'לא דווחו אבחנות רקע.'));
+   const hx=[];
+   hx.push(clean(A.surg)?`עבר ${A.surg}`:'ללא ניתוחים או אשפוזים שדווחו');
+   hx.push(clean(A.drugAllergy)?hePre('אלרגיה ידועה ל',A.drugAllergy):'ללא אלרגיה ידועה לתרופות');
+   o.push(p(hx.join('. ')+'.'));
+   const fam=(Array.isArray(A.famhx)?A.famhx:[]).filter(x=>x&&x!=='אף אחת');
+   const soc=[];
+   if(fam.length) soc.push(`במשפחה ${heList(fam)}`);
+   if(A.smoke) soc.push(`עישון: ${A.smoke}`);
+   if(A.alc)   soc.push(`אלכוהול: ${A.alc}`);
+   if(soc.length) o.push(p(soc.join('. ')+'.'));
+   else o.push(p('לא נמסרו פרטי היסטוריה משפחתית, עישון או אלכוהול.'));
+   sec('3. היסטוריה רפואית', o);}
+
+  /* 4. medicines, in full */
+  const ms=liveMeds();
+  sec('4. תרופות קבועות', ms.length
+    ? ms.map(m=>li(m.name, [ (MED_SLOTS.find(s=>s[0]===m.slot)||[])[1],
+        m.from?`מאז ${heFull(m.from)}`:'' ].filter(Boolean).join(', ')))
+    : [p('לא דווח על תרופות קבועות.')]);
+
+  /* 5. the part a dietitian writes */
+  {const o=[], day=[];
+   if(P.work) day.push(`שבוע העבודה: ${P.work}`);
+   if(P.outDays) day.push(`אוכל מחוץ לבית ${P.outDays} ימים בשבוע`);
+   if(P.cook) day.push(`בישול בבית: ${P.cook}`);
+   if(A.sleep) day.push(`שינה: ${A.sleep}`);
+   if(day.length) o.push(p(day.join('. ')+'.'));
+   const eat=[];
+   if(P.love) eat.push(`מאכלים אהובים: ${P.love}`);
+   if(P.break) eat.push(`המצב שבו ההקפדה נשברת הוא ${P.break}`);
+   if(P.waterNow!=null) eat.push(`שותה כיום כ-${P.waterNow} מ"ל ליום`);
+   if(eat.length) o.push(p(eat.join('. ')+'.'));
+   if(P.past) o.push(p(`ניסיונות קודמים: ${P.past}.`));
+   if(A.before) o.push(p(`רקע של פעילות גופנית: ${A.before}.`));
+   if(!o.length) o.push(p('טרם נמסרו פרטי תזונה ואורח חיים.'));
+   sec('5. היסטוריה תזונתית ואורח חיים', o);}
+
+  /* 6. what constrains the plan */
+  const blk=curBlock(), ceil=hrCeiling(), have=haveGear();
+  const gearHe=[...have].filter(k=>k!=='body').map(k=>GEAR_HE[k]||k);
+  const miss=clearanceMissing();
+  {const o=[], lim=[];
+   lim.push(clean(P.hurts)?`מגבלה פיזית מדווחת: ${P.hurts}`:'לא דווחו כאב או מגבלה פיזית');
+   /* (the clearance and gear lines below go through heList, which hyphenates) */
+   if(ceil) lim.push(`תקרת דופק ${ceil} פעימות לדקה לפי הנחיה רפואית`);
+   if(!noEvent()){ lim.push(miss.length?`טרם הושלמו ${heList(miss)}, ולכן אין אישור לעצימות בינונית ומעלה`
+                                       :'בדיקות החזרה לפעילות הושלמו'); }
+   o.push(p(lim.join('. ')+'.'));
+   const res=[];
+   res.push(gearHe.length?`עומדים לרשותו ${heList(gearHe)}`:'עומד לרשותו משקל גוף בלבד');
+   if(P.sessionMin) res.push(`זמן זמין לאימון בודד: ${P.sessionMin} דקות`);
+   if(Array.isArray(P.trainDays)&&P.trainDays.length) res.push(`ימים פנויים: ${heList(P.trainDays)}`);
+   o.push(p(res.join('. ')+'.'));
+   if(clean(P.never)) o.push(p(`מאכלים שאינו אוכל, מכל סיבה: ${P.never}.`));
+   sec('6. מגבלות וצרכים', o);}
+
+  /* 7. the numbers */
+  const last=(S.labs||[]).slice().sort((a,b)=>b.date.localeCompare(a.date))[0];
+  if(last){
+    const rows=[kv('תאריך הבדיקה', heFull(last.date))];
+    const HE_ST={high:'גבוה', low:'נמוך', ok:'בטווח'};
+    ANALYTES.forEach(an=>{
+      const v=last.vals&&last.vals[an.k]; if(v==null) return;
+      const ref=labRefText(an.k), st=labStatus(an.k,v);
+      rows.push(kv(an.n, [`${v} ${an.u}`, ref, st?HE_ST[st]:''].filter(Boolean).join(' · ')));
+    });
+    sec('7. ממצאי מעבדה', rows);
+  } else sec('7. ממצאי מעבדה',[p('אין בדיקת דם במערכת. כל היעדים להלן הם ברירת מחדל כללית ויתעדכנו עם הבדיקה הראשונה.')]);
+
+  return {L,t,en,P,A,blk,last};
+}
+
+/* The second half: what to do. Paragraphs where it is reasoning, lists only
+   where the thing genuinely is a list. */
+function clinicPlan(ctx){
+  const {L,t,en,P,A,blk}=ctx;
+  const sec=(h,rows)=>{ rows=(rows||[]).filter(r=>r&&(r.t||r.k)); if(rows.length) L.push({h,rows}); };
+  const p=t=>({t}), kv=(k,v)=>({k,t:v}), li=(t,why)=>({t,why,li:1});
+  const item=k=>(t.items||[]).find(i=>i.k===k);
+  const num=k=>{const i=item(k); return i?`${i.value} ${i.unit}`:null;};
+
+  /* 8. the targets, each with the figure and the reason for that figure */
+  {const rows=[];
+   if(en&&en.target) rows.push(kv('קלוריות', `${en.target} ליום${needsWeightLoss()?' · גירעון מתון בכוונה, כדי שהירידה לא תיקח איתה שריר':''}`));
+   (t.items||[]).forEach(i=>rows.push(kv(i.label, `${i.value} ${i.unit}${i.why?' · '+i.why:''}`)));
+   sec('8. יעדים יומיים', rows);}
+
+  /* 9. how each one is actually reached */
+  {const o=[], how=[];
+   const sf=item('satfat'), fib=item('fiber'), sug=item('sugar'),
+         na=item('sodium'), pro=item('protein');
+   if(sf) how.push(`כדי להישאר מתחת ל-${sf.value} גרם שומן רווי: להחליף חמאה ושמנת בשמן זית ובטחינה, לבחור גבינות עד 5% במקום צהובה, ולהגביל בשר בקר לפעם בשבוע ולבחור עוף או דג בשאר הפעמים${/בשר|שניצל|המבורגר/.test((P.love||''))?'. זה נוגע ישירות למה שאמרת שאתה אוהב, ולכן זו ההחלפה שדורשת את תשומת הלב הגדולה ביותר':''}.`);
+   if(fib) how.push(`כדי להגיע ל-${fib.value} גרם סיבים: קטניות פעמיים בשבוע הן החלק שמזיז את המספר הזה יותר מכל דבר אחר, ולצדן לחם מלא במקום לבן ושיבולת שועל בבוקר. את העלייה כדאי לפרוס על פני שבועיים ולהגדיל במקביל את השתייה, אחרת זה פשוט לא נוח.`);
+   if(sug) how.push(`כדי להישאר מתחת ל-${sug.value} גרם סוכר מוסף: משקה ממותק אחד ביום כבר עובר את היעד כולו, ולכן ההחלפה הראשונה היא מים או סודה. פרי שלם במקום מיץ נותן את אותה מתיקות עם הסיבים${/ערב|לילה|טלוויזיה|בבית/.test((P.break||''))?`. אמרת שזה נשבר ${P.break}, ולכן שם נכון להתחיל ולא בבוקר`:''}.`);
+   if(na) how.push(`כדי להישאר מתחת ל-${na.value} מ"ג נתרן: רוב המלח אינו מהמלחייה אלא ממזון מעובד, כלומר נקניק, גבינות מלוחות, מרקי אבקה ורטבים${/שלושה|ארבעה|חמישה/.test((P.outDays||''))?'. מכיוון שאתה אוכל בחוץ רוב ימות השבוע, הכלי המעשי היחיד שם הוא לבקש בלי רוטב ובלי תוספת מלח':''}.`);
+   if(pro) how.push(`כדי להגיע ל-${pro.value} גרם חלבון: לפזר אותו על פני היום ולא לרכז הכול בערב, כי הפיזור הוא מה שמשמר מסת שריר. ביצים, יוגורט, קטניות, דג או עוף בכל ארוחה עיקרית מגיעים לשם בלי תוספים.`);
+   how.forEach(x=>o.push(p(x)));
+   sec('9. המלצות תזונתיות', o);}
+
+  /* 10 and 11. the two lists, which genuinely are lists */
+  /* A dietitian does not hand over a ranked list of dishes, she lays out a
+     day: what the morning looks like, what goes between the meals, where the
+     fruit sits and what to do at four in the afternoon. The bank already
+     holds dishes by slot, so the day is built from his own targets rather
+     than from a sample menu. */
+  {const SLOT_HE={breakfast:'בוקר', bridge:'בין הארוחות', lunch:'צהריים', dinner:'ערב'};
+   const picks=bestDishes(t,60);
+   /* Ranking on one score alone gives three porridges for breakfast and three
+      lentil soups for dinner: the same dish three times with different
+      vegetables. A person needs a week he can actually eat, so each pick after
+      the first has to differ from those already chosen in its main ingredient. */
+   const KEYWORDS=/שיבולת שועל|עדשים|חומוס|שעועית|בורגול|קינואה|יוגורט|ביצ|דג|סלמון|עוף|טונה|טופו|אדממה|שעורה|כוסמת|אורז|לחם|פסטה|בטטה|גרנולה|צ'יה/g;
+   const mains=d=>new Set((d.n||'').match(KEYWORDS)||[]);
+   const byslot=(k,n)=>{
+     const pool=picks.filter(d=>d.slot===k), out=[], used=new Set();
+     while(out.length<(n||3) && pool.length){
+       /* the best dish that brings something new, and if none does, simply the best left */
+       let at=pool.findIndex(d=>[...mains(d)].every(m=>!used.has(m)));
+       if(at<0) at=0;
+       const d=pool.splice(at,1)[0];
+       out.push(d); mains(d).forEach(m=>used.add(m));
+     }
+     return out;
+   };
+   const road=/שלושה|ארבעה|חמישה|שישה/.test(P.outDays||'');
+   const o=[];
+   o.push(p(`היום בנוי משלוש ארוחות עיקריות ושתי ארוחות ביניים, ובסך הכול ${en&&en.target?`${en.target} קק"ל`:'התקציב היומי'}. החלוקה לחמש ולא לשלוש היא מה שמונע את ההעמסה של הערב, וזה הקו שבו אמרת שזה נשבר אצלך.`));
+   o.push(p('הארוחות העיקריות נושאות את החלבון והסיבים, וארוחות הביניים קיימות כדי שלא תגיע רעב לארוחה הבאה. כל הדוגמאות כאן נלקחו מבנק המזון של האפליקציה ומחושבות מול היעדים שלך:'));
+   ['breakfast','bridge','lunch','dinner'].forEach(k=>{
+     const ds=byslot(k,3); if(!ds.length) return;
+     o.push({t:SLOT_HE[k], sub:1});
+     ds.forEach(d=>o.push(li(d.n, `${d.why} · ${d.kcal} קק"ל, ${d.pro} גרם חלבון, ${d.fib} גרם סיבים, ${d.sf} גרם שומן רווי`)));
+   });
+   /* Fruit, which is the question every person actually asks. */
+   o.push({t:'פירות', sub:1});
+   o.push(p('שתיים עד שלוש מנות פרי ביום, שלמות ולא כמיץ. פרי שלם מביא את הסוכר שלו יחד עם הסיבים שמאטים אותו, וכוס מיץ מביאה את הסוכר של שלושה פירות בלי אף אחד מהסיבים. המקום הטבעי שלהן הוא ארוחת הביניים, ולא אחרי ארוחה גדולה.'));
+   o.push(p('מנת פרי היא תפוח בינוני, אגס, שני קיווי, חופן ענבים או חצי בננה גדולה. תמרים, תאנים מיובשות וצימוקים נספרים כסוכר מרוכז ולא כפרי: שניים הם מנה.'));
+   /* Snacks, named as what they are. */
+   o.push({t:'נשנושים', sub:1});
+   o.push(p('נשנוש שעובד הוא כזה שיש בו חלבון או שומן בלתי רווי, כי הוא מחזיק. חופן שקדים, חופן אגוזי מלך, ביצה קשה, גביע יוגורט יווני, גזר ומלפפון עם חומוס, או תפוח עם כף טחינה. אלה מחזיקים שעתיים-שלוש.'));
+   o.push(p('נשנוש שלא עובד הוא פחמימה לבדה: ביסקוויט, פרוסה עם ריבה, חטיף דגנים. הסוכר עולה מהר, יורד מהר, והרעב חוזר בתוך פחות משעה ובדרך כלל גדול יותר.'));
+   if(road) o.push(p(`מכיוון שאתה בדרכים ${P.outDays} ימים בשבוע, שווה שיהיו ברכב או בתיק שקית שקדים וקופסת חומוס עם גזר. רוב ההעמסה של הערב מתחילה בנשנוש שלא היה בצהריים.`));
+   /* The evening, which is where he said it breaks. */
+   if(/ערב|לילה|טלוויזיה|בבית/.test(P.break||'')){
+     o.push({t:'הערב', sub:1});
+     o.push(p(`אמרת שההקפדה נשברת ${P.break}. הדבר שעובד שם אינו כוח רצון אלא ארוחת ערב שיש בה חלבון וסיבים, ואחריה משהו מוגדר: כוס תה, פרי, או יוגורט. "משהו מוגדר" פועל טוב יותר מ"כלום", כי כלום נגמר בשקית.`));
+   }
+   sec('10. איך נראה יום', o);
+
+   const last=ctx.last;
+   const off=k=>!!last&&!!last.vals&&labStatus(k,last.vals[k])==='high';
+   const keys=['ldl','tg','a1c','alt'].filter(off);
+   if(item('sodium')&&!keys.includes('sodium')) keys.push('sodium');
+   /* Collect each food once, gathering every reason it appears for. */
+   const hits={}, order=[];
+   keys.forEach(k=>{ const d=LIMIT_BY[k]; if(!d) return;
+     d.items.forEach(it=>{ if(!hits[it]){ hits[it]=[]; order.push(it); } hits[it].push(d.n); }); });
+   /* The ones touching the most of his abnormal values first: that is the
+      order in which cutting them is worth the effort. */
+   order.sort((a,b)=>hits[b].length-hits[a].length);
+   const rows=order.map(it=>{ const [what,base]=LIMIT_ITEM[it];
+     return li(what, `${base}. נוגע אצלך ${hePre('ל',heList(hits[it]))}.`); });
+   if(rows.length) sec('11. מאכלים להפחית',
+     [p(`הרשימה נגזרת מהערכים החריגים שלך, ${heList(keys.map(k=>(LIMIT_BY[k]||{}).n||k))}, ואינה רשימת איסורים כללית. ${rows.length===1?'פריט אחד':`${rows.length} פריטים`}, לפי סדר המשקל שלהם אצלך:`)].concat(rows));}
+
+  /* 12. water, which has a number and a way to actually drink it */
+  {const w=item('water');
+   if(w){ const perMeal=Math.round(w.value/5/50)*50;
+     /* The target's own reason already opens with the figure, so repeating
+        the figure before it produced "1500 ml a day. 1500 ml a day." */
+     sec('12. שתייה',[
+       p(`היעד הוא ${w.value} מ"ל ליום. ${w.why||''}`.trim()),
+       p(`בפועל זה מתחלק לכוס עם הקימה, כוס לפני כל אחת משלוש הארוחות וכוס נוספת אחר הצהריים, כלומר בערך ${perMeal} מ"ל בכל פעם. בקבוק שעומד על השולחן עובד טוב יותר מכל תזכורת.`),
+       p('מים, מים בטעמים ללא סוכר, תה וקפה נספרים כולם. משקה ממותק ומיץ אינם נספרים כאן, כי הם נכנסים ליעד הסוכר. ביום אימון ובימים החמים צריך יותר, ולא פחות.')
+     ]);}}
+
+  /* 13. the session itself, said as what it IS */
+  {const o=[];
+   if(blk){
+     const sess=sessionsPerWeek(), ceil=hrCeiling();
+     o.push(p(`${sess} אימונים בשבוע${P.sessionMin?`, ${P.sessionMin} דקות כל אחד`:''}, בשלב ${blk.n}${blk.name?' · '+blk.name:''}. ${blk.aim||''}`));
+     if(sess<3) o.push(p('פחות משלושה אימונים בשבוע שומר על הכושר הקיים ואינו בונה כושר חדש. אם מתפנה עוד יום, הוא שווה יותר מהארכת אימון קיים.'));
+     o.push(p('האימון מורכב מהתרגילים הבאים, במינון שלצדם:'));
+     (blk.ex||[]).forEach(e=>o.push(li(e.n, [e.dose,e.note].filter(Boolean).join(' · '))));
+     if(blk.aerobic) o.push(p(`בנוסף: ${blk.aerobic}`));
+     if(ceil) o.push(p(`לא לעבור דופק ${ceil} פעימות לדקה. אם אין מד דופק, המדד המעשי הוא היכולת לדבר משפט שלם תוך כדי המאמץ.`));
+     o.push(p('להפסיק מיד ולפנות לרופא במקרה של כאב או לחץ בחזה, קוצר נשימה חריג, סחרחורת, דפיקות לב לא סדירות או הזעה קרה.'));
+     const miss2=(blk.exMissing||[]).map(k=>GEAR_HE[k]||k);
+     if(miss2.length) o.push(p(`אם תתווסף גישה ${hePre('ל',heList(miss2))}, התוכנית תתרחב בהתאם.`));
+   } else o.push(p('טרם נקבע שלב אימון. הוא ייקבע לאחר השלמת בדיקות החזרה לפעילות.'));
+   sec('13. פעילות גופנית', o);}
+
+  /* 14 and 15. habits, which are lists by nature */
+  sec('14. הרגלים שכדאי לחזק',
+    HABIT_GOOD.filter(([h])=>!/לצלם/.test(h)||true).map(([h,why])=>li(h,why)));
+  sec('15. הרגלים שכדאי להפחית',
+    HABIT_BAD.filter(([h])=>!/טלוויזיה/.test(h)||/טלוויזיה|בבית|ערב/.test(P.break||'')).map(([h,why])=>li(h,why)));
+
+  /* 16. follow-up */
+  {const w=visitWindow(), nx=dayAdd(today(),w), o=[], tr=labTrend();
+   const since=S.plan.started?Math.floor((new Date(today())-new Date(S.plan.started))/864e5):0;
+   const u=unstable();
+   const reason = (S.plan&&S.plan.visitEvery) ? 'זה המרווח שביקשת.'
+     : u ? `המרווח קצר כרגע כי ${u}.`
+     : since<42 ? 'בשבועות הראשונים הפגישות תכופות, כי זו התקופה שבה היעדים נקבעים ומתכווננים.'
+     : tr==='worse' ? 'המרווח התקצר חזרה לשבוע כי חלק מהערכים נעו לכיוון הלא נכון.'
+     : tr==='better' ? 'המרווח התארך כי הערכים משתפרים. ככל שהם ימשיכו להשתפר הוא יתארך עוד.'
+     : 'המרווח מתארך בהדרגה ככל שהתוכנית מתייצבת.';
+   o.push(p(`הפגישה הבאה בסביבות ${heFull(nx)}, כלומר בעוד ${w} ימים. ${reason} אפשר לשנות את התדירות בכל שלב, וגם להקדים פגישה אם משהו משתנה.`));
+   /* A list whose items contain commas of their own stops reading as a list,
+      so the conditional ones get their own sentence. */
+   const bring=['משקל מעודכן'];
+   if(!ctx.last) bring.push('בדיקת דם ראשונה');
+   o.push(p(`כדאי להגיע איתה עם ${heList(bring)}.`));
+   if(ctx.last) o.push(p('אם הרופא ביקש בדיקת דם חוזרת, כדאי לעשות אותה לפני הפגישה ולא אחריה.'));
+   if((t.attn||[]).length) o.push(p('כדאי גם להביא את התייחסות הרופא לממצאים הבאים:'));
+   else if((t.attn||[]).length===0&&(t.flags||[]).length===0) o.push(p('אין כרגע ממצא שדורש התייחסות רפואית נוספת.'));
+   (t.attn||[]).forEach(x=>o.push(li(x)));
+   if((t.flags||[]).length){
+     o.push(p('מידע שחסר כדי לדייק את היעדים:'));
+     (t.flags||[]).forEach(x=>o.push(li(x)));
+   }
+   sec('16. מעקב', o);}
+
+  return L;
+}
+function buildLetter(kind){ const ctx=clinicLetter(kind); return clinicPlan(ctx); }
+
 function sumCard(r,i){
-  const sec=(ttl,arr)=>arr&&arr.length?`<div class="sum-s">${ttl}</div>
-    ${arr.map(t=>`<div class="sum-l">${t}</div>`).join('')}`:'';
+  /* A stored letter renders from its own sections. Summaries written before
+     the letter existed keep their four lists, so both shapes draw. */
+  const body = (r.L&&r.L.length) ? r.L.map(secBlock).join('') : legacyBody(r);
   return `<details class="card z-measure sum"${i===0?' open':''} style="margin-bottom:10px">
     <summary><span class="sum-k">${SUM_KIND[r.kind]||'פגישה'}</span>
       <span class="sum-d ltr">${heFull(r.date)}</span>${chev(14)}</summary>
-    ${sec('מה נבדק',r.seen)}
-    ${sec('ממצאים',r.findings.length?r.findings:['לא נמצאה חריגה.'])}
-    ${sec('ההמלצה',r.plan)}
-    ${r.attn&&r.attn.length?sec('לתשומת לב הרופא',r.attn):''}
-    ${r.flags&&r.flags.length?sec('מה חסר במידע',r.flags):''}
-    <div class="sum-s">מעקב</div><div class="sum-l">הפגישה הבאה בסביבות ${heFull(r.next)}</div>
+    <div class="letter">${body}</div>
   </details>`;
+}
+/* One section: a heading, then paragraphs and bullets in the order written.
+   A bullet's reason sits under it in the quieter ink, because it explains the
+   bullet rather than competing with it. */
+function secBlock(s){
+  return `<div class="let-h">${s.h}</div>` + s.rows.map(r=>
+    r.sub ? `<div class="let-sub">${esc(r.t)}</div>`
+    : r.li ? `<div class="let-li"><span class="let-b">${esc(r.t)}</span>${r.why?`<span class="let-w">${esc(r.why)}</span>`:''}</div>`
+    : r.k ? `<div class="let-kv"><span class="let-k">${esc(r.k)}</span><span class="let-v">${esc(r.t)}</span></div>`
+    : `<div class="let-p">${esc(r.t)}</div>`).join('');
+}
+function legacyBody(r){
+  const sec=(ttl,arr)=>arr&&arr.length?`<div class="sum-s">${ttl}</div>
+    ${arr.map(t=>`<div class="sum-l">${t}</div>`).join('')}`:'';
+  return sec('מה נבדק',r.seen)
+    + sec('ממצאים',(r.findings||[]).length?r.findings:['לא נמצאה חריגה.'])
+    + sec('ההמלצה',r.plan)
+    + (r.attn&&r.attn.length?sec('לתשומת לב הרופא',r.attn):'')
+    + (r.flags&&r.flags.length?sec('מה חסר במידע',r.flags):'')
+    + `<div class="sum-s">מעקב</div><div class="sum-l">הפגישה הבאה בסביבות ${heFull(r.next)}</div>`;
 }
 /* The third tab: everything the app holds about him in one place, because a
    plan you cannot audit is a plan you have to take on faith. */
