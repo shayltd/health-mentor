@@ -866,6 +866,18 @@ function deriveTargets(){
         :`ממוצע הלחץ העליון שלך ${Math.round(bp)}, ולכן התקרה מהודקת מ-2400 ל-2000.`);
    else add('sodium','נתרן',NA_DAY,'מ"ג',`משרד הבריאות קובע עד ${NA_DAY} מ"ג ליום, בערך כפית מלח.`);}
 
+  /* Water was a bar on the home screen and nothing else: not a target, not in
+     the plan, not in any trend. For someone on a sodium ceiling and a fibre
+     target it is the one that makes both of those tolerable, and it is the
+     cheapest thing in the whole plan to actually do. */
+  {const wg=waterGoal(), wrx=(typeof rx==='function')?rx('water'):null;
+   const hot=(()=>{ const m=new Date(today()).getMonth(); return m>=4&&m<=9; })();  // Israeli summer
+   const sess=(typeof sessionsPerWeek==='function')?sessionsPerWeek():0;
+   add('water','שתייה',wg,'מ"ל',
+     wrx ? `נקבע על ידי ${wrx.who}${wrx.name?', '+wrx.name:''}. זה גובר על החישוב.`
+     : hot && sess>=3 ? `${wg} מ"ל, ובחודשים החמים ובימי אימון צריך יותר. מתחת לזה הדופק במנוחה עולה והאימון מרגיש קשה יותר ממה שהוא.`
+     : `${wg} מ"ל ליום. זה מה שמאפשר ליעד הסיבים לעבוד בלי אי נוחות, ולתקרת הנתרן להיות מורגשת פחות.`);}
+
   /* protein: enough to keep muscle while the weight comes down */
   const kg=bodyKg(), fatp=bodyFatPct();
   if(kg!=null){
@@ -2955,18 +2967,73 @@ function writeSummary(kind){
   const bp=lastMetric('sys'), bpd=lastMetric('dia');
   if(bp!=null) seen.push(`לחץ דם ${bp}/${bpd!=null?bpd:'?'}`);
 
-  (t.items||[]).forEach(i=>plan.push(`${i.label}: ${i.value} ${i.unit}`));
-  if(en&&en.target) plan.push(`קלוריות: ${en.target} ליום`);
+  /* The plan used to be the target list restated: "saturated fat: 16 g". That
+     is a destination, not a plan. What a real letter carries is the handful of
+     things to change and how, so each target now comes with the move that
+     shifts it, chosen from what he told us about his own days. */
+  const PP=(S.plan&&S.plan.intake)||{};
+  const how={
+    satfat:()=>{ const bits=['לעבור מחמאה ושמנת לשמן זית וטחינה','לבחור גבינות עד 5% במקום צהובה'];
+      if(/בשר|המבורגר|שניצל/.test((PP.love||'')+(PP.break||''))) bits.push('בשר בקר פעם בשבוע ולא יותר, ועוף או דג בשאר');
+      return bits; },
+    sugar:()=>{ const bits=[];
+      if(/ערב|לילה|בבית/.test(PP.break||'')) bits.push('המתוק של הערב הוא הנקודה שבה זה נשבר אצלך, אז שם מתחילים');
+      bits.push('משקה ממותק אחד ביום הוא כבר מעל היעד, ולכן מים או סודה הם ההחלפה הראשונה');
+      bits.push('פרי שלם במקום מיץ: אותה מתיקות, עם הסיבים');
+      return bits; },
+    fiber:()=>['קטניות פעמיים בשבוע, זה החלק שהכי מזיז את המספר הזה',
+               'לחם מלא במקום לבן ושיבולת שועל בבוקר',
+               'להעלות בהדרגה לאורך שבועיים, ועם השתייה, אחרת זה לא נוח'],
+    solfib:()=>['שיבולת שועל, שעורה, קטניות ותפוח הם הארבעה שסופרים כאן'],
+    sodium:()=>{ const bits=['המלח כמעט כולו לא מהמלחייה אלא ממעובד: נקניק, גבינות מלוחות, מרקים ורטבים'];
+      if((PP.outDays||'').includes('חמישה')||(PP.outDays||'').includes('שלושה')) bits.push('אתה אוכל בחוץ הרבה, ושם זה הגורם היחיד שאפשר להשפיע עליו: לבקש בלי רוטב ובלי תוספת מלח');
+      return bits; },
+    water:()=>{ const bits=['בקבוק על השולחן הוא מה שעובד, לא תזכורת'];
+      if(PP.lunchAt) bits.push(`כוס לפני כל ארוחה, ואחת כשאתה קם`);
+      return bits; },
+    protein:()=>['לפזר על פני היום ולא הכל בערב, כי זה מה שמשמר שריר',
+                 'ביצים, יוגורט, קטניות, דג או עוף בכל ארוחה עיקרית']
+  };
+  (t.items||[]).forEach(i=>{
+    plan.push(`${i.label}: ${i.value} ${i.unit}`);
+    (how[i.k]?how[i.k]():[]).forEach(b=>plan.push('— '+b));
+  });
+  if(en&&en.target){
+    plan.push(`קלוריות: ${en.target} ליום`);
+    if(needsWeightLoss()) plan.push('— זה גירעון מתון בכוונה. ירידה מהירה יותר לוקחת איתה שריר, וזה בדיוק מה שאנחנו מנסים לשמר.');
+  }
   {const P3=(S.plan&&S.plan.intake)||{};
    const outD={'אחד או שניים':2,'שלושה או ארבעה':4,'חמישה או יותר':5}[P3.outDays]||0;
    if(outD>=4){
      const road=allFoods().filter(f=>f.loc==='דרכים').length;
-     plan.push(`אתה אוכל בחוץ ${outD} ימים בשבוע, ובבנק יש ${road} מנות שלא דורשות מטבח. זה מעט, והתפריט יחזור על עצמן.`);
+     plan.push(`אתה אוכל בחוץ ${outD} ימים בשבוע, ובבנק יש ${road} מנות שלא דורשות מטבח. זה מעט, והתפריט יחזור על עצמו.`);
    }}
+  /* The movement half. It said "activity: <the doctor's sentence>" and
+     nothing about what to actually do this week. */
+  {const blk=(typeof curBlock==='function')?curBlock():null;
+   const sess=(typeof sessionsPerWeek==='function')?sessionsPerWeek():0;
+   const mins=PP.sessionMin||null;
+   if(blk){
+     plan.push(`אימון: ${sess} פעמים בשבוע${mins?`, ${mins} דקות`:''}, שלב ${blk.n}${blk.n2?' מתוך '+blk.n2:''}`);
+     if(blk.goal) plan.push('— '+blk.goal);
+     const names=(blk.ex||[]).slice(0,4).map(e=>e.n);
+     if(names.length) plan.push('— מה בפועל: '+names.join(', '));
+     const sRx=(typeof rx==='function')?rx('sessions'):null;
+     if(sRx) plan.push(`— ${sRx.who} קבע ${sRx.v} בשבוע, וזה מה שנלקח.`);
+     else if(sess<3) plan.push('— פחות משלוש בשבוע לא בונה כושר, זה שומר. אם יש עוד יום פנוי הוא שווה יותר מלהאריך אימון קיים.');
+     if(blk.exDropped) plan.push(blk.exDropped===1
+     ? '— תרגיל אחד הושמט כי הוא לא מתאים למה שאמרת שכואב או למה שאושר לך.'
+     : `— ${blk.exDropped} תרגילים הושמטו כי הם לא מתאימים למה שאמרת שכואב או למה שאושר לך.`);
+     if(blk.exCut) plan.push(`— הרשימה קוצרה ל-${(blk.ex||[]).length} תרגילים לפי הזמן שיש לך.`);
+   }
+   const hrc=(typeof hrCeiling==='function')?hrCeiling():null;
+   if(hrc) plan.push(`— לא לעבור דופק ${hrc}.`);
+   if(typeof betaNote==='function'){ const bn=betaNote(); if(bn) plan.push('— '+bn); }
+  }
   const miss=clearanceMissing();
   if(miss.length) plan.push(`בדיקות חזרה שחסרות: ${miss.join(', ')}`);
   const dir=S.directive;
-  if(dir&&dir.text) plan.push(`פעילות: ${dir.text}`);
+  if(dir&&dir.text) plan.push(`פעילות שאושרה: ${dir.text}`);
 
   const rec={date:d, kind, seen, findings, plan,
              next:kind==='intake'?dayAdd(d,visitWindow()):dayAdd(d,visitWindow()),
