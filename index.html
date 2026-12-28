@@ -2084,7 +2084,16 @@ function toast(msg,fn){
 $('#toastUndo').onclick=()=>{ if(undoFn){undoFn(); save(); render();} $('#toast').classList.remove('on'); };
 
 /* ---------- sheet ---------- */
-function openSheet(html){ $('#sheetBody').innerHTML=html; $('#sheet').classList.add('on'); $('#scrim').classList.add('on'); }
+/* Which sheet is on screen. Without it, anything that wanted to redraw "the
+   open sheet" could only guess, and a background sync landing on the wizard
+   replaced it with settings. */
+let sheetKind=null;
+function refreshWatchSheet(){
+  if(!document.getElementById('sheet').classList.contains('on')) return;
+  if(sheetKind==='conn') openSheet(connView(),'conn');
+  else if(sheetKind==='settings') sheetSettings(lastSettingsFocus);
+}
+function openSheet(html, kind){ sheetKind=kind||null; $('#sheetBody').innerHTML=html; $('#sheet').classList.add('on'); $('#scrim').classList.add('on'); }
 function closeSheet(){ $('#sheet').classList.remove('on'); $('#scrim').classList.remove('on'); }
 $('#scrim').onclick=closeSheet;
 
@@ -5046,8 +5055,9 @@ function sheetTargets(){
 /* A setup step that needs three fields used to open the whole thirteen-part
    settings sheet at the top and leave the person to find their own part. Each
    step now opens only its own, with one line back to everything. */
+let lastSettingsFocus=null;
 function sheetSettings(focus){
-  connOwnSheet=false;
+  connOwnSheet=false; lastSettingsFocus=focus||null;
   const TITLE={me:'הפרטים שלך', event:'האירוע ובדיקות החזרה'};
   openSheet(`<h3>${TITLE[focus]||'הגדרות'}</h3><div class="sub">${focus==='me'?'שנת לידה, גובה ומין הם מה שההקמה צריכה. מהם נגזרים יעד הסיבים, חישוב הקלוריות וערכי הייחוס של המעבדה.':focus==='event'?'התאריך קובע את חלון המנוחה, והבדיקות קובעות מתי נפתחת עצימות בינונית.':'זו פגישת הייעוץ. מה שתכתוב כאן קובע איך נבנה היום'}</div>
    ${focus?'':`
@@ -5125,7 +5135,7 @@ function sheetSettings(focus){
    `}
    <div class="btns" style="margin-top:16px"><button class="btn" data-act="export" style="flex:1">ייצוא</button>
      <button class="btn" data-act="importAll" style="flex:1">שחזור מגיבוי</button></div>   `}
-`);
+`,'settings');
 }
 
 
@@ -5648,10 +5658,10 @@ async function nativeAuthAndSync(force){
   let n=0;
   try{ n=await nativeSync(30); }
   catch(e){ S.diag.sync='שגיאה: '+(e&&(e.message||e.errorMessage)||e); save(); render();
-    if(document.getElementById('sheet').classList.contains('on')) sheetSettings();
+    refreshWatchSheet();
     toast('הקריאה נכשלה'); return; }
   render();
-  if(document.getElementById('sheet').classList.contains('on')) sheetSettings();
+  refreshWatchSheet();
   toast(n?n+' ערכים עודכנו':'אין נתונים זמינים');
 }
 
@@ -6193,12 +6203,10 @@ async function act(ds,el){
         source:'נרשם לפי דיווחך שהרופא הורה כך', text:S.directive.text, endedOn:null});
       if(k!=='rest' && !S.plan.training.unlockedOn){ S.plan.training.unlockedOn=today(); S.plan.training.startedOn=today(); }
       closeSheet(); save(); render(); toast('ההנחיה עודכנה'); break;}
-    case 'connOpen':{ await connScan(); connOwnSheet=true; openSheet(connView()); break;}
+    case 'connOpen':{ await connScan(); connOwnSheet=true; openSheet(connView(),'conn'); break;}
     case 'connScan':{ toast('בודק...'); await connScan();
       /* the same list is shown from two places; redraw the one it came from */
-      if(document.getElementById('sheet').classList.contains('on')){
-        if(connOwnSheet) openSheet(connView()); else sheetSettings();
-      }
+      refreshWatchSheet();
       render(); break;}
     case 'connDo':{
       const C=(window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.Connect)||null;
