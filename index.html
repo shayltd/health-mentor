@@ -132,6 +132,11 @@ header{display:flex;align-items:flex-start;justify-content:space-between;padding
 .btn-terra{background:var(--terra-deep);color:var(--white)}
 .btn-slate{background:var(--z1-ink);color:var(--white)}
 .btn-soft{background:var(--surface);color:var(--ink);border:1px solid var(--line)}
+/* Destructive: the app's own terracotta, outlined rather than filled, so it is
+   plainly a different kind of action without being an alarm. */
+.btn-wipe{background:var(--surface);color:var(--terra-deep);border:1px solid var(--terra)}
+.btn-wipe[disabled]{color:var(--ink-3);border-color:var(--line);
+  background:var(--z2-bg2);cursor:not-allowed}
 .btn.sm{height:44px;padding:0 16px;font-size:13.5px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .z-food .btn-soft{border-color:var(--z2-line)}
@@ -1756,7 +1761,7 @@ const DEFAULT={
   goalsText:'',
   avoid:[],
   targets:{},
-  days:{}, labs:[], demo:false, plan:null,
+  days:{}, labs:[], meds:[], summaries:[], intake:{answers:{}}, demo:false, plan:null,
   foods:[], foodOff:[], fav:[], menu:{}, weekPlan:null, pantry:{}, sync:{url:'',key:'',sheet:'',last:'',counts:null}
 };
 /* A state saved before these fields existed must gain them, or every rule that
@@ -3337,10 +3342,99 @@ function sumWarn(){
 
 /* The letter quotes him back to himself. His own words reach it from text
    fields, so they are escaped before they become markup. */
+/* ============================================================================
+   Resetting.
+
+   There was no way to undo an entry beyond deleting one row at a time, so a
+   trial run of the app left its traces in the record for good. Reset is by
+   part, because the parts are independent: a watch reconnected has nothing to
+   do with a blood panel typed wrong, and someone starting the questionnaire
+   again should not lose four years of test results.
+
+   Every group says how much it holds before it is touched, every reset names
+   what goes and what stays, and nothing happens without a second press. There
+   is no undo, so the export sits beside them.
+   ========================================================================= */
+
+/* Which metrics come from the watch. Weight and blood pressure are not here:
+   he types those too, and the whole target engine is built on the weight. */
+const WATCH_KEYS=['rhr','sleep','steps','hrv','spo2','vo2','resp','temp','skinTemp',
+  'stress','hrvSdnn','sleepEff','bmr','tdee','fat','smm','smmPct','ffm','tbw','muscle','fatMass'];
+
+const RESET_GROUPS=[
+  {k:'watch', n:'חיבור השעון והנתונים ממנו',
+   has:()=>Object.values(S.days||{}).filter(d=>d&&d.metrics&&WATCH_KEYS.some(k=>d.metrics[k]!=null)).length,
+   unit:n=>n===1?'יום אחד עם נתוני שעון':`${n} ימים עם נתוני שעון`,
+   goes:'כל מה שהשעון מדד: דופק מנוחה, שינה, צעדים, HRV, חמצן, VO2 והרכב גוף, וגם תאריך הייבוא האחרון.',
+   stays:'משקל ולחץ דם, כי את אלה אתה מזין גם בעצמך והיעדים מחושבים מהם. ההרשאות של השעון עצמן נשארות באנדרואיד.',
+   run:()=>{ Object.values(S.days||{}).forEach(d=>{ if(d&&d.metrics) WATCH_KEYS.forEach(k=>{ if(k in d.metrics) d.metrics[k]=null; });
+       if(d&&d.ate&&d.ate.from==='watch') delete d.ate; });
+     if(S.sync) S.sync.shLast=''; }},
+
+  {k:'labs', n:'בדיקות דם',
+   has:()=>(S.labs||[]).length,
+   unit:n=>n===1?'פאנל אחד':`${n} פאנלים`,
+   goes:'כל הפאנלים ותאריכיהם, והקבצים שנקראו עבורם.',
+   stays:'יעד ה-LDL שקבעת, והסיכומים שכבר נכתבו.',
+   run:async()=>{ const ids=(S.labs||[]).map(l=>l.doc).filter(Boolean);
+     S.labs=[]; for(const id of ids){ try{ await docDel(id); }catch(e){} } }},
+
+  {k:'intake', n:'פגישת ההיכרות',
+   has:()=>Object.keys(((S.intake&&S.intake.answers)||{})).length,
+   unit:n=>n===1?'תשובה אחת':`${n} תשובות`,
+   goes:'כל התשובות לשאלון, ומה שנגזר מהן על שבוע העבודה, ההרגלים והציוד.',
+   stays:'שנת לידה, גובה, מין ואבחנות, שנשמרים בפרופיל. בדיקות הדם והתרופות.',
+   run:()=>{ S.intake={answers:{}}; if(S.plan) S.plan.intake={}; }},
+
+  {k:'visits', n:'פגישות וסיכומים',
+   has:()=>(S.summaries||[]).length,
+   unit:n=>n===1?'סיכום אחד':`${n} סיכומים`,
+   goes:'כל מכתבי הסיכום, תאריך הפגישה האחרונה והתזכורת שנקבעה.',
+   stays:'התוכנית והיעדים שבתוקף, ובדיקות הדם.',
+   run:async()=>{ S.summaries=[];
+     if(S.plan){ S.plan.lastReview=null; S.plan.remindAt=null; }
+     try{ await syncVisitReminder(); }catch(e){} }},
+
+  {k:'meds', n:'תרופות',
+   has:()=>(S.meds||[]).length,
+   unit:n=>n===1?'תרופה אחת':`${n} תרופות`,
+   goes:'רשימת התרופות, וגם הסימונים היומיים של נטילתן.',
+   stays:'כל השאר.',
+   run:()=>{ S.meds=[]; MEDS=[];
+     Object.values(S.days||{}).forEach(d=>{ if(d) d.meds={}; }); }},
+
+  {k:'days', n:'היומן היומי',
+   has:()=>Object.keys(S.days||{}).length,
+   unit:n=>n===1?'יום אחד':`${n} ימים`,
+   goes:'ארוחות, שתייה, משקלים, סימפטומים והערות, לכל הימים.',
+   stays:'בדיקות הדם, התרופות, הסיכומים והתוכנית. משקל הפתיחה שהתוכנית נמדדת מולו.',
+   run:()=>{ S.days={}; }},
+
+  {k:'shots', n:'תמונות ארוחות',
+   has:()=>Object.keys(SHOTS||{}).length,
+   unit:n=>n===1?'תמונה אחת':`${n} תמונות`,
+   goes:'כל התמונות, מהמכשיר.',
+   stays:'סימוני הארוחות עצמם.',
+   run:async()=>{ for(const id of Object.keys(SHOTS||{})){ try{ await docDel(id); }catch(e){} }
+     Object.keys(SHOTS).forEach(k=>delete SHOTS[k]); }},
+
+  {k:'plan', n:'התוכנית והיעדים',
+   has:()=>(S.plan&&S.plan.started)?1:0,
+   unit:()=>'התוכנית שבתוקף',
+   goes:'היעדים, שלב האימון וההתקדמות בו, האירוע ובדיקות החזרה, והמגבלות שהוזנו.',
+   stays:'בדיקות הדם, התרופות, היומן והסיכומים. היעדים ייבנו מחדש מהנתונים האלה.',
+   run:()=>{ const keep=(S.plan&&S.plan.intake)||{};
+     S.plan=JSON.parse(JSON.stringify(PLAN_DEFAULT));
+     S.plan.started=today(); S.plan.intake=keep; S.plan.baselineKg=bodyKg();
+     S.targets={}; upgradePlan(); }}
+];
 function esc(v){ return String(v==null?'':v)
   .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 /* A Hebrew one-letter prefix takes a hyphen before a Latin word or a digit:
    ל-LDL, not לLDL. Without this the letter is full of "וALT". */
+/* One of a thing is named, not numbered: "פאנל אחד", never "1 פאנלים".
+   Zero keeps the plural, which is correct in Hebrew. */
+function heCount(n,one,many){ return n===1?one:`${n} ${many}`; }
 function hePre(pre,w){ w=String(w==null?'':w);
   return pre + (/^[A-Za-z0-9]/.test(w)?'-':'') + w; }
 function heList(a){ a=(a||[]).filter(Boolean);
@@ -3711,7 +3805,7 @@ function legacyBody(r){
    plan you cannot audit is a plan you have to take on faith. */
 const FILE_BANDS=[['sum','סיכומים'],['labs','בדיקות דם'],['metrics','מדדים'],
                   ['meds','תרופות'],['pro','אנשי מקצוע'],['plan','הנחיות פעילות'],
-                  ['shots','תמונות ארוחות'],['out','ייצוא']];
+                  ['shots','תמונות ארוחות'],['out','ייצוא'],['reset','איפוס']];
 let fileBand='sum';
 /* Bring the tab you are on into view. Without this the strip keeps whatever
    position it had and the active tab can sit outside the screen entirely. */
@@ -3873,6 +3967,32 @@ function vFile(){
         return (a&&a.pro!=null)?`<div class="due-r"><div class="k">חלבון</div>
           <div class="v2"><span class="ltr">${a.pro}</span> גרם נאכלו היום</div></div>`:''; })()}
       ${(t.flags||[]).map(f=>`<div class="hint" style="margin-top:8px">${f}</div>`).join('')}
+    </div>`;
+  }
+  if(fileBand==='reset'){
+    h+=`<div class="card z-measure" style="margin-bottom:10px">
+      <div class="ttl" style="font-size:15px">לפני שמוחקים</div>
+      <div class="hint" style="margin-top:6px">לאיפוס אין ביטול. אם יש סיכוי שתרצה את הנתונים בחזרה, ייצא אותם קודם; הקובץ נשמר אצלך ואפשר לטעון אותו מאוחר יותר.</div>
+      <div class="btns" style="margin-top:12px">
+        <button class="btn btn-soft" data-act="export" style="flex:1">ייצא את התיק</button></div>
+    </div>`;
+    /* Each part on its own, because the parts are independent: a watch
+       reconnected has nothing to do with a blood panel typed wrong. */
+    h+=RESET_GROUPS.map(g=>{
+      const n=g.has();
+      return `<div class="card z-measure" style="margin-bottom:10px">
+        <div style="display:flex;align-items:baseline;justify-content:space-between;gap:10px">
+          <div class="ttl" style="font-size:15px;margin:0">${g.n}</div>
+          <div class="muted" style="font-size:12px;white-space:nowrap">${n?g.unit(n):'ריק'}</div></div>
+        <div class="hint" style="margin-top:6px">${g.goes}</div>
+        <div class="btns" style="margin-top:10px">
+          <button class="btn ${n?'btn-wipe':'btn-soft'}" data-act="resetAsk" data-k="${g.k}" style="flex:1" ${n?'':'disabled'}>${n?'אפס':'אין מה לאפס'}</button></div>
+      </div>`;}).join('');
+    h+=`<div class="card z-measure" style="margin-bottom:10px">
+      <div class="ttl" style="font-size:15px">הכול</div>
+      <div class="hint" style="margin-top:6px">מוחק את התיק כולו ומחזיר את האפליקציה למצב שבו פתחת אותה בפעם הראשונה: פרופיל, בדיקות, תרופות, יומן, סיכומים, תמונות והתוכנית.</div>
+      <div class="btns" style="margin-top:10px">
+        <button class="btn btn-wipe" data-act="resetAsk" data-k="all" style="flex:1">התחל מחדש</button></div>
     </div>`;
   }
   if(fileBand==='out'){
@@ -4699,11 +4819,19 @@ function chGain(ci){
   return '';
 }
 
+/* Field by field, not all-or-nothing. Filling the defaults only when the whole
+   object was missing meant a partial one, from a reset or from a record
+   written by an older build, kept an undefined channel index, and the first
+   reader of INTAKE_CH[ch].q threw on render. */
+const INTAKE_BLANK={done:null, ch:0, i:-1, answers:{}, sources:[]};
 function intakeState(){
-  S.intake=S.intake||{done:null, ch:0, i:-1, answers:{}, sources:[]};
-  S.intake.answers=S.intake.answers||{};
-  S.intake.sources=S.intake.sources||[];
-  return S.intake;
+  const v=S.intake=S.intake||{};
+  for(const k in INTAKE_BLANK) if(v[k]===undefined) v[k]=INTAKE_BLANK[k];
+  if(typeof v.ch!=='number'||!INTAKE_CH[v.ch]) v.ch=0;
+  if(typeof v.i!=='number') v.i=-1;
+  if(!v.answers||typeof v.answers!=='object') v.answers={};
+  if(!Array.isArray(v.sources)) v.sources=[];
+  return v;
 }
 function intakeTotal(){ return INTAKE_CH.reduce((n,c,ci)=>n+qList(ci).length,0); }
 function intakeAnswered(){ const v=intakeState(); return Object.keys(v.answers).filter(k=>v.answers[k]!=null&&v.answers[k]!=='').length; }
@@ -7280,6 +7408,42 @@ async function act(ds,el){
     case 'targets': sheetTargets(); break;
     case 'saveTargets': ANALYTES.forEach(a=>{const e=$('#T_'+a.k); S.targets[a.k]=e&&e.value?+e.value:undefined;});
       closeSheet(); save(); render(); toast('היעדים נשמרו'); break;
+    case 'resetAsk':{
+      /* Naming what goes and what stays, with the count, and asking a second
+         time. A reset is the one action here that cannot be undone. */
+      if(ds.k==='all'){
+        openSheet(`<h3>למחוק הכול?</h3>
+          <div class="sub">התיק כולו יימחק והאפליקציה תחזור למצב של פתיחה ראשונה. אין ביטול.</div>
+          <div class="hint">זה כולל את הפרופיל, ${heCount((S.labs||[]).length,'פאנל אחד','פאנלים')}, ${heCount((S.meds||[]).length,'תרופה אחת','תרופות')}, ${heCount(Object.keys(S.days||{}).length,'יום אחד','ימים')} ביומן, ${heCount((S.summaries||[]).length,'סיכום אחד','סיכומים')}, ${heCount(Object.keys(SHOTS||{}).length,'תמונה אחת','תמונות')} והתוכנית.</div>
+          <div class="btns" style="margin-top:16px">
+            <button class="btn btn-slate" data-act="closeSheet" style="flex:1">ביטול</button>
+            <button class="btn btn-wipe" data-act="resetDo" data-k="all" style="flex:1">מחק הכול</button></div>`,'reset');
+        break;
+      }
+      const g=RESET_GROUPS.find(x=>x.k===ds.k); if(!g) break;
+      const n=g.has(); if(!n){ toast('אין מה לאפס'); break; }
+      openSheet(`<h3>לאפס את ${g.n}?</h3>
+        <div class="sub">${g.unit(n)} במערכת. אין ביטול.</div>
+        <div class="lbl">מה נמחק</div><div class="hint" style="margin-top:0">${g.goes}</div>
+        <div class="lbl">מה נשאר</div><div class="hint" style="margin-top:0">${g.stays}</div>
+        <div class="btns" style="margin-top:16px">
+          <button class="btn btn-slate" data-act="closeSheet" style="flex:1">ביטול</button>
+          <button class="btn btn-wipe" data-act="resetDo" data-k="${g.k}" style="flex:1">אפס</button></div>`,'reset');
+      break;}
+    case 'resetDo':{
+      if(ds.k==='all'){
+        try{ for(const id of Object.keys(SHOTS||{})) await docDel(id); }catch(e){}
+        try{ for(const l of (S.labs||[])) if(l.doc) await docDel(l.doc); }catch(e){}
+        try{ await syncVisitReminder(); }catch(e){}
+        try{ localStorage.removeItem(KEY); }catch(e){}
+        location.reload();
+        break;
+      }
+      const g=RESET_GROUPS.find(x=>x.k===ds.k); if(!g) break;
+      try{ await g.run(); }catch(e){ toast('האיפוס נכשל'); break; }
+      save(); closeSheet(); render();
+      toast(`${g.n} אופס`);
+      break;}
     case 'saveVisitEvery':{
       const e=$('#fEvery'), r=$('#fRemind');
       if(e) S.plan.visitEvery = e.value?+e.value:null;
