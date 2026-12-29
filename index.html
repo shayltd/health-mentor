@@ -5668,6 +5668,106 @@ const LAB_ALIAS={
 };
 /* A number on the same line as a name, and the first one, because the lines
    that follow it are the reference range. */
+/* Every number on a line that belongs to one analyte, in the order printed.
+   A laboratory prints the reference beside the result, and on half the layouts
+   it prints it FIRST: "כולסטרול LDL (עד 100) 141" and the column form
+   "LDL 70-130 148". Taking a number before removing the reference stored the
+   limit as though it were the reading, inside the plausible range, with
+   nothing to refuse it. So the reference goes first, and what is left is the
+   result or results, whichever side they sit on. */
+function labLineNums(line,k){
+  let rest=line;
+  (LAB_ALIAS[k]||[]).forEach(a=>{
+    rest=rest.replace(new RegExp(a.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'ig'),' '); });
+  rest=rest
+    .replace(/\(\s*-?\d+(?:[.,]\d+)?\s*[-–—]\s*-?\d+(?:[.,]\d+)?\s*\)/g,' ')
+    .replace(/-?\d+(?:[.,]\d+)?\s*[-–—]\s*-?\d+(?:[.,]\d+)?/g,' ')
+    .replace(/(?:עד|מעל|מתחת ל|פחות מ|יותר מ|טווח|ref(?:erence)?|normal|[<>≤≥])\s*-?\d+(?:[.,]\d+)?/gi,' ')
+    .replace(/\(\s*\)/g,' ');
+  return (rest.match(/-?\d+(?:[.,]\d+)?/g)||[])
+    .map(n=>+n.replace(',','.')).filter(v=>isFinite(v));
+}
+/* Which analyte a line is about, or null. */
+function labLineKey(line){
+  const low=line.toLowerCase();
+  const specific=/\b(ldl|hdl)\b|כולסטרול\s*(ldl|hdl)|(ldl|hdl)\s*כולסטרול/.test(low);
+  for(const k in LAB_ALIAS){
+    if(k==='chol' && specific) continue;
+    const hit=(LAB_ALIAS[k]||[]).some(a=>{
+      const i=low.indexOf(a); if(i<0) return false;
+      const before=i===0?' ':low[i-1], after=low[i+a.length]||' ';
+      return !/[a-z\u0590-\u05ff]/.test(before) && !/[a-z\u0590-\u05ff]/.test(after);
+    });
+    if(hit) return k;
+  }
+  return null;
+}
+/* Every date on a line, in the order printed. */
+function labLineDates(line){
+  const out=[]; let m;
+  const reDM=/(\d{1,2})[./](\d{1,2})[./](\d{2,4})/g;
+  while((m=reDM.exec(line))){ let y=+m[3]; if(y<100) y+=2000;
+    const iso=`${y}-${String(+m[2]).padStart(2,'0')}-${String(+m[1]).padStart(2,'0')}`;
+    if(!checkDate(iso,'תאריך',{maxYearsBack:30})) out.push(iso); }
+  if(out.length) return out;
+  const reISO=/(20\d{2})-(\d{2})-(\d{2})/g;
+  while((m=reISO.exec(line))) if(!checkDate(m[0],'תאריך',{maxYearsBack:30})) out.push(m[0]);
+  return out;
+}
+
+/* ---------------------------------------------------------------------------
+   Several panels from one source.
+
+   A results page shows the test names down one side and a column per date, so
+   one screenshot holds a year of panels. The reader took the first number on
+   each line and filed everything under one date, which threw away every column
+   but the first. That is what forced a separate file per panel.
+
+   A column table is only read as one when a header line carries two or more
+   dates. Then a line with exactly as many numbers as there are dates is read
+   positionally. A line with a different count is NOT spread across the dates:
+   which column a missing value belongs to cannot be known, and a wrong value
+   under a date is worse than no value. Such a line gives its first number to
+   the first panel and is reported, so the preview can show what was skipped.
+   --------------------------------------------------------------------------- */
+function parseLabPanels(txt){
+  const lines=String(txt).split(/[\r\n]+/).map(l=>l.trim()).filter(Boolean);
+  /* The header: the line with the most dates, needing at least two, and no
+     analyte of its own. */
+  let hi=-1, dates=[];
+  lines.forEach((l,i)=>{
+    if(labLineKey(l)) return;
+    const d=labLineDates(l);
+    if(d.length>=2 && d.length>dates.length){ dates=d; hi=i; }
+  });
+  if(hi<0){
+    /* Not a column table. One panel, read as before. */
+    const r=parseLabText(txt);
+    return {panels:r.keys.length?[{date:r.date,vals:r.vals,src:r.src}]:[],
+            dates:r.dates||[], layout:'single', skipped:[]};
+  }
+  const panels=dates.map(d=>({date:d, vals:{}, src:{}}));
+  const skipped=[];
+  lines.forEach((l,i)=>{
+    if(i===hi) return;
+    const k=labLineKey(l); if(!k) return;
+    const nums=labLineNums(l,k); if(!nums.length) return;
+    if(nums.length===dates.length){
+      nums.forEach((v,ci)=>{
+        if(checkNum(k,v,LAB_RANGE)) return;
+        panels[ci].vals[k]=v; panels[ci].src[k]=l.slice(0,70);
+      });
+    } else {
+      /* Counts disagree: file the first value under the first date only, and
+         say so rather than guessing which column the rest belong to. */
+      const v=nums[0];
+      if(!checkNum(k,v,LAB_RANGE)){ panels[0].vals[k]=v; panels[0].src[k]=l.slice(0,70); }
+      skipped.push({k, found:nums.length, expected:dates.length,
+                    n:(ANALYTES.find(a=>a.k===k)||{}).n||k});
+    }
+  });
+  return {panels:panels.filter(p=>Object.keys(p.vals).length), dates, layout:'columns', skipped};
+}
 function parseLabText(txt){
   const found={}, seen=[], src={};
   const lines=String(txt).split(/[\r\n]+/);
@@ -5687,24 +5787,9 @@ function parseLabText(txt){
         return !/[a-z\u0590-\u05ff]/.test(before) && !/[a-z\u0590-\u05ff]/.test(after);
       });
       if(!hit) continue;
-      /* strip the name itself so a digit inside it is not read as the value */
-      let rest=line;
-      LAB_ALIAS[k].forEach(a=>{ rest=rest.replace(new RegExp(a.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'ig'),' '); });
-      /* A laboratory prints the reference beside the result, and on half the
-         layouts it prints it FIRST: "כולסטרול LDL (עד 100) 141" and the column
-         form "LDL 70-130 148". Taking the first number stored the limit as
-         though it were the man's reading, inside the plausible range, with
-         nothing to refuse it. The reference is removed before any number is
-         read, so what is left is the result whichever side it sits on. */
-      rest=rest
-        .replace(/\(\s*-?\d+(?:[.,]\d+)?\s*[-–—]\s*-?\d+(?:[.,]\d+)?\s*\)/g,' ')
-        .replace(/-?\d+(?:[.,]\d+)?\s*[-–—]\s*-?\d+(?:[.,]\d+)?/g,' ')
-        .replace(/(?:עד|מעל|מתחת ל|פחות מ|יותר מ|טווח|ref(?:erence)?|normal|[<>≤≥])\s*-?\d+(?:[.,]\d+)?/gi,' ')
-        .replace(/\(\s*\)/g,' ');
-      const nums=rest.match(/-?\d+(?:[.,]\d+)?/g);
-      if(!nums||!nums.length) continue;
-      const v=+nums[0].replace(',','.');
-      if(!isFinite(v)) continue;
+      const nums=labLineNums(line,k);
+      if(!nums.length) continue;
+      const v=nums[0];
       if(checkNum(k,v,LAB_RANGE)) continue;     // outside anything a laboratory prints
       found[k]=v; seen.push(k); src[k]=line.trim().slice(0,70);
     }
@@ -5960,6 +6045,28 @@ async function docDel(id){
 /* What was recognised, shown before anything is stored, whether it came from a
    file or from pasted text. A parser that writes silently is a parser you
    cannot check. */
+let lpMulti=null;
+/* The preview for a column table. Each panel is a row he can look at, with
+   its date editable and a tick, because a reader that files a year of results
+   without showing them first is asking to be trusted further than it has
+   earned. Nothing is saved until he presses save. */
+function lpShowMulti(mp){
+  const el=$('#lpOut'); if(!el) return;
+  const nm=k=>(ANALYTES.find(x=>x.k===k)||{n:k}).n;
+  el.innerHTML=`<div class="grp first">${mp.panels.length} בדיקות זוהו</div>
+    ${mp.panels.map((p,i)=>`
+      <div class="inner" style="margin-bottom:10px">
+        <label class="row-chk" style="min-height:0;padding:2px 0">
+          <input type="checkbox" id="mp_${i}" checked>
+          <span style="font-weight:600">${heCount(Object.keys(p.vals).length,'ערך אחד','ערכים')}</span></label>
+        <input type="date" id="mpd_${i}" value="${p.date||today()}" style="margin-top:8px">
+        <div class="hint" style="margin-top:6px">${Object.keys(p.vals).map(k=>`${nm(k)} ${p.vals[k]}`).join(' · ')}</div>
+      </div>`).join('')}
+    ${mp.skipped.length?`<div class="hint">${mp.skipped.map(x=>`${x.n}: נמצאו ${x.found} ערכים מול ${x.expected} תאריכים, אז הוא שויך רק לתאריך הראשון. כדאי לבדוק אותו.`).join(' ')}</div>`:''}
+    <div class="hint">תאריך שלא נכון אפשר לתקן כאן. בדיקה שלא רוצים אפשר לבטל בסימון.</div>
+    <div class="btns" style="margin-top:12px">
+      <button class="btn btn-sage" data-act="mpSave" style="flex:1">שמור את המסומנות</button></div>`;
+}
 function lpShow(r){
   const el=$('#lpOut'); if(!el) return;
   el.innerHTML=`<div class="grp first">מה שזוהה</div>
@@ -5989,13 +6096,13 @@ async function ocrImage(buf,type){
 }
 
 function sheetLabPaste(){
-  openSheet(`<h3>הדבקת בדיקת דם</h3>
-   <div class="sub">בחר את קובץ הבדיקה, או הדבק את הטבלה. בכל מקרה אראה לך מה זוהה לפני ששומרים</div>
+  openSheet(`<h3>קריאת בדיקות דם</h3>
+   <div class="sub">צילום מסך, תמונה, PDF או הדבקה של הטבלה. אם יש בה כמה תאריכים, כל אחד ייקרא כבדיקה נפרדת. בכל מקרה אראה לך מה זוהה לפני ששומרים</div>
    <input type="file" id="lpF" accept="application/pdf,image/*" style="display:none">
    <div class="btns" style="margin-top:8px">
-     <button class="btn btn-sage" data-act="lpPick" style="flex:1">בחר קובץ בדיקה</button></div>
+     <button class="btn btn-sage" data-act="lpPick" style="flex:1">צילום מסך או קובץ</button></div>
    <div id="lpFile"></div>
-   <div class="lbl" style="margin-top:14px">או הדבקה ידנית</div>
+   <div class="lbl" style="margin-top:14px">או הדבקת טקסט</div>
    <textarea id="lpIn" style="min-height:200px" placeholder="LDL 141&#10;HDL 52&#10;Triglycerides 165&#10;ALT 29&#10;HbA1c 5.8"></textarea>
    <div class="btns" style="margin-top:12px"><button class="btn btn-sage" data-act="lpGo" style="flex:1">זהה</button></div>
    <div id="lpOut"></div>`);
@@ -6933,6 +7040,13 @@ async function act(ds,el){
       say('קורא את הקובץ...');
       const d=await readDoc(file, say);
       if(!d.text){ say((d.docId?'הקובץ נשמר בתיק הרפואי. ':'')+(d.why||'לא הצלחתי לקרוא ממנו.')+' אפשר להדביק ידנית למטה.'); return; }
+      const mp=parseLabPanels(d.text);
+      if(mp.layout==='columns' && mp.panels.length>1){
+        lpMulti=mp;
+        const from={pdf:'מהקובץ',scan:'מהסריקה',ocr:'מהצילום',text:'מהקובץ'}[d.how]||'מהקובץ';
+        say(`זוהתה טבלה עם ${mp.panels.length} תאריכים ${from}.`);
+        lpShowMulti(mp); return;
+      }
       const pr=parseLabText(d.text);
       if(!pr.keys.length){
         say('קראתי את הקובץ אבל לא זיהיתי בו ערכים מוכרים. אפשר להדביק את הטבלה ידנית למטה.');
@@ -6944,10 +7058,34 @@ async function act(ds,el){
       lpShow(pr);
     }); break;
     case 'lpGo':{
-      const r=parseLabText(($('#lpIn')&&$('#lpIn').value)||'');
+      const raw=($('#lpIn')&&$('#lpIn').value)||'';
+      const mp=parseLabPanels(raw);
+      if(mp.layout==='columns' && mp.panels.length>1){ lpMulti=mp; lpShowMulti(mp); break; }
+      const r=parseLabText(raw);
       const el=$('#lpOut'); if(!el) break;
       if(!r.keys.length){ el.innerHTML='<div class="hint">לא זוהה אף ערך. אפשר להזין ידנית.</div>'; break; }
       lpPending=r; lpShow(r); break;}
+    case 'mpSave':{
+      if(!lpMulti||!lpMulti.panels.length){ toast('אין מה לשמור'); break; }
+      /* Each ticked panel, under the date showing beside it. A panel whose
+         date collides with one already stored merges into it rather than
+         replacing, because a column table often repeats a test he has. */
+      let saved=0, bad=null;
+      lpMulti.panels.forEach((p,i)=>{
+        const cb=$('#mp_'+i); if(cb && !cb.checked) return;
+        const de=$('#mpd_'+i), dt=(de&&de.value)||p.date;
+        if(!dt||checkDate(dt,'תאריך הבדיקה',{maxYearsBack:30})){ bad=bad||(i+1); return; }
+        const at=(S.labs||[]).findIndex(x=>x.date===dt);
+        if(at>=0) S.labs[at]={...S.labs[at], date:dt, vals:{...S.labs[at].vals, ...p.vals}};
+        else S.labs.push({date:dt, vals:{...p.vals}});
+        saved++;
+      });
+      if(bad&&!saved){ toast(`התאריך של בדיקה ${bad} לא תקין`); break; }
+      lpMulti=null; lpPending=null; labRun.length=0;
+      save(); closeSheet(); render();
+      toast(bad ? `נשמרו ${saved}, ואחת דולגה בגלל תאריך לא תקין`
+                : (saved===1?'בדיקה אחת נשמרה':`${saved} בדיקות נשמרו`));
+      break;}
     case 'lpSave':{
       if(!lpPending||!lpPending.keys.length){ toast('אין מה לשמור'); break; }
       const dt=($('#lpD')&&$('#lpD').value)||today();
