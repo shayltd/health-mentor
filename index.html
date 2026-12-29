@@ -3084,8 +3084,8 @@ const SETUP=[
 
   {k:'lab', n:'בדיקות הדם', icon:'heart', zone:'z-measure',
    why:'זה הדבר היחיד שהופך את יעדי השומן הרווי, הסיבים והסוכר ליעדים שלך. בלי זה הם תקרות כלליות.',
-   how:'הפאנל האחרון שלך, ואם יש לך גם קודמים כדאי להזין אותם: כל פאנל נוסף הופך את המגמה לאמיתית. מספיק LDL, טריגליצרידים, A1C ו-ALT כדי להתחיל.',
-   act:'addLab', btn:'הזן בדיקות', skip:true, skipLabel:'אין לי בדיקה עדכנית',
+   how:'הדרך המהירה היא צילום מסך של טבלת התוצאות באתר קופת החולים: אם יש בטבלה כמה תאריכים, כל אחד ייקרא כבדיקה נפרדת, ובצילום אחד נכנסת כל ההיסטוריה. אפשר גם PDF, ואפשר להקליד. מספיק LDL, טריגליצרידים, A1C ו-ALT כדי להתחיל.',
+   act:'addLab', btn:'צלם או בחר קובץ', skip:true, skipLabel:'אין לי בדיקה עדכנית',
    done:()=>(S.labs||[]).length>0 || !!(S.setup&&S.setup.skipped&&S.setup.skipped.lab)},
 
   {k:'watch', n:'הנתונים מהשעון', icon:'footprints', zone:'z-measure',
@@ -6104,8 +6104,10 @@ function sheetLabPaste(){
    <div id="lpFile"></div>
    <div class="lbl" style="margin-top:14px">או הדבקת טקסט</div>
    <textarea id="lpIn" style="min-height:200px" placeholder="LDL 141&#10;HDL 52&#10;Triglycerides 165&#10;ALT 29&#10;HbA1c 5.8"></textarea>
-   <div class="btns" style="margin-top:12px"><button class="btn btn-sage" data-act="lpGo" style="flex:1">זהה</button></div>
-   <div id="lpOut"></div>`);
+   <div class="btns" style="margin-top:12px"><button class="btn btn-soft" data-act="lpGo" style="flex:1">זהה את הטקסט</button></div>
+   <div id="lpOut"></div>
+   <div class="btns" style="margin-top:18px">
+     <button class="btn btn-soft" data-act="labType" style="flex:1">או הקלד את הערכים ידנית</button></div>`,'labread');
 }
 
 function sheetLab(d){
@@ -7506,7 +7508,8 @@ async function act(ds,el){
     case 'note':{
       const inp=$('#noteIn'); const v=inp.value.trim(); if(!v) break;
       parseNote(v,x); inp.value=''; save(); render(); toast('נשמר ליומן'); break;}
-    case 'addLab': sheetLab(); break;
+    case 'addLab': sheetLabPaste(); break;
+    case 'labType': sheetLab(); break;
     case 'saveLab':{
       const vals={}, errs=[];
       ANALYTES.forEach(a=>{const e=$('#L_'+a.k); if(!e||!e.value) return;
