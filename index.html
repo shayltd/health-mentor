@@ -2171,13 +2171,29 @@ $('#toastUndo').onclick=()=>{ if(undoFn){undoFn(); save(); render();} $('#toast'
    open sheet" could only guess, and a background sync landing on the wizard
    replaced it with settings. */
 let sheetKind=null;
+/* The lab dates taken in during one sitting, so the sheet can say what it has
+   and he does not lose his place in a stack of printouts. Declared here, above
+   closeSheet, because a `let` read before its declaration throws even through
+   typeof. Cleared when the sheet is closed for good. */
+let labRun=[];
 function refreshWatchSheet(){
   if(!document.getElementById('sheet').classList.contains('on')) return;
   if(sheetKind==='conn') openSheet(connView(),'conn');
   else if(sheetKind==='settings') sheetSettings(lastSettingsFocus);
 }
-function openSheet(html, kind){ sheetKind=kind||null; $('#sheetBody').innerHTML=html; $('#sheet').classList.add('on'); $('#scrim').classList.add('on'); }
-function closeSheet(){ $('#sheet').classList.remove('on'); $('#scrim').classList.remove('on'); }
+function openSheet(html, kind){
+  sheetKind=kind||null; $('#sheetBody').innerHTML=html;
+  $('#sheet').classList.add('on'); $('#scrim').classList.add('on');
+  /* New content starts at its own beginning. Without this, saving a panel and
+     landing on the next one leaves the sheet scrolled to where the save button
+     was, with the date field somewhere above the fold. */
+  const sc=$('#sheetBody').parentElement||$('#sheetBody');
+  if(sc&&sc.scrollTop) sc.scrollTop=0;
+  if($('#sheetBody').scrollTop) $('#sheetBody').scrollTop=0;
+}
+function closeSheet(){ $('#sheet').classList.remove('on'); $('#scrim').classList.remove('on');
+  labRun.length=0;        // the sitting ends with the sheet
+  sheetKind=null; }
 $('#scrim').onclick=closeSheet;
 
 /* ---------- charts ---------- */
@@ -3061,10 +3077,10 @@ const SETUP=[
      const a=v.answers||{};
      return INTAKE_CH.every((c,ci)=>qList(ci).every(q=>answeredQ(q,a))); }},
 
-  {k:'lab', n:'בדיקת הדם האחרונה', icon:'heart', zone:'z-measure',
+  {k:'lab', n:'בדיקות הדם', icon:'heart', zone:'z-measure',
    why:'זה הדבר היחיד שהופך את יעדי השומן הרווי, הסיבים והסוכר ליעדים שלך. בלי זה הם תקרות כלליות.',
-   how:'הפאנל האחרון שלך. מספיק LDL, טריגליצרידים, A1C ו-ALT כדי להתחיל.',
-   act:'addLab', btn:'הזן בדיקה', skip:true, skipLabel:'אין לי בדיקה עדכנית',
+   how:'הפאנל האחרון שלך, ואם יש לך גם קודמים כדאי להזין אותם: כל פאנל נוסף הופך את המגמה לאמיתית. מספיק LDL, טריגליצרידים, A1C ו-ALT כדי להתחיל.',
+   act:'addLab', btn:'הזן בדיקות', skip:true, skipLabel:'אין לי בדיקה עדכנית',
    done:()=>(S.labs||[]).length>0 || !!(S.setup&&S.setup.skipped&&S.setup.skipped.lab)},
 
   {k:'watch', n:'הנתונים מהשעון', icon:'footprints', zone:'z-measure',
@@ -5565,17 +5581,40 @@ function parseLabText(txt){
       found[k]=v; seen.push(k); src[k]=line.trim().slice(0,70);
     }
   }
-  /* a date anywhere in the page, in the forms Israeli labs print */
-  let date=null;
-  const dm=String(txt).match(/(\d{1,2})[./](\d{1,2})[./](\d{2,4})/);
-  if(dm){
-    let [_,d2,m2,y2]=dm; y2=+y2; if(y2<100) y2+=2000;
-    const iso=`${y2}-${String(+m2).padStart(2,'0')}-${String(+d2).padStart(2,'0')}`;
-    if(!checkDate(iso,'תאריך',{maxYearsBack:30})) date=iso;
-  }
-  const iso2=String(txt).match(/(20\d{2})-(\d{2})-(\d{2})/);
-  if(!date && iso2 && !checkDate(iso2[0],'תאריך',{maxYearsBack:30})) date=iso2[0];
-  return {vals:found, keys:seen, date, src};
+  /* Dates. This used to take the first one anywhere on the page, which on a
+     printout is usually the print date in the header and not the day the blood
+     was drawn, and on a report with a column per date it silently filed every
+     value under whichever date came first. Now every plausible date is
+     collected, one next to a drawing-date label is preferred, and when more
+     than one was found the preview says so instead of choosing quietly. */
+  const T=String(txt), dates=[], at={};
+  const addDate=(iso,pos)=>{ if(checkDate(iso,'תאריך',{maxYearsBack:30})) return;
+    if(!(iso in at)){ dates.push(iso); at[iso]=pos; } };
+  let m;
+  const reDM=/(\d{1,2})[./](\d{1,2})[./](\d{2,4})/g;
+  while((m=reDM.exec(T))){ let y=+m[3]; if(y<100) y+=2000;
+    addDate(`${y}-${String(+m[2]).padStart(2,'0')}-${String(+m[1]).padStart(2,'0')}`, m.index); }
+  const reISO=/(20\d{2})-(\d{2})-(\d{2})/g;
+  while((m=reISO.exec(T))) addDate(m[0], m.index);
+  /* A date written just after "תאריך לקיחה" or "נלקח" is the one that matters;
+     a print or report date is not. */
+  const LABEL=/(תארי[ךר]\s*(לקיחה|דגימה|בדיקה)|נלק[חם]|collect(?:ion|ed)|drawn|sample\s*date)/gi;
+  const labelled=[]; const unlabelled=[];
+  const marks=[]; while((m=LABEL.exec(T))) marks.push(m.index);
+  dates.forEach(iso=>{
+    const near=marks.some(p=>at[iso]>=p && at[iso]-p<60);
+    (near?labelled:unlabelled).push(iso);
+  });
+  const PRINT=/(תארי[ךר]\s*(הדפסה|דו\"?ח|קבלה)|print(?:ed)?\s*date|report\s*date)/gi;
+  const pmarks=[]; while((m=PRINT.exec(T))) pmarks.push(m.index);
+  const printed=new Set(dates.filter(iso=>pmarks.some(p=>at[iso]>=p && at[iso]-p<60)));
+  const pool = labelled.length ? labelled
+    : unlabelled.filter(d=>!printed.has(d)).length ? unlabelled.filter(d=>!printed.has(d))
+    : dates;
+  /* Of the candidates, the most recent is the likeliest draw date. */
+  const ranked=[...pool].sort((a2,b2)=>b2.localeCompare(a2));
+  const all=[...new Set([...ranked, ...dates])];
+  return {vals:found, keys:seen, date:ranked[0]||null, dates:all, src};
 }
 
 /* ---------- reading a lab report from a file ---------- */
@@ -5801,9 +5840,11 @@ function lpShow(r){
         ${r.src&&r.src[k]?`<div class="hint" style="margin:-6px 0 8px;direction:ltr;text-align:left;font-size:11px">${String(r.src[k]).replace(/</g,'&lt;')}</div>`:''}`;}).join('')}
     <div class="lbl">תאריך הבדיקה</div>
     <input type="date" id="lpD" value="${r.date||today()}">
+    ${(r.dates&&r.dates.length>1)?`<div class="hint" style="margin-top:4px">בדף הזה מופיעים ${r.dates.length} תאריכים: ${r.dates.map(d=>heFull(d)).join(' · ')}. בחרתי את מה שנראה כתאריך הלקיחה, ואם זה לא הוא כדאי לתקן.</div>`:''}
     <div class="hint">${r.keys.length} ערכים. מה שלא זוהה אפשר להשלים אחר כך בעריכה.</div>
     <div class="btns" style="margin-top:12px">
-      <button class="btn btn-sage" data-act="lpSave" style="flex:1">שמור</button></div>`;
+      <button class="btn btn-slate" data-act="lpSave" style="flex:1">שמור וסיים</button>
+      <button class="btn btn-sage" data-act="lpSave" data-more="1" style="flex:1">שמור והבא</button></div>`;
 }
 /* Reading a photograph needs the installed app: the recogniser is part of it and
    works without a network. In a browser the picture is kept as the source and
@@ -5840,6 +5881,7 @@ function sheetLab(d){
   openSheet(`<h3>${ex?'תיקון בדיקה':'בדיקת דם'}</h3><div class="sub">${ex?'שינוי ערך יחליף את מה ששמור. מחיקת ערך תסיר אותו':'הזן רק את מה שיש בדף. ריק נשאר ריק'}</div>
    ${ex?'':`<div class="btns" style="margin-bottom:4px"><button class="btn btn-sage" data-act="labPaste" style="flex:1">קרא מקובץ או מטבלה שהעתקת</button></div>
    <div class="hint">מהר יותר מלהקליד שישה עשר שדות, ואני מראה לך מה זוהה לפני ששומרים.</div>`}
+   ${(!ex&&labRun.length)?`<div class="inner" style="margin-bottom:12px"><div style="font-size:13px;font-weight:600">${labRun.length===1?'נשמרה בדיקה אחת':'נשמרו '+labRun.length+' בדיקות'} בישיבה הזאת</div><div class="hint" style="margin-top:4px">${labRun.map(d=>heFull(d)).join(' · ')}</div></div>`:''}
    <div class="lbl">תאריך הבדיקה</div><input type="date" id="lD" value="${ex?ex.date:''}">
    <div class="hint" style="margin-top:0">התאריך שעל הדף, לא היום. כל המגמות נבנות עליו.</div>
    ${Array.from(new Set(ANALYTES.map(a=>a.g))).map(g=>`<div class="lbl">${g}</div>
@@ -5847,7 +5889,7 @@ function sheetLab(d){
        <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis">${a.n}</span>
        <span class="unit">${a.u}</span></div>
        <input type="number" inputmode="decimal" step="0.01" id="L_${a.k}" value="${v(a.k)}" style="width:110px" placeholder="אין"></div>`).join('')}`).join('')}
-   <div class="btns" style="margin-top:16px"><button class="btn btn-slate" data-act="saveLab"${ex?` data-d="${ex.date}"`:''} style="flex:1">${ex?'שמור תיקון':'שמור בדיקה'}</button></div>
+   <div class="btns" style="margin-top:16px"><button class="btn btn-slate" data-act="saveLab"${ex?` data-d="${ex.date}"`:''} style="flex:1">${ex?'שמור תיקון':'שמור וסיים'}</button>${ex?'':`<button class="btn btn-sage" data-act="saveLab" data-more="1" style="flex:1">שמור והבאה</button>`}</div>
 `);
 }
 function sheetTargets(){
@@ -6788,8 +6830,17 @@ async function act(ds,el){
       if(i>=0) S.labs[i]=Object.assign({},S.labs[i],{date:dt,
         vals:Object.assign({},S.labs[i].vals,lpPending.vals)},doc?{doc}:{});
       else S.labs.push(Object.assign({date:dt,vals:Object.assign({},lpPending.vals)},doc?{doc}:{}));
-      lpPending=null; save(); closeSheet(); render();
-      toast(i>=0?'הבדיקה מאותו תאריך עודכנה':'הבדיקה נשמרה'); break;}
+      lpPending=null; save(); render();
+      /* Same as typing: a stack of printouts is read one after another, so
+         finishing one offers the next rather than closing the sheet. */
+      if(ds.more){
+        labRun.push(dt); sheetLab(null);
+        toast(i>=0?'הבדיקה מאותו תאריך עודכנה':'נשמרה. אפשר לקרוא את הבא');
+      } else {
+        labRun.length=0; closeSheet();
+        toast(i>=0?'הבדיקה מאותו תאריך עודכנה':'הבדיקה נשמרה');
+      }
+      break;}
     case 'labEdit': sheetLab(ds.d); break;
     case 'labDel':{
       const i=(S.labs||[]).findIndex(p=>p.date===ds.d); if(i<0) break;
@@ -7212,8 +7263,20 @@ async function act(ds,el){
       }
       if(dup>=0) S.labs[dup]={date:dt,vals:Object.assign({},S.labs[dup].vals,vals)};
       else S.labs.push({date:dt,vals});
-      save(); closeSheet(); render();
-      toast(dup>=0?'הבדיקה מאותו תאריך עודכנה':'הבדיקה נשמרה'); break;}
+      save(); render();
+      /* Entering a history is entering several panels, not one. Closing the
+         sheet after each meant reopening it and finding the date field again
+         for every test he has. "Save and next" keeps it open and empty, and
+         the sheet remembers what this sitting has taken in. */
+      if(ds.more){
+        labRun.push(dt);
+        sheetLab(null);
+        toast(dup>=0?'הבדיקה מאותו תאריך עודכנה':'נשמרה. הבאה בתור');
+      } else {
+        labRun.length=0; closeSheet();
+        toast(dup>=0?'הבדיקה מאותו תאריך עודכנה':'הבדיקה נשמרה');
+      }
+      break;}
     case 'targets': sheetTargets(); break;
     case 'saveTargets': ANALYTES.forEach(a=>{const e=$('#T_'+a.k); S.targets[a.k]=e&&e.value?+e.value:undefined;});
       closeSheet(); save(); render(); toast('היעדים נשמרו'); break;
