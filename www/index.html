@@ -504,6 +504,17 @@ const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
    device only, never in this file, which is served from a public repository. */
 let MEDS=[];
 const MED_SLOTS=[['wake','עם הקימה'],['after_bf','אחרי ארוחת הבוקר'],['evening','ערב']];
+/* A medicine used to carry one slot, so "morning and evening", which is the
+   ordinary case, could not be written down at all. It carries a list now.
+   `slot` is still read for everything saved before this, and a medicine with
+   one slot still ticks under its bare id, so no existing tick is orphaned. */
+function medSlots(m){
+  if(Array.isArray(m.slots)&&m.slots.length) return m.slots;
+  return m.slot?[m.slot]:[];
+}
+const medAt=(m,sl)=>medSlots(m).includes(sl);
+const medKey=(m,sl)=>medSlots(m).length>1?m.id+':'+sl:m.id;
+const medSlotsHe=m=>medSlots(m).map(k=>(MED_SLOTS.find(x=>x[0]===k)||[,k])[1]).join(' · ');
 const SEP_MIN=45;
 const WATER_BASE=1500;
 /* Where he is now sets how far the target may move: telling someone who
@@ -1913,7 +1924,7 @@ function day(d){
 }
 
 /* ---------- rules engine (code, not LLM) ---------- */
-const medNames=sl=>liveMeds().filter(m=>m.slot===sl).map(m=>m.name).join(', ')||'לא הוזנו תרופות';
+const medNames=sl=>liveMeds().filter(m=>medAt(m,sl)).map(m=>m.name).join(', ')||'לא הוזנו תרופות';
 function anchors(d){
   const x=day(d);
   const w=parseT(x.wake||S.profile.wakeDefault)||405;
@@ -1931,10 +1942,10 @@ function anchors(d){
          thyroid medicine is placed at the full separation, not twenty-five
          minutes after the meal. Otherwise the plan contradicts its own
          warning. */
-      t: (takingMed(THYROID_RE) && liveMeds().some(m=>m.slot==='after_bf'&&CA_SEP_RE.test(m.name)))
+      t: (takingMed(THYROID_RE) && liveMeds().some(m=>medAt(m,'after_bf')&&CA_SEP_RE.test(m.name)))
          ? w+CA_SEP_MIN : w+SEP_MIN+25,
       title:'תרופות אחרי האוכל', sub:medNames('after_bf'),
-      note:(takingMed(THYROID_RE) && liveMeds().some(m=>m.slot==='after_bf'&&CA_SEP_RE.test(m.name)))
+      note:(takingMed(THYROID_RE) && liveMeds().some(m=>medAt(m,'after_bf')&&CA_SEP_RE.test(m.name)))
          ? 'מרוחק ארבע שעות מתרופת התריס, כדי שהיא תיספג' : null},
     {id:'bridge1',   kind:'meal', slot:'bridge',   t:Math.round((w+SEP_MIN+lunch)/2), title:'גשר הבוקר'},
     {id:'lunch',     kind:'meal', slot:'lunch',    t:lunch,    title:'ארוחת צהריים'},
@@ -2175,7 +2186,7 @@ function currentAnchor(d){
   if(d!==today()) return a[0];
   const now=new Date().getHours()*60+new Date().getMinutes();
   const pending=a.filter(an=>{
-    if(an.kind==='meds') return liveMeds().filter(m=>m.slot===an.slot).some(m=>!x.meds[m.id]);
+    if(an.kind==='meds') return liveMeds().filter(m=>medAt(m,an.slot)).some(m=>!x.meds[medKey(m,an.slot)]);
     return !x.meals[an.slot==='bridge'?an.id:an.slot];
   });
   // an anchor is a window, not a point: once it has clearly passed, it stops
@@ -2498,7 +2509,7 @@ function windowSeries(n=30){
     const d=dayAdd(today(),-i), x=S.days[d];
     let mins=null;
     if(x && x.mealAt && x.mealAt.breakfast && x.meds){
-      const wake=liveMeds().filter(m=>m.slot==='wake').map(m=>x.meds[m.id]).filter(Boolean).sort();
+      const wake=liveMeds().filter(m=>medAt(m,'wake')).map(m=>x.meds[medKey(m,'wake')]).filter(Boolean).sort();
       if(wake.length){
         const toM=t=>(+t.slice(0,2))*60+(+t.slice(3,5));
         mins=toM(x.mealAt.breakfast)-toM(wake[0]);
@@ -2849,7 +2860,7 @@ function vToday(){
   const cur=currentAnchor(d);
   const wake=parseT(x.wake||S.profile.wakeDefault);
   const bfAt=wake+SEP_MIN, left=bfAt-now;
-  const wakeList=liveMeds().filter(m2=>m2.slot==='wake');
+  const wakeList=liveMeds().filter(m2=>medAt(m2,'wake'));
   // [].every() is true, which used to open the separation window with no medicine behind it
   const wakeDone=wakeList.length===0 || wakeList.every(m2=>x.meds[m2.id]);
   const inWindow=wakeDone && left>0 && left<=SEP_MIN;
@@ -2866,8 +2877,8 @@ function vToday(){
       <div class="bar"><i style="--v:${Math.max(0,Math.min(1,1-left/SEP_MIN)).toFixed(3)}"></i></div>
       <div class="anchor-sub">בלי אוכל, קפה, חלב, סידן או ברזל עד <span class="ltr">${fmtT(bfAt)}</span>.</div>`;
   } else if(cur.kind==='meds'){
-    const pend=liveMeds().filter(m2=>m2.slot===cur.slot && !x.meds[m2.id]);
-    const names=(pend.length?pend:liveMeds().filter(m2=>m2.slot===cur.slot)).map(m2=>m2.name).join(', ');
+    const pend=liveMeds().filter(m2=>medAt(m2,cur.slot) && !x.meds[medKey(m2,cur.slot)]);
+    const names=(pend.length?pend:liveMeds().filter(m2=>medAt(m2,cur.slot))).map(m2=>m2.name).join(', ');
     const blocked=cur.slot==='after_bf' && !x.meals['breakfast'];
     h+=`<div class="anchor-title">${names}</div>
       <div class="anchor-sub">${cur.slot==='wake'&&takingMed(THYROID_RE)?'ולאחר מכן 45 דקות המתנה לפני אוכל, קפה או סידן.':
@@ -3638,7 +3649,7 @@ function clinicLetter(kind){
   /* 4. medicines, in full */
   const ms=liveMeds();
   sec('4. תרופות קבועות', ms.length
-    ? ms.map(m=>li(m.name, [ (MED_SLOTS.find(s=>s[0]===m.slot)||[])[1],
+    ? ms.map(m=>li(m.name, [ medSlotsHe(m),
         m.from?`מאז ${heFull(m.from)}`:'' ].filter(Boolean).join(', ')))
     : [p('לא דווח על תרופות קבועות.')]);
 
@@ -3992,7 +4003,7 @@ function vFile(){
     h+=all.length?all.map(m=>`<div class="card z-measure" style="margin-bottom:10px">
         <div class="row"><div class="k">${m.name}</div>
           <div class="v2" style="color:${m.to?'var(--ink-3)':'var(--z2-ink)'}">${m.to?'הופסק':'פעיל'}</div></div>
-        <div class="hint" style="margin-top:4px">${m.dose||''} · ${medSlotHe(m.slot)}${
+        <div class="hint" style="margin-top:4px">${m.dose||''} · ${medSlotsHe(m)}${
           m.from?' · מאז '+heShort(m.from):''}${m.to?' · עד '+heShort(m.to):''}</div>
       </div>`).join('')
       :'<div class="card z-measure"><div class="empty">אין תרופות רשומות.</div></div>';
@@ -4134,7 +4145,7 @@ function fileText(){
   L.push('');
   L.push('תרופות');
   const live=liveMeds();
-  if(live.length) live.forEach(m=>L.push('  '+m.name+(m.dose?' '+m.dose:'')+' · '+medSlotHe(m.slot)
+  if(live.length) live.forEach(m=>L.push('  '+m.name+(m.dose?' '+m.dose:'')+' · '+medSlotsHe(m)
       +((m.startedOn||m.from)?' · מאז '+heFull(m.startedOn||m.from):'')));
   else L.push('  אין');
   const stopped=(S.meds||[]).filter(m=>m.to);
@@ -4705,7 +4716,7 @@ function sheetMeds(){
     <div class="sub">נשמרות במכשיר שלך בלבד. הן לא נמצאות בקוד של האפליקציה, שהוא ציבורי.</div>
     ${MEDS.length?MEDS.map(m=>`<div class="list-row">
       <div><div class="k">${m.name}${m.to?' <span class="na">הופסקה</span>':''}</div>
-        <div class="v2">${m.dose?m.dose+' · ':''}${(MED_SLOTS.find(x=>x[0]===m.slot)||[,''])[1]}${(m.startedOn||m.from)?` · מ-${heShort(m.startedOn||m.from)}`:''}${m.to?` · עד ${heShort(m.to)}`:''}</div></div>
+        <div class="v2">${m.dose?m.dose+' · ':''}${medSlotsHe(m)}${(m.startedOn||m.from)?` · מ-${heShort(m.startedOn||m.from)}`:''}${m.to?` · עד ${heShort(m.to)}`:''}</div></div>
       <div style="display:flex;gap:8px">
         ${m.to?`<button data-act="resumeMed" data-id="${m.id}" style="font-size:13px;min-height:44px">חידשתי</button>`
               :`<button data-act="stopMed" data-id="${m.id}" style="font-size:13px;min-height:44px">הפסקתי</button>`}
@@ -4719,7 +4730,10 @@ function sheetMeds(){
     <input type="text" id="mdN" placeholder="שם התרופה">
     <input type="text" id="mdD" style="margin-top:8px" placeholder="מינון, למשל 20 מ״ג">
     <input type="date" id="mdF" style="margin-top:8px" title="מאיזה תאריך">
-    <select id="mdS" style="margin-top:8px">${MED_SLOTS.map(x=>`<option value="${x[0]}">${x[1]}</option>`).join('')}</select>
+    <div class="lbl" style="margin-top:10px">מתי לוקחים אותה</div>
+    <div class="hint" style="margin-top:0">אפשר לסמן כמה. בוקר וערב זה המקרה הרגיל.</div>
+    ${MED_SLOTS.map(x=>`<label class="row-chk"><input type="checkbox" class="mdSl" value="${x[0]}">
+      <span>${x[1]}</span></label>`).join('')}
     <div class="btns"><button class="btn btn-sage" data-act="addMed" style="flex:1">הוסף</button></div>`);
 }
 /* The one thing on this screen that no fitness app can draw. The watch's own
@@ -7427,10 +7441,15 @@ async function act(ds,el){
     case 'addMed':{
       const n=$('#mdN').value.trim(); if(!n) break;
       if(liveMeds().some(m2=>m2.name.trim()===n)){ toast('התרופה הזאת כבר ברשימה'); break; }
+      /* A medicine with no time of day never appears on the day card, so it
+         would be entered and then silently never asked for. */
+      const sl=[...document.querySelectorAll('.mdSl:checked')].map(c=>c.value);
+      if(!sl.length){ toast('סמן מתי לוקחים אותה'); break; }
       MEDS.push({id:'m'+Date.now().toString(36)+Math.random().toString(36).slice(2,7), name:n,
         dose:(($('#mdD')&&$('#mdD').value)||'').trim(),
         /* When it was actually started, not when it was typed in. */
-        startedOn:(($('#mdF')&&$('#mdF').value)||'')||null, slot:$('#mdS').value, from:today(), to:null, note:(MED_SLOTS.find(x=>x[0]===$('#mdS').value)||[,''])[1]});
+        startedOn:(($('#mdF')&&$('#mdF').value)||'')||null,
+        slots:sl, from:today(), to:null, note:sl.map(k=>(MED_SLOTS.find(x=>x[0]===k)||[,''])[1]).join(' · ')});
       S.meds=MEDS; save(); sheetMeds(); render(); break;}
     case 'stopMed':{
       const m=MEDS.find(m=>m.id===ds.id); if(m) m.to=today();
@@ -7644,7 +7663,7 @@ async function act(ds,el){
         why:'ארוחה שהוספת בעצמך'});
       save(); sheetMenu('bank'); toast('נוספה לבנק'); break;}
     case 'medsTake':{
-      const taken=[]; liveMeds().filter(m2=>m2.slot===ds.slot).forEach(m2=>{ if(!x.meds[m2.id]){ x.meds[m2.id]=new Date().toTimeString().slice(0,5); taken.push(m2.id);} });
+      const taken=[]; liveMeds().filter(m2=>medAt(m2,ds.slot)).forEach(m2=>{ const mk=medKey(m2,ds.slot); if(!x.meds[mk]){ x.meds[mk]=new Date().toTimeString().slice(0,5); taken.push(m2.id);} });
       save(); render(); toast('נרשם',()=>taken.forEach(id=>delete x.meds[id])); break;}
     case 'medsLater': toast('נזכיר בכרטיס הבא'); break;
     case 'quick': sheetQuick(); break;
