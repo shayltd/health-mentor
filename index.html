@@ -5227,7 +5227,11 @@ function intakeApply(){
   if(a.wakeT) S.profile.wakeDefault=a.wakeT;
   /* The same field the gear writes. Answered here it is his, not the
      default the record shipped with. */
-  if(a.goals && !S.goalsText) S.goalsText=a.goals;
+  /* The guard here was protecting the gear's copy of this field, so answering
+     the question a second time was accepted and changed nothing. With the
+     duplicate gone from settings there is nothing left to protect, and a
+     question that takes an answer has to keep it. */
+  if(a.goals) S.goalsText=a.goals;
   const map={'תת-פעילות של בלוטת התריס':'hypothyroid','כבד שומני':'masld',
              'כולסטרול גבוה':'hyperchol','יתר לחץ דם':'htn','סוכרת או טרום סוכרת':'dysglycemia',
              'מחלת לב איסכמית':'cad','ארתרוזיס':'oa'};
@@ -5705,10 +5709,20 @@ function shCollect(txt,name){
 
 function shCollectCSV(txt,name){
   const vals=[]; let bad=0;
-  let rows=parseCSV(txt);
+  let rows=parseCSV(String(txt).replace(/^\uFEFF/,''));
   if(rows.length<2) return {name,kind:null,vals,bad};
-  if(rows[0].length<=2 && /^com\.samsung\.[a-z0-9_.]+$/i.test((rows[0][0]||'').trim())
-     && /^\d+$/.test((rows[0][1]||'0').trim())) rows=rows.slice(1);
+  /* The type line. It names the data type and carries a version or two after
+     it, and the real header is the line below. This test allowed two fields
+     on it and Samsung writes three, so the type line was taken for the
+     header, the header for the first row of data, no column matched anything
+     we know, and every CSV in the export was reported as a file with no page
+     we recognise. The export is mostly CSV, so that was almost all of it.
+     Detected rather than assumed, because some of the files carry no such
+     line at all. */
+  const t0=rows[0];
+  if(t0.length<=3 && /^com\.samsung\.[a-z0-9_.]+$/i.test((t0[0]||'').trim())
+     && t0.slice(1).every(c=>String(c).trim()===''||/^\d+$/.test(String(c).trim())))
+    rows=rows.slice(1);
   const head=rows[0].map(shStrip);
   const dateIdx=['start_time','day_time','create_time','update_time','date','time']
     .map(k=>head.indexOf(k)).find(i=>i>=0);
@@ -5844,8 +5858,18 @@ function importSamsungFile(txt){
   /* A type line is the data type and a version number and nothing else. The
      header columns are also prefixed with the package, so matching on the
      prefix alone used to eat the header and read the first data row as one. */
-  if(rows[0].length<=2 && /^com\.samsung\.[a-z0-9_.]+$/i.test((rows[0][0]||'').trim())
-     && /^\d+$/.test((rows[0][1]||'0').trim())) rows=rows.slice(1);
+  /* The type line. It names the data type and carries a version or two after
+     it, and the real header is the line below. This test allowed two fields
+     on it and Samsung writes three, so the type line was taken for the
+     header, the header for the first row of data, no column matched anything
+     we know, and every CSV in the export was reported as a file with no page
+     we recognise. The export is mostly CSV, so that was almost all of it.
+     Detected rather than assumed, because some of the files carry no such
+     line at all. */
+  const t0=rows[0];
+  if(t0.length<=3 && /^com\.samsung\.[a-z0-9_.]+$/i.test((t0[0]||'').trim())
+     && t0.slice(1).every(c=>String(c).trim()===''||/^\d+$/.test(String(c).trim())))
+    rows=rows.slice(1);
   const head=rows[0].map(shStrip);
   const dateIdx=['start_time','day_time','create_time','update_time','date','time']
     .map(k=>head.indexOf(k)).find(i=>i>=0);
@@ -6825,17 +6849,14 @@ function sheetSettings(focus){
      <div class="hint" id="updLine">${NATIVE?'':'בדפדפן אין צורך בעדכון, הדף תמיד עדכני.'}</div>
    </div>
 
-   <div class="sec" style="margin-top:20px">היום שלך</div>
-   <div class="lbl">שעת יקיצה רגילה</div><input type="time" id="sW" value="${S.profile.wakeDefault}">
-   <div class="lbl">מה אני רוצה מהתוכנית</div><textarea id="sG">${S.goalsText}</textarea>
 
    <div class="sec" style="margin-top:20px">מצב בדיקה</div>
    <label class="row-chk"><input type="checkbox" id="sDev" ${devOn()?'checked':''}>
      <span>פס הבדיקה למטה: הערות והתחלה מחדש</span></label>
    <div class="hint" style="margin-top:0">שימושי בשבועות הראשונים. אפשר לכבות כשזה כבר לא נחוץ.</div>
 
-   <div class="sec" style="margin-top:20px">הפרטים הרפואיים</div>
-   <div class="hint" style="margin-top:0">שנת לידה, גובה, מין, אבחנות, מאכלים שלא נכנסים לתפריט ומספר הקרדיולוג נשאלים בפגישת ההיכרות, ושם גם משנים אותם.</div>
+   <div class="sec" style="margin-top:20px">מה שנוגע לך</div>
+   <div class="hint" style="margin-top:0">שעת היקיצה הרגילה, מה שאתה רוצה מהתוכנית, שנת לידה, גובה, מין, אבחנות, מאכלים שלא נכנסים לתפריט ומספר הקרדיולוג הם תשובות עליך, לא הגדרות של האפליקציה. כולם נשאלים בפגישת ההיכרות ומשתנים שם.</div>
    <button class="btn btn-soft" data-act="inReopen" style="width:100%">פגישת ההיכרות (${intakeAnswered()} מתוך ${intakeTotal()})</button>
    <button class="btn btn-soft" data-act="meds" style="width:100%;margin-top:8px">התרופות שלי (${liveMeds().length})</button>
    `}
@@ -7354,7 +7375,14 @@ async function connScan(){
               list:(st.readAuthorized||[])}; }
     catch(e){ r.auth=null; r.authErr=String(e&&e.message||e); }
   }
-  CONN=r; return r;
+  CONN=r;
+  /* Kept, so the next launch opens on what the device said rather than on a
+     shrug. The fields the steps read, and nothing else. */
+  S.sync=S.sync||{};
+  S.sync.conn={native:r.native, plugin:r.plugin, avail:r.avail, auth:r.auth,
+    info:r.info?{builtIn:r.info.builtIn, samsungHealth:r.info.samsungHealth}:null, at:today()};
+  save();
+  return r;
 }
 /* Which of the read types the engine actually needs. Health Connect asks for
    all sixteen, but ten of them are a bonus: a device with no blood-pressure
@@ -7388,13 +7416,27 @@ function watchEvidence(){
    A step reports what is true, not what would be true if everything were
    perfect, and a step that cannot be checked says so instead of failing. */
 function connSteps(){
-  const c=CONN, sy=S.sync||{};
+  /* a scan from an earlier launch still describes this phone */
+  const c=CONN||(S.sync&&S.sync.conn)||null, sy=S.sync||{};
   const tot=sy.counts?Object.values(sy.counts).reduce((a,b)=>a+(b||0),0):null;
   const ev=watchEvidence();
-  const unknown={ok:null,note:'עוד לא נבדק'};
-  if(!c) return [{n:'בדיקה',...unknown,act:null}];
+  /* CONN is set by pressing check and lives only in memory, so every launch of
+     the app threw the answer away and this screen said "not yet checked" over
+     a record holding weeks of readings he can see on the other tabs. That is
+     the state he reported. The evidence above needs no device and no
+     permission to report, so it is the first step whether or not a scan has
+     run, and the scan itself is now kept across launches. */
+  const arrived = ev.newest
+    ? {n:'נתונים שכבר הגיעו', ok:ev.fresh<=2,
+       note:(ev.fresh===0?'הגיעו היום':ev.fresh===1?'האחרון מאתמול':`האחרון לפני ${ev.fresh} ימים`)
+         +` · ${heFull(ev.newest)}. ${heCount(ev.days,'יום אחד','ימים')} עם נתונים ברשומה, ו-${heCount(ev.kinds.length,'מדד אחד','מדדים')} שונים.`
+         +(ev.fresh>2?' משהו נעצר מאז.':'')}
+    : {n:'נתונים שכבר הגיעו', ok:false, note:'אין ברשומה שום מדידה מהשעון.'};
+  if(!c) return [arrived,
+    {n:'בדיקת המכשיר', ok:null,
+     note:'עוד לא בדקתי הרשאות ו-Health Connect במכשיר הזה. מה שלמעלה לא תלוי בבדיקה.'}];
 
-  const steps=[];
+  const steps=[arrived];
   steps.push(c.native
     ? {n:'האפליקציה המותקנת', ok:true, note:'אתה בגרסה הנכונה.'}
     : {n:'האפליקציה המותקנת', ok:false,
@@ -7474,7 +7516,7 @@ function connView(){
     :ok===false?'<span style="color:var(--amber)">•</span>':'<span style="opacity:.5">·</span>';
   return `<div class="card z-measure">
     <div class="z-head">${ic('heart')}חיבור השעון</div>
-    ${CONN?'':'<div class="hint" style="margin-top:0">לחץ בדוק כדי שאראה איפה זה עומד.</div>'}
+    ${(CONN||(S.sync&&S.sync.conn))?'':'<div class="hint" style="margin-top:0">מה שכבר ברשומה מופיע למטה גם בלי בדיקה. בדיקה מוסיפה את מצב ההרשאות במכשיר.</div>'}
     ${steps.map((st,i)=>`<div class="due-r" style="align-items:flex-start">
       <div class="k">${mark(st.ok)} ${i+1}. ${st.n}</div></div>
       <div class="hint" style="margin:-6px 0 8px">${st.note}</div>
@@ -8484,11 +8526,9 @@ async function act(ds,el){
          the fields would blank the other half on save. */
       const v=id=>{ const e=$('#'+id); return e?e.value:null; };
       const has=id=>!!$('#'+id);
-      if(has('sG'))   S.goalsText=v('sG');
       if(has('sB'))   S.profile.birthYear=v('sB')?+v('sB'):null;
       if(has('sH'))   S.profile.height=v('sH')?+v('sH'):null;
       if(has('sSex')) S.profile.sex=v('sSex')||null;
-      if(v('sW'))     S.profile.wakeDefault=v('sW');
       if(has('sE'))   S.profile.emergency=(v('sE')||'').trim();
       if(has('sA')){ S.avoidOwn=(v('sA')||'').split('\n').map(s=>s.trim()).filter(Boolean);
                      applySources(); }
