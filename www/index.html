@@ -205,6 +205,8 @@ header{display:flex;align-items:flex-start;justify-content:space-between;padding
 .let-h{font-size:12px;font-weight:700;color:var(--ink-1);margin:24px 0 12px;
   padding-bottom:8px;border-bottom:1px solid var(--z2-line);letter-spacing:.01em}
 .letter .let-h:first-child{margin-top:8px}
+.pickmany{margin-top:16px;font-size:12.5px;font-weight:600;color:var(--ink-3)}
+
 /* The test bar. Quieter than anything it sits under, because it is
    scaffolding and not part of the app he is judging, but still at the 44px
    every other target uses. */
@@ -4779,6 +4781,8 @@ const INTAKE_CH=[
  {k:'health', n:'יועץ הבריאות', zone:'z-measure', icon:'heart',
   intro:'אני מחזיק את התמונה הכוללת. השאלות כאן הן מה שאף אחד מהשניים האחרים לא שואל.',
   q:[
+   {id:'goals', core:1, t:'מה אתה רוצה מהתוכנית?', type:'text',
+     ph:'במילים שלך. למשל: לרדת במשקל, להוריד כולסטרול, להרגיש חזק יותר'},
    {id:'hasEv', core:1,t:'מה מביא אותך לכאן?',
      a:['אני מתאושש מאירוע רפואי','אני רוצה פשוט להיות במצב טוב יותר']},
    {id:'evDate', core:1,
@@ -4805,8 +4809,7 @@ const INTAKE_CH=[
       disease that the app was not meant for them. */
    {id:'condOther', core:1, when:a=>Array.isArray(a.cond)&&a.cond.includes('משהו אחר'),
     t:'מה עוד?', type:'text', ph:'אבחנה או מצב שלא הופיע ברשימה'},
-   {id:'wakeT', core:1, when:a=>!(S.profile&&S.profile.wakeDefault),
-     t:'באיזו שעה מתחיל היום?', type:'time'},
+   {id:'wakeT', core:1, t:'באיזו שעה מתחיל היום?', type:'time'},
    {id:'bedT', core:1, t:'באיזו שעה נגמר היום?', type:'time'},
    {id:'smoke', core:1,t:'עישון?', a:['מעולם לא','הפסקתי','מעשן']},
    {id:'sleepQ', core:1,t:'איך השינה?', a:['טובה','מקוטעת','קצרה','גרועה']},
@@ -4923,6 +4926,9 @@ function intakeApply(){
     const add=String(a.allergy).split(/[\n,]/).map(s=>s.trim()).filter(Boolean);
     S.avoid=Array.from(new Set((S.avoid||[]).concat(add))); }
   if(a.wakeT) S.profile.wakeDefault=a.wakeT;
+  /* The same field the gear writes. Answered here it is his, not the
+     default the record shipped with. */
+  if(a.goals && !S.goalsText) S.goalsText=a.goals;
   const map={'תת-פעילות של בלוטת התריס':'hypothyroid','כבד שומני':'masld',
              'כולסטרול גבוה':'hyperchol','יתר לחץ דם':'htn','סוכרת או טרום סוכרת':'dysglycemia',
              'מחלת לב איסכמית':'cad','ארתרוזיס':'oa'};
@@ -4953,8 +4959,13 @@ function intakeApply(){
 function intakeChipRow(q,cur){
   if(q.type==='many'){
     const on=Array.isArray(cur)?cur:[];
-    return `<div class="chips" style="margin-top:16px">${q.a.map(x=>
-      `<button class="chip${on.includes(x)?' on':''}" data-act="inMany" data-q="${q.id}" data-a="${x}">${x}</button>`).join('')}</div>`;
+    /* A multi-select chip row and a single-choice chip row were drawn the
+       same, so the first tap read as the whole answer and the rest of the
+       options were never tried. The row says what it is, and counts. */
+    return `<div class="pickmany">אפשר לסמן כמה שמתאימים${on.length?` · ${on.length} מסומנים`:''}</div>
+      <div class="chips" style="margin-top:8px">${q.a.map(x=>
+      `<button class="chip chip-m${on.includes(x)?' on':''}" role="checkbox" aria-checked="${on.includes(x)}"
+        data-act="inMany" data-q="${q.id}" data-a="${x}">${on.includes(x)?'✓ ':''}${x}</button>`).join('')}</div>`;
   }
   return `<div class="chips" style="margin-top:16px">${q.a.map(x=>
     `<button class="chip${cur===x?' on':''}" data-act="inOne" data-q="${q.id}" data-a="${x}">${x}</button>`).join('')}</div>`;
@@ -5015,7 +5026,7 @@ function vIntake(){
     <div class="anchor-title">${q.t}</div>
     ${q.a?intakeChipRow(q,cur):intakeField(q,cur)}
     <div class="btns" style="margin-top:16px">
-      ${v.i>0?`<button class="btn btn-soft" data-act="inBack" style="flex:1">אחורה</button>`:''}
+      ${(v.i>0||v.ch>0)?`<button class="btn btn-soft" data-act="inBack" style="flex:1">אחורה</button>`:''}
       <button class="btn ${answered?'btn-sage':'btn-soft'}" data-act="inNext" style="flex:2">${q.a&&!answered?'דלג':'הבא'}</button>
     </div>
     <button class="btn btn-soft" data-act="inList" style="width:100%;margin-top:8px">חזרה לרשימה</button>
@@ -7300,7 +7311,17 @@ async function act(ds,el){
       intakeApply(); intakeApply2(); save(); render(); break;}
     case 'inBack':{ const v=intakeState(); const q=qList(v.ch)[v.i];
       const f=$('#inF'); if(f && !q.a){ const val=f.value.trim(); if(val!=='') v.answers[q.id]=val; }
-      v.i=Math.max(0,v.i-1); save(); render(); break;}
+      if(v.i>0){ v.i--; }
+      else {
+        /* At the first question of a chapter there was nothing behind the
+           cursor, so the button was hidden and the questionnaire read as
+           one-way. It steps into the chapter before, at its last question,
+           skipping any chapter whose questions are all filtered out. */
+        let c=v.ch-1;
+        while(c>=0 && !qList(c).length) c--;
+        if(c>=0){ v.ch=c; v.i=qList(c).length-1; }
+      }
+      save(); render(); break;}
     case 'srcPick': pickDoc('srcF', async file=>{
       const say=h=>{ const e=$('#srcFile'); if(e) e.innerHTML=h; };
       say('קורא את הקובץ...');
