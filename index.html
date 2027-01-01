@@ -199,6 +199,22 @@ header{display:flex;align-items:flex-start;justify-content:space-between;padding
    is a list. A bullet's reason sits beneath it, quieter, so the eye can run
    down the bold items alone and stop where it wants to. */
 .letter{padding-top:4px}
+/* The letter's opening. Sixteen numbered sections is what a clinician writes
+   and what nobody reads on a phone, so the letter now opens with the four
+   figures it is all about and folds the rest into four acts. */
+.let-top{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:10px 0 4px}
+.let-t{background:var(--bg);border-radius:var(--r-s);padding:11px 12px}
+.let-t .v{font-size:20px;font-weight:700;letter-spacing:-.02em;line-height:1.2}
+.let-t .l{font-size:11.5px;color:var(--ink-3);margin-top:3px;line-height:1.35}
+.let-aim{font-size:14.5px;line-height:1.5;color:var(--ink-2);margin:12px 0 2px}
+.let-act{border-top:1px solid var(--z2-line)}
+.let-act>summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;
+  min-height:48px;font-size:14.5px;font-weight:700;color:var(--ink)}
+.let-act>summary::-webkit-details-marker{display:none}
+.let-act>summary .n{font-size:11.5px;font-weight:600;color:var(--ink-3);margin-inline-start:auto}
+.let-act>summary svg{transition:transform var(--dur-short) var(--ease-out);flex:none}
+.let-act[open]>summary svg{transform:rotate(-90deg)}
+.let-act .let-h:first-child{margin-top:4px}
 .let-h{font-size:12px;font-weight:700;color:var(--ink-1);margin:24px 0 12px;
   padding-bottom:8px;border-bottom:1px solid var(--z2-line);letter-spacing:.01em}
 .letter .let-h:first-child{margin-top:8px}
@@ -3650,7 +3666,20 @@ function writeSummary(kind){
   const dir=S.directive;
   if(dir&&dir.text) plan.push(`פעילות שאושרה: ${dir.text}`);
 
-  const rec={date:d, kind, seen, findings, plan,
+  /* The head of the letter: what it is all about, in four figures, worked out
+     here because this is where every one of them is already in hand. */
+  const head={};
+  /* The same figure the letter's first section states. The head was taking a
+     sixty-day median while section 1 takes the current weight, so one document
+     carried two different weights for the same man. */
+  {const hw=bodyKg(); if(hw!=null) head.w=hw;}
+  if(last){ head.offN=ANALYTES.filter(a=>{ const vv=last.vals[a.k], g=labGoal(a.k);
+    if(vv==null||g==null||a.dir==='flat') return false;
+    return a.dir==='down'?vv>g:vv<g; }).length; }
+  if(en&&en.target) head.kcal=en.target;
+  {const sp=(typeof sessionsPerWeek==='function')?sessionsPerWeek():0; if(sp) head.sess=sp;}
+  if(PP.want) head.aim=PP.want;
+  const rec={date:d, kind, seen, findings, plan, head,
              next:kind==='intake'?dayAdd(d,visitWindow()):dayAdd(d,visitWindow()),
              flags:(t.flags||[]).slice(), attn:(t.attn||[]).slice(),
              L:buildLetter(kind)};
@@ -4140,10 +4169,53 @@ function clinicPlan(ctx){
 }
 function buildLetter(kind){ const ctx=clinicLetter(kind); return clinicPlan(ctx); }
 
+/* The sixteen sections, gathered into the four questions they answer. The
+   grouping reads the number each heading already carries, so a letter written
+   before this lands the same way without being rewritten. */
+const LET_ACTS=[
+  {n:'הרקע',          t:'מי אתה ומה הביא אותך',        from:1,  to:6},
+  {n:'המספרים',       t:'מה הבדיקות והיעדים אומרים',   from:7,  to:8},
+  {n:'התוכנית',       t:'מה עושים מחר בבוקר',          from:9,  to:13},
+  {n:'הרגלים ומעקב',  t:'מה לחזק, מה להפחית, ומתי נפגשים', from:14, to:99}
+];
+function letActOf(h){ const m=/^\s*(\d+)\./.exec(String(h||'')); return m?+m[1]:0; }
+/* The four figures the whole letter is about, so there is something to read
+   in five seconds before deciding whether to read the rest. */
+function letHead(r){
+  const hd=r.head||{};
+  const tiles=[];
+  if(hd.w!=null) tiles.push([hd.w+' <span style="font-size:12px;font-weight:400;color:var(--ink-3)">ק״ג</span>','משקל ברישום']);
+  if(hd.offN!=null) tiles.push([hd.offN===0?'הכל בטווח':hd.offN,
+    hd.offN===0?'בבדיקת הדם':(hd.offN===1?'סמן אחד מחוץ ליעד':'סמנים מחוץ ליעד')]);
+  if(hd.kcal!=null) tiles.push([hd.kcal,'קלוריות ליום']);
+  if(hd.sess) tiles.push([hd.sess,'אימונים בשבוע']);
+  if(r.next) tiles.push([`<span class="ltr" style="font-size:17px">${heShort(r.next)}</span>`,'הפגישה הבאה']);
+  if(!tiles.length) return '';
+  return `${hd.aim?`<div class="let-aim">${esc(hd.aim)}</div>`:''}
+    <div class="let-top">${tiles.slice(0,4).map(([v,l])=>
+      `<div class="let-t"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('')}</div>`;
+}
 function sumCard(r,i){
   /* A stored letter renders from its own sections. Summaries written before
      the letter existed keep their four lists, so both shapes draw. */
-  const body = (r.L&&r.L.length) ? r.L.map(secBlock).join('') : legacyBody(r);
+  let body;
+  if(r.L&&r.L.length){
+    const used=new Set();
+    body=LET_ACTS.map((act,ai)=>{
+      const secs=r.L.filter(x=>{const n=letActOf(x.h); return n>=act.from&&n<=act.to;});
+      secs.forEach(x=>used.add(x));
+      if(!secs.length) return '';
+      return `<details class="let-act"${ai===0?' open':''}>
+        <summary>${chev(14)}<span>${act.n}</span><span class="n">${act.t}</span></summary>
+        ${secs.map(secBlock).join('')}</details>`;
+    }).join('');
+    /* Anything the grouping did not claim still has to appear. A section that
+       silently vanished would be the worse bug of the two. */
+    const rest=r.L.filter(x=>!used.has(x));
+    if(rest.length) body+=`<details class="let-act"><summary>${chev(14)}<span>עוד</span></summary>
+      ${rest.map(secBlock).join('')}</details>`;
+    body=letHead(r)+body;
+  } else body=legacyBody(r);
   return `<details class="card z-measure sum"${i===0?' open':''} style="margin-bottom:10px">
     <summary><span class="sum-k">${SUM_KIND[r.kind]||'פגישה'}</span>
       <span class="sum-d ltr">${heFull(r.date)}</span>${chev(14)}</summary>
