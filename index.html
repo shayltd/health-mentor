@@ -573,6 +573,19 @@ const NA_DAY=2400;
 /* ---------- labs ---------- */
 const ANALYTES=[
  {k:'ldl', n:'LDL', u:'mg/dL', dir:'down', g:'שומנים'},
+ /* Printed on an ordinary Israeli panel and previously read but never shown,
+    so they arrived as bare English keys with no unit beside them. */
+ {k:'nonhdl', n:'כולסטרול Non-HDL', u:'mg/dL', dir:'down', g:'שומנים'},
+ {k:'urea', n:'אוריאה', u:'mg/dL', dir:'flat', g:'כליות'},
+ {k:'egfr', n:'eGFR', u:'ml/min', dir:'up', g:'כליות'},
+ {k:'k',  n:'אשלגן', u:'mmol/L', dir:'flat', g:'מלחים'},
+ {k:'na', n:'נתרן', u:'mmol/L', dir:'flat', g:'מלחים'},
+ {k:'ca', n:'סידן', u:'mg/dL', dir:'flat', g:'מלחים'},
+ {k:'alb', n:'אלבומין', u:'g/dL', dir:'flat', g:'כבד'},
+ {k:'hb', n:'המוגלובין', u:'g/dL', dir:'flat', g:'ספירת דם'},
+ {k:'wbc', n:'כדוריות לבנות', u:'K/µL', dir:'flat', g:'ספירת דם'},
+ {k:'ferr', n:'פריטין', u:'ng/mL', dir:'flat', g:'ספירת דם'},
+ {k:'ua', n:'חומצה אורית', u:'mg/dL', dir:'flat', g:'מלחים'},
  {k:'hdl', n:'HDL', u:'mg/dL', dir:'up', g:'שומנים'},
  {k:'tg',  n:'טריגליצרידים', u:'mg/dL', dir:'down', g:'שומנים'},
  {k:'alt', n:'ALT', u:'U/L', dir:'down', g:'כבד'},
@@ -1681,7 +1694,10 @@ const RANGE={
 const LAB_RANGE={ldl:[5,600],cre:[0.1,20],ft4:[0.1,8],glu:[20,800],hdl:[5,200],tg:[10,2000],chol:[40,800],
   alt:[1,2000],ast:[1,2000],ggt:[1,2000],alp:[10,1000],
   crp:[0,400],a1c:[2.5,20],glu:[20,800],tsh:[0.01,150],
-  cr:[0.1,15],plt:[5,1500],vitd:[1,200],b12:[20,3000]};
+  cr:[0.1,15],plt:[5,1500],vitd:[1,200],b12:[20,3000],
+  /* What a laboratory could conceivably print, not what is healthy. */
+  nonhdl:[10,700],urea:[2,300],egfr:[1,200],k:[1,10],na:[100,190],ca:[3,20],
+  alb:[1,7],hb:[2,25],wbc:[0.1,200],ferr:[1,5000],ua:[0.5,25]};
 function checkNum(key,v,rangeTable){
   if(v===''||v==null) return null;
   const n=+v;
@@ -2318,7 +2334,8 @@ const LAB_GOAL_SEX={alt:{m:33,f:25}, hdl:{m:40,f:50}};
 /* For an analyte whose direction is 'flat', LAB_GOAL holds the top of the
    reference range and the bottom was nowhere, so anything below it read as a
    target not yet reached. A TSH of 2.1 is not a man failing to reach 4. */
-const LAB_LOW={tsh:0.4, cre:0.6, plt:150, ft4:0.8};
+const LAB_LOW={tsh:0.4, cre:0.6, plt:150, ft4:0.8,
+  urea:17, k:3.5, na:136, ca:8.6, alb:3.5, hb:13, wbc:4, ferr:30, ua:3.4};
 /* Where a value sits against its reference: 'high', 'low' or 'ok', and null
    when there is nothing to compare it to. */
 function labStatus(k,v){
@@ -5672,6 +5689,19 @@ const LAB_ALIAS={
   plt:['platelets','plt','טסיות','טרומבוציטים'],
   vitd:['vitamin d','25-oh vitamin d','25 oh d','ויטמין d','ויטמין די'],
   b12:['vitamin b12','b12','ב12','ויטמין b12'],
+  /* Israeli laboratories print these names in English even on a Hebrew
+     report, with the sample type in brackets and the ion symbol in front. */
+  nonhdl:['non-hdl cholesterol','non hdl cholesterol','non-hdl','כולסטרול non-hdl'],
+  urea:['urea','bun','אוריאה','חנקן שתנתי'],
+  egfr:['egfr','e-gfr','gfr','סינון כלייתי'],
+  k:['k+ potassium','potassium','k+','אשלגן'],
+  na:['na- sodium','na-sodium','sodium','na+','נתרן בדם'],
+  ca:['ca-calcium','calcium','ca++','סידן'],
+  alb:['albumin','אלבומין'],
+  hb:['hemoglobin','haemoglobin','hgb','המוגלובין'],
+  wbc:['wbc','white blood cells','לויקוציטים','כדוריות לבנות'],
+  ferr:['ferritin','פריטין'],
+  ua:['uric acid','חומצה אורית'],
 };
 /* A number on the same line as a name, and the first one, because the lines
    that follow it are the reference range. */
@@ -5691,12 +5721,25 @@ function labLineNums(line,k){
     .replace(/-?\d+(?:[.,]\d+)?\s*[-–—]\s*-?\d+(?:[.,]\d+)?/g,' ')
     .replace(/(?:עד|מעל|מתחת ל|פחות מ|יותר מ|טווח|ref(?:erence)?|normal|[<>≤≥])\s*-?\d+(?:[.,]\d+)?/gi,' ')
     .replace(/\(\s*\)/g,' ');
+  /* Many printouts draw the reference range as a dotted rule between its two
+     bounds, and a text recogniser turns those dots into letters while leaving
+     the two bounds as loose numbers ahead of the result. Taking the first
+     number then stores a reference bound as the reading. What is reliable in
+     that layout is the unit: the result is the number printed immediately
+     before mg/dl. The unit match is loose because recognisers mangle it
+     slightly, and a dotted rule that became letters cannot imitate it. */
+  const byUnit=rest.match(/(-?\d+(?:[.,]\d+)?)\s*(?:mg\s*\/\s*d[lL1|]|mmol\s*\/\s*[lL1|]|mEq\s*\/\s*[lL1|]|g\s*\/\s*d[lL1|]|[mμu]?IU\s*\/\s*[mL]|[nµu]g\s*\/\s*[mdL]|ng\s*\/\s*d[lL1|]|U\s*\/\s*[lL1|]|%)/i);
+  if(byUnit){ const v=+byUnit[1].replace(',','.'); if(isFinite(v)) return [v]; }
   return (rest.match(/-?\d+(?:[.,]\d+)?/g)||[])
     .map(n=>+n.replace(',','.')).filter(v=>isFinite(v));
 }
 /* Which analyte a line is about, or null. */
 function labLineKey(line){
   const low=line.toLowerCase();
+  /* Non-HDL cholesterol is its own test and is not HDL. Without this line it
+     matched hdl, where a high non-HDL reads as a reassuringly high HDL and
+     can overwrite the real one. */
+  if(/non[\s-]*hdl/.test(low)) return 'nonhdl';
   const specific=/\b(ldl|hdl)\b|כולסטרול\s*(ldl|hdl)|(ldl|hdl)\s*כולסטרול/.test(low);
   for(const k in LAB_ALIAS){
     if(k==='chol' && specific) continue;
