@@ -205,6 +205,14 @@ header{display:flex;align-items:flex-start;justify-content:space-between;padding
 .let-h{font-size:12px;font-weight:700;color:var(--ink-1);margin:24px 0 12px;
   padding-bottom:8px;border-bottom:1px solid var(--z2-line);letter-spacing:.01em}
 .letter .let-h:first-child{margin-top:8px}
+/* The test bar. Quieter than anything it sits under, because it is
+   scaffolding and not part of the app he is judging, but still at the 44px
+   every other target uses. */
+.devbar{display:flex;gap:6px;padding:6px 14px 2px}
+.dev-b{flex:1;min-height:44px;padding:0 8px;font-size:12.5px;font-weight:600;
+  color:var(--ink-2);background:var(--z2-bg2);border:1px dashed var(--z2-line);
+  border-radius:10px;cursor:pointer}
+.dev-b[disabled]{color:var(--ink-3);opacity:.5;cursor:not-allowed}
 /* A checkbox and its label on one line, both of them the target, at the
    44px the rest of the app uses. */
 .row-chk{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;
@@ -331,7 +339,10 @@ input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px soli
 .alert .acts{display:flex;gap:8px}
 .alert .acts a,.alert .acts button{flex:1;height:46px;display:grid;place-items:center;
   border-radius:var(--r-s);background:var(--red);color:var(--white);font-weight:600;font-size:14.5px;text-decoration:none}
-.toast{position:fixed;bottom:124px;left:16px;right:16px;max-width:398px;margin:0 auto;background:var(--ink);
+/* Above the dock, whatever the dock currently holds. --dock-h is measured
+   after each render rather than guessed at, because the dock grows when the
+   test bar is on and the toast was covering it. */
+.toast{position:fixed;bottom:calc(var(--dock-h,124px) + 12px);left:16px;right:16px;max-width:398px;margin:0 auto;background:var(--ink);
   color:var(--bg);padding:12px 16px;border-radius:var(--r-s);display:flex;align-items:center;
   justify-content:space-between;gap:12px;z-index:60;font-size:14px;transform:translateY(24px);
   opacity:0;pointer-events:none;transition:transform .25s,opacity .25s}
@@ -434,6 +445,7 @@ svg.ch text.he{direction:rtl}
 </main>
 
 <footer class="dock">
+  <div id="devBar"></div>
   <div id="dockVoice" style="min-height:50px"></div>
   <nav class="tabs">
     <button class="nv on" data-v="today">היום</button>
@@ -2615,7 +2627,48 @@ function lastMetric(k){
 /* ---------- views ---------- */
 let view='today', weekOff=0, monthOff=0;
 
+/* ---------------------------------------------------------------------------
+   Test mode.
+
+   Most of this app is its setup, so the only way to judge that part is to walk
+   it again and again, and there was no way back to the start short of the
+   reset band buried in the medical file. And while using it, a thought about
+   what is wrong arrives in the middle of a screen and is gone by the evening.
+
+   Both are the same need, so they are one bar: restart, and a note. The notes
+   collect locally with the time and the screen they were written on, and go
+   out in one batch when he chooses. Nothing leaves the phone by itself.
+
+   It is on while the app is being tried and switched off in settings later.
+   --------------------------------------------------------------------------- */
+const VIEW_HE={today:'היום', visit:'פגישה', history:'תיק'};
+function devOn(){ return !(S.dev && S.dev.off); }
+function devNotes(){ S.dev=S.dev||{}; S.dev.notes=S.dev.notes||[]; return S.dev.notes; }
+function dockHeight(){
+  const d=document.querySelector('.dock');
+  if(d) document.documentElement.style.setProperty('--dock-h', d.offsetHeight+'px');
+}
+function devBar(){
+  const el=document.getElementById('devBar'); if(!el) return;
+  if(!devOn()){ el.innerHTML=''; return; }
+  const n=devNotes().length;
+  el.innerHTML=`<div class="devbar">
+    <button class="dev-b" data-act="devNote">רשום הערה${n?` · ${n}`:''}</button>
+    <button class="dev-b" data-act="devNotes" ${n?'':'disabled'}>שלח הכל</button>
+    <button class="dev-b" data-act="devRestart">התחל מחדש</button>
+  </div>`;
+  dockHeight();
+}
+/* One line per note, in the order written, so a batch can be pasted into a
+   conversation and read without unpacking anything. */
+function devNotesText(){
+  const bandHe=k=>((typeof FILE_BANDS!=='undefined'&&(FILE_BANDS.find(b=>b[0]===k)||[])[1])||k);
+  return devNotes().map(x=>`[${x.at}] ${VIEW_HE[x.view]||x.view}${x.band?' / '+bandHe(x.band):''}: ${x.t}`).join('\n');
+}
+
 function render(){
+  /* after the body, so the note knows which screen it was written on */
+  setTimeout(()=>{ devBar(); dockHeight(); },0);
   const d=today(), x=day(d), now=new Date();
   $('#hdDate').textContent=(view==='today'?HE_D[now.getDay()]+', '+now.getDate()+' ב'+HE_M[now.getMonth()]:
     view==='week'?'סקירה שבועית':view==='month'?'סקירה חודשית':
@@ -6206,6 +6259,11 @@ function sheetSettings(focus){
    <div class="lbl">שעת יקיצה רגילה</div><input type="time" id="sW" value="${S.profile.wakeDefault}">
    <div class="lbl">מה אני רוצה מהתוכנית</div><textarea id="sG">${S.goalsText}</textarea>
 
+   <div class="sec" style="margin-top:20px">מצב בדיקה</div>
+   <label class="row-chk"><input type="checkbox" id="sDev" ${devOn()?'checked':''}>
+     <span>פס הבדיקה למטה: הערות והתחלה מחדש</span></label>
+   <div class="hint" style="margin-top:0">שימושי בשבועות הראשונים. אפשר לכבות כשזה כבר לא נחוץ.</div>
+
    <div class="sec" style="margin-top:20px">הפרטים הרפואיים</div>
    <div class="hint" style="margin-top:0">שנת לידה, גובה, מין, אבחנות, מאכלים שלא נכנסים לתפריט ומספר הקרדיולוג נשאלים בפגישת ההיכרות, ושם גם משנים אותם.</div>
    <button class="btn btn-soft" data-act="inReopen" style="width:100%">פגישת ההיכרות (${intakeAnswered()} מתוך ${intakeTotal()})</button>
@@ -7625,6 +7683,68 @@ async function act(ds,el){
     case 'targets': sheetTargets(); break;
     case 'saveTargets': ANALYTES.forEach(a=>{const e=$('#T_'+a.k); S.targets[a.k]=e&&e.value?+e.value:undefined;});
       closeSheet(); save(); render(); toast('היעדים נשמרו'); break;
+    case 'devNote':{
+      /* Opens already focused: a thought that needs two taps to start writing
+         is a thought that does not get written. */
+      openSheet(`<h3>הערה</h3>
+        <div class="sub">נשמרת אצלך עם השעה והמסך. נשלחת רק כשתבחר</div>
+        <textarea id="dvN" style="min-height:120px" placeholder="מה לא עובד, מה חסר, מה מעצבן"></textarea>
+        <div class="btns" style="margin-top:12px">
+          <button class="btn btn-slate" data-act="closeSheet" style="flex:1">ביטול</button>
+          <button class="btn btn-sage" data-act="devNoteSave" style="flex:1">שמור</button></div>`,'devnote');
+      setTimeout(()=>{ const t=$('#dvN'); if(t) t.focus(); },60);
+      break;}
+    case 'devNoteSave':{
+      const t=($('#dvN')&&$('#dvN').value||'').trim();
+      if(!t){ closeSheet(); break; }
+      devNotes().push({t, at:new Date().toTimeString().slice(0,5), d:today(),
+                       view, band:(view==='history'?fileBand:'')});
+      save(); closeSheet(); devBar(); toast('נרשמה');
+      break;}
+    case 'devNotes':{
+      const t=devNotesText(); if(!t){ toast('אין הערות'); break; }
+      openSheet(`<h3>${heCount(devNotes().length,'הערה אחת','הערות')}</h3>
+        <div class="sub">העתק ושלח, או מחק אחרי ששלחת</div>
+        <textarea id="dvAll" style="min-height:260px" readonly>${esc(t)}</textarea>
+        <div class="btns" style="margin-top:12px">
+          <button class="btn btn-sage" data-act="devCopy" style="flex:1">העתק הכל</button></div>
+        <div class="btns" style="margin-top:8px">
+          <button class="btn btn-wipe" data-act="devClear" style="flex:1">מחק את כולן</button></div>`,'devnotes');
+      break;}
+    case 'devCopy':{
+      const t=devNotesText();
+      (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject())
+        .then(()=>toast('הועתק. אפשר להדביק בשיחה'))
+        .catch(()=>{ const a=$('#dvAll'); if(a){ a.removeAttribute('readonly'); a.select(); }
+          toast('סמן והעתק ידנית'); });
+      break;}
+    case 'devClear':{
+      const keep=devNotes().slice();
+      S.dev.notes=[]; save(); closeSheet(); devBar(); render();
+      toast(`${keep.length} נמחקו`, ()=>{ S.dev.notes=keep; save(); devBar(); render(); });
+      break;}
+    case 'devRestart':{
+      /* Most of the app is its setup, so this is the action he needs most
+         while judging it. It is the full wipe, which is not reversible, so it
+         still asks once. */
+      openSheet(`<h3>להתחיל מחדש?</h3>
+        <div class="sub">הכל נמחק והאפליקציה נפתחת כמו בפעם הראשונה. ההערות שרשמת יישמרו</div>
+        <div class="btns" style="margin-top:16px">
+          <button class="btn btn-slate" data-act="closeSheet" style="flex:1">ביטול</button>
+          <button class="btn btn-wipe" data-act="devRestartDo" style="flex:1">התחל מחדש</button></div>`,'devrestart');
+      break;}
+    case 'devRestartDo':{
+      /* The notes survive a restart on purpose: they are observations about
+         the app, not data about him, and losing them to the thing they
+         describe would be perverse. */
+      const notes=devNotes().slice(), off=!!(S.dev&&S.dev.off);
+      try{ for(const id of Object.keys(SHOTS||{})) await docDel(id); }catch(e){}
+      try{ for(const l of (S.labs||[])) if(l.doc) await docDel(l.doc); }catch(e){}
+      try{ await syncVisitReminder(); }catch(e){}
+      try{ localStorage.setItem(KEY, JSON.stringify(Object.assign({}, DEFAULT,
+            {dev:{notes, off}}))); }catch(e){}
+      location.reload();
+      break;}
     case 'resetAsk':{
       /* Naming what goes and what stays, with the count, and asking a second
          time. A reset is the one action here that cannot be undone. */
@@ -7673,6 +7793,7 @@ async function act(ds,el){
       S.plan.ldlTarget=S.targets.ldl;       // kept in step for anything still reading it
       save(); render(); toast('היעד נשמר'); break;}
     case 'saveSettings':{
+      {const d=$('#sDev'); if(d){ S.dev=S.dev||{}; S.dev.off=!d.checked; } }
       const errs=[];
       [['birthYear','#sB'],['height','#sH']].forEach(([k,sel])=>{
         const e=$(sel); const bad=e?checkNum(k,e.value):null; if(bad) errs.push(bad); });
