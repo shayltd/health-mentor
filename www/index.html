@@ -179,17 +179,14 @@ header{display:flex;align-items:flex-start;justify-content:space-between;padding
 .pill-icon.rec{background:var(--red);color:var(--white);animation:pulse 1.1s infinite}
 @keyframes pulse{50%{opacity:.55}}
 .tabs{display:grid;grid-template-columns:repeat(3,1fr);padding-top:2px}
-/* the file has six bands, more than a fixed grid can hold on a phone */
 .tab{flex:0 0 auto;min-height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--line);
   background:var(--surface);color:var(--ink-2);font:600 13px/1 inherit;font-family:inherit;cursor:pointer}
 .tab.on{background:var(--z1-ink);border-color:var(--z1-ink);color:var(--white)}
-/* Six of them do not fit a phone, so the row scrolls and says so with a fade
-   at the edge the rest is hidden behind. */
-.tabs.scroll{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none;
-  -webkit-overflow-scrolling:touch;
-  mask-image:linear-gradient(to left,var(--mask-on) calc(100% - 24px),transparent 100%)}
-.tabs.scroll::-webkit-scrollbar{display:none}
-.tabs.scroll .tab{flex:0 0 auto;padding-inline:16px;white-space:nowrap}
+/* These wrap rather than scroll. Scrolling kept five of the nine bands
+   off-screen, and a band he never saw is a feature he reported as missing.
+   Wrapping costs two rows of height and shows the whole file at once. */
+.tabs.scroll{display:flex;flex-wrap:wrap;gap:6px;padding-bottom:4px}
+.tabs.scroll .tab{flex:0 0 auto;padding-inline:13px;white-space:nowrap;min-height:38px;font-size:12.5px}
 .sum>summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;padding:2px}
 .sum>summary::-webkit-details-marker{display:none}
 .sum-k{font-size:14px;font-weight:700;color:var(--ink);flex:1}
@@ -2290,6 +2287,288 @@ function chRHR(rows,h=150){
    <text x="${L}" y="${h-5}" text-anchor="start" font-size="10.5" fill="var(--ink-3)">${heShort(rows[rows.length-1].d)}</text>
   </svg>`;
 }
+/* ===================================================================
+   THE MEASUREMENTS SCREEN
+   Everything the watch and the scale record, drawn. Until now the only
+   measure with a chart was the resting pulse; sleep, steps, weight, body
+   fat, variability, oxygen and blood pressure were collected and then
+   shown nowhere, which is why he said the app has no screen for his
+   measurements. It had the data and no picture of it.
+
+   Three rules run through every panel here.
+   Time runs oldest on the RIGHT to newest on the LEFT, because the page is
+   Hebrew and that is the direction it is read in.
+   The form follows the measure rather than a house default: a state that
+   exists continuously gets a line, a quantity accumulated over a day gets a
+   column standing on zero, a reading taken now and then gets a dot and no
+   line through the gap between readings.
+   A measure with nothing in it says so instead of disappearing, because an
+   empty panel is the thing most likely to make him go and connect the watch.
+   =================================================================== */
+
+/* One hue per family, two shades where a family has two members. These are
+   NOT a categorical palette: no two of them ever appear in one chart as
+   categories to be told apart, so each panel is a single-series chart that
+   happens to be coloured by subject. The status colours are not in this list
+   and never will be; they mean a state, and a state is not a category. */
+const CH_C={
+  pulse:'#33495B', pulse2:'#7D96A8',     // heart: resting rate, variability
+  sleep:'#5A5A78',
+  steps:'#B4674A',                        // the movement zone's own hue
+  body:'#44665F', body2:'#6E8F88',        // weight and the fat that is part of it
+  press:'#33495B', press2:'#7D96A8'       // pressure belongs to the heart
+};
+const MET_RANGES=[[7,'שבוע'],[30,'חודש'],[90,'3 חודשים']];
+let metRange=30;
+
+function metSeries(k,ds){ return ds.map(d=>({d,v:S.days[d]?.metrics?.[k]??null})); }
+/* How many of a series actually carry a number. Below two there is no shape
+   to draw, whatever the form. */
+function metN(rows){ return rows.filter(r=>r.v!=null).length; }
+
+/* The frame every panel shares: value scale down the right edge, because the
+   page is read from the right, and the two end dates under the plot. */
+function chFrame(rows,h,yMin,yMax,ticks,body,label){
+  const L=12,R=40,T=12,B=20, pw=CW-L-R, ph=h-T-B;
+  const Y=v=>T+ph-((v-yMin)/(yMax-yMin))*ph;
+  const g=ticks.map(v=>
+    `<line x1="${L}" x2="${CW-R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="var(--line)" stroke-width="1"/>
+     <text x="${CW-R+6}" y="${(Y(v)+4).toFixed(1)}" text-anchor="start" font-size="10.5" fill="var(--ink-3)">${tickTxt(v)}</text>`).join('');
+  return `<svg class="ch" viewBox="0 0 ${CW} ${h}" role="img" aria-label="${label}">${g}${body}
+    <text x="${CW-R}" y="${h-4}" text-anchor="end" font-size="10" fill="var(--ink-3)">${heShort(rows[0].d)}</text>
+    <text x="${L}" y="${h-4}" text-anchor="start" font-size="10" fill="var(--ink-3)">${heShort(rows[rows.length-1].d)}</text></svg>`;
+}
+function chGeom(rows,h){
+  const L=12,R=40,T=12,B=20, pw=CW-L-R, ph=h-T-B;
+  const n=Math.max(1,rows.length-1);
+  return {L,R,T,B,pw,ph, X:i=>L+pw-(i/n)*pw};
+}
+/* An axis of rounded numbers, and the range widened to meet them. The span
+   decides the step, so hours come out in halves and steps in thousands. */
+function niceAxis(lo,hi,zero){
+  if(zero) lo=0;
+  if(!(hi>lo)) hi=lo+1;
+  const raw=(hi-lo)/2;
+  const mag=Math.pow(10,Math.floor(Math.log10(raw)));
+  const step=[1,2,2.5,5,10].map(m=>m*mag).find(v=>v>=raw-1e-9)||10*mag;
+  const min=zero?0:Math.floor(lo/step)*step, max=Math.ceil(hi/step)*step;
+  const ticks=[]; for(let v=min;v<=max+1e-9;v+=step) ticks.push(+v.toFixed(4));
+  return {min,max,ticks};
+}
+function tickTxt(v){ return Math.abs(v)>=1000?(v/1000)+'k':String(+(+v).toFixed(1)); }
+
+/* A state that exists at every moment, sampled daily: a line, broken wherever
+   a day was not measured, because drawing through a gap invents it. */
+function chLineM(rows,h,col,opt){
+  opt=opt||{};
+  const pts=rows.filter(r=>r.v!=null);
+  if(pts.length<2) return emptyChart(h);
+  const vs=pts.map(p=>p.v);
+  const ax=niceAxis(Math.min(...vs),Math.max(...vs),opt.zero);
+  const yMin=ax.min, yMax=ax.max;
+  const {L,R,T,ph,pw,X}=chGeom(rows,h);
+  const Y=v=>T+ph-((v-yMin)/(yMax-yMin))*ph;
+  /* How many days the line may step over. One for a daily reading; a fortnight
+     for a weighing, because the weight existed on the days in between. */
+  const gap=opt.maxGap||1;
+  let path='', prev=null;
+  pts.forEach(p=>{
+    const i=rows.indexOf(p);
+    path+=(prev!=null&&(i-prev)<=gap?'L':'M')+X(i).toFixed(1)+' '+Y(p.v).toFixed(1);
+    prev=i;
+  });
+  const dots=pts.map(p=>`<circle cx="${X(rows.indexOf(p)).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="${pts.length>45?2:3}" fill="${col}"/>`).join('');
+  const body=`<path d="${path}" fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>${dots}`;
+  return chFrame(rows,h,yMin,yMax,ax.ticks,body,opt.label||'');
+}
+
+/* A quantity gathered over a day. It stands on zero because half a night of
+   sleep is half the column, and a column that floats says nothing true. */
+function chColM(rows,h,col,opt){
+  opt=opt||{};
+  const pts=rows.filter(r=>r.v!=null);
+  if(!pts.length) return emptyChart(h);
+  const hi=Math.max(...pts.map(p=>p.v), opt.target||0);
+  const ax=niceAxis(0,hi*1.06,true);
+  const yMin=ax.min, yMax=ax.max;
+  const {L,R,T,ph,pw,X}=chGeom(rows,h);
+  const Y=v=>T+ph-((v-yMin)/(yMax-yMin))*ph;
+  /* Columns keep a third of their pitch as air. Without it thirty days of
+     sleep read as one filled rectangle and the nights disappear into it. */
+  const pitch=pw/Math.max(1,rows.length);
+  const bw=Math.max(2,Math.min(13,pitch*0.66));
+  const bars=rows.map((r,i)=>{
+    if(r.v==null) return '';
+    /* A count cannot be negative, but an import can carry one, and a negative
+       height is not a chart, it is an invalid element the browser refuses. */
+    const y=Math.min(T+ph,Math.max(T,Y(r.v))), x=X(i)-bw/2;
+    const hgt=T+ph-y; if(hgt<=0) return '';
+    const rad=Math.min(4,bw/2,hgt/2);
+    return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${hgt.toFixed(1)}" rx="${rad}" fill="${col}" opacity=".9"/>`;
+  }).join('');
+  let tl='';
+  if(opt.target!=null&&opt.target<=yMax){
+    tl=`<line x1="${L}" x2="${CW-R}" y1="${Y(opt.target).toFixed(1)}" y2="${Y(opt.target).toFixed(1)}"
+        stroke="${col}" stroke-width="1.4" stroke-dasharray="5 4" opacity=".75"/>
+      <text class="he" x="${CW-R-4}" y="${(Y(opt.target)-6).toFixed(1)}" text-anchor="end" font-size="10.5" fill="${col}">${opt.targetLbl||'יעד'}</text>`;
+  }
+  return chFrame(rows,h,yMin,yMax,ax.ticks,tl+bars,opt.label||'');
+}
+
+/* Readings taken now and then, sitting in a narrow band. A line between them
+   would turn the gap between two spot checks into a trend that was never
+   measured, so there is no line: a dot where there was a reading, and the
+   floor that matters drawn across. */
+function chSpotM(rows,h,col,opt){
+  opt=opt||{};
+  const pts=rows.filter(r=>r.v!=null);
+  if(!pts.length) return emptyChart(h);
+  const vs=pts.map(p=>p.v);
+  let lo=Math.min(...vs,opt.floor!=null?opt.floor:Infinity), hi=Math.max(...vs);
+  const ax=niceAxis(lo-Math.max(0.6,(hi-lo)*0.3),hi+Math.max(0.6,(hi-lo)*0.3));
+  const yMin=ax.min, yMax=ax.max;
+  const {L,R,T,ph,X}=chGeom(rows,h);
+  const Y=v=>T+ph-((v-yMin)/(yMax-yMin))*ph;
+  let fl='';
+  if(opt.floor!=null&&opt.floor>=yMin&&opt.floor<=yMax)
+    fl=`<line x1="${L}" x2="${CW-R}" y1="${Y(opt.floor).toFixed(1)}" y2="${Y(opt.floor).toFixed(1)}"
+       stroke="var(--st-flag)" stroke-width="1.3" stroke-dasharray="5 4"/>
+      <text class="he" x="${L}" y="${(Y(opt.floor)+13).toFixed(1)}" text-anchor="start" font-size="10.5" fill="var(--st-flag)">${opt.floorLbl||''}</text>`;
+  const dots=pts.map(p=>`<circle cx="${X(rows.indexOf(p)).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="4" fill="${col}" stroke="var(--surface)" stroke-width="2"/>`).join('');
+  return chFrame(rows,h,yMin,yMax,ax.ticks,fl+dots,opt.label||'');
+}
+
+/* Two numbers that are one reading. They are drawn as the span between them,
+   because the distance is the thing a pressure reading means, and they are
+   two shades of one hue because they are one subject rather than two. No line
+   runs between readings: a cuff used twice a fortnight is not a trend. */
+function chPressM(rows,h){
+  const pts=rows.filter(r=>r.v!=null&&r.v.s!=null&&r.v.d!=null);
+  if(!pts.length) return emptyChart(h);
+  const all=pts.flatMap(p=>[p.v.s,p.v.d]);
+  const ax=niceAxis(Math.min(...all)-10,Math.max(...all)+10);
+  const yMin=ax.min, yMax=ax.max;
+  const {L,R,T,ph,X}=chGeom(rows,h);
+  const Y=v=>T+ph-((v-yMin)/(yMax-yMin))*ph;
+  const body=pts.map(p=>{
+    const x=X(rows.indexOf(p)).toFixed(1);
+    return `<line x1="${x}" x2="${x}" y1="${Y(p.v.s).toFixed(1)}" y2="${Y(p.v.d).toFixed(1)}" stroke="${CH_C.press2}" stroke-width="2.5" stroke-linecap="round"/>
+      <circle cx="${x}" cy="${Y(p.v.s).toFixed(1)}" r="4" fill="${CH_C.press}" stroke="var(--surface)" stroke-width="1.5"/>
+      <circle cx="${x}" cy="${Y(p.v.d).toFixed(1)}" r="4" fill="${CH_C.press2}" stroke="var(--surface)" stroke-width="1.5"/>`;
+  }).join('');
+  const last=pts[pts.length-1], lx=X(rows.indexOf(last));
+  /* named at the marks rather than in a legend, so identity never rests on
+     colour alone */
+  const lbl=`<text class="he" x="${(lx+7).toFixed(1)}" y="${(Y(last.v.s)-6).toFixed(1)}" font-size="10.5" fill="${CH_C.press}">עליון</text>
+    <text class="he" x="${(lx+7).toFixed(1)}" y="${(Y(last.v.d)+14).toFixed(1)}" font-size="10.5" fill="var(--ink-3)">תחתון</text>`;
+  return chFrame(rows,h,yMin,yMax,ax.ticks,body+lbl,'לחץ דם');
+}
+
+/* A panel: the measure, its latest reading, and the picture. The number is
+   there because one glance often wants only the number; the picture is there
+   because a number alone never says whether it is moving. */
+function metPanel(title,rows,unit,chart,note){
+  const pts=rows.filter(r=>r.v!=null);
+  const last=pts[pts.length-1];
+  /* A measure with nothing in it keeps its panel, because a panel that
+     vanishes is a measure he will never think to go and connect. It shrinks
+     to one line, though: saying "no data" twice and leaving a hand's breadth
+     of empty chart under it makes the screen read as broken rather than as
+     waiting. */
+  if(!pts.length) return `<div class="zone z-measure" style="margin-bottom:8px;padding:13px 16px">
+    <div class="row" style="align-items:baseline">
+      <div class="z-head" style="margin:0;opacity:.72">${title}</div>
+      <div class="na-inline" style="font-size:13.5px">אין נתונים</div>
+    </div>
+    ${note?`<div class="hint" style="margin-top:4px">${note}</div>`:''}
+  </div>`;
+  const val=typeof last.v==='object'?last.v.s+'/'+last.v.d:last.v;
+  return `<div class="zone z-measure" style="margin-bottom:12px">
+    <div class="row" style="align-items:baseline">
+      <div class="z-head" style="margin:0">${title}</div>
+      <div class="v2" style="font-weight:700;font-size:16px">
+        <span class="ltr">${val}</span> <span style="font-weight:400;color:var(--ink-3);font-size:12.5px">${unit}</span></div>
+    </div>
+    <div style="margin-top:6px">${chart}</div>
+    ${note?`<div class="hint" style="margin-top:2px">${note}</div>`:''}
+  </div>`;
+}
+
+function vMetrics(){
+  const ds=daysBack(metRange,0);
+  const rhr=metSeries('rhr',ds), slp=metSeries('sleep',ds), stp=metSeries('steps',ds),
+        wt=metSeries('weight',ds), fat=metSeries('fat',ds), hrv=metSeries('hrv',ds),
+        spo2=metSeries('spo2',ds);
+  const press=ds.map(d=>{const m=S.days[d]?.metrics||{};
+    return {d, v:(m.sys!=null&&m.dia!=null)?{s:m.sys,d:m.dia}:null};});
+
+  let h=`<div class="tabs scroll" style="margin-bottom:12px">${MET_RANGES.map(([n,t])=>
+    `<button class="tab${metRange===n?' on':''}" data-act="metRange" data-n="${n}">${t}</button>`).join('')}</div>`;
+
+  /* The pulse keeps the chart it already had: it is the one measure with a
+     personal band and a clinician's ceiling on it, and that is worth more
+     than making every panel look the same. */
+  h+=metPanel('דופק מנוחה', rhr, 'פעימות', chRHR(rhr,150),
+    metN(rhr)>1?'הפס הוא הטווח האישי שלך. נקודה כהה היא יום מעליו.':'מגיע מהשעון דרך Health Connect.');
+  h+=metPanel('שינה', slp, 'שעות', chColM(slp,140,CH_C.sleep,{target:7,targetLbl:'7 שעות',label:'שעות שינה ללילה'}),
+    metN(slp)?'':'מגיעה מהשעון דרך Health Connect.');
+  h+=metPanel('צעדים', stp, 'ביום', chColM(stp,140,CH_C.steps,{target:6000,targetLbl:'6,000',label:'צעדים ליום'}),
+    metN(stp)?'':'מגיעים מהשעון או מהטלפון דרך Health Connect.');
+
+  /* Weight and the fat inside it are one subject in two shades, but they are
+     two scales, so they are two plots one above the other rather than one
+     plot with two axes. A second axis makes any two lines cross wherever the
+     scales happen to put them, and the crossing means nothing. */
+  h+= (!metN(wt)&&!metN(fat))
+    ? metPanel('הרכב הגוף', [], 'ק״ג', '', 'משקל מגיע ממשקל חכם או מהזנה ביד. אחוז שומן רק ממשקל שמודד אותו.')
+    : `<div class="zone z-measure" style="margin-bottom:12px">
+    <div class="row" style="align-items:baseline">
+      <div class="z-head" style="margin:0">הרכב הגוף</div>
+      <div class="v2" style="font-weight:700;font-size:16px">${
+        metN(wt)?`<span class="ltr">${wt.filter(r=>r.v!=null).pop().v}</span> <span style="font-weight:400;color:var(--ink-3);font-size:12.5px">ק״ג</span>`
+                :'<span class="na-inline">אין משקל</span>'}</div>
+    </div>
+    <div class="lbl" style="margin:8px 0 0;color:${CH_C.body}">משקל, ק״ג</div>
+    ${chLineM(wt,120,CH_C.body,{label:'משקל',maxGap:14})}
+    <div class="lbl" style="margin:10px 0 0;color:${CH_C.body2}">אחוז שומן</div>
+    ${chLineM(fat,110,CH_C.body2,{label:'אחוז שומן',maxGap:21})}
+  </div>`;
+
+  h+=metPanel('שונות הדופק', hrv, 'מילישניות', chLineM(hrv,130,CH_C.pulse2,{label:'שונות הדופק',maxGap:3}),
+    metN(hrv)?'':'לא עוברת דרך Health Connect. היא מגיעה רק מהייצוא של סמסונג הלת׳.');
+  h+=metPanel('חמצן בדם', spo2, '%', chSpotM(spo2,120,CH_C.pulse,{floor:95,floorLbl:'95%',label:'חמצן בדם'}),
+    metN(spo2)?'מדידות נקודתיות, בלי קו ביניהן.':'נמדד בשעון רק כשמבקשים, או בשינה אם הופעל.');
+  h+=metPanel('לחץ דם', press, 'ממ״כ', chPressM(press,130),
+    press.some(r=>r.v)?'כל מדידה היא הקו בין העליון לתחתון.':'ממד שלא נמדד בשעון. מגיע ממד לחץ דם ביתי שמסונכרן, או מהזנה ביד.');
+
+  /* Eating is not a measurement the watch takes, but it is the row he reads
+     next to the measurements, and it is already drawn in a form that fits:
+     four states a day, so four marks, and no scale at all. */
+  h+=`<div class="zone z-food" style="margin-bottom:12px"><div class="z-head">עמידה בעוגני האוכל</div><div class="inner">
+    <div class="legend"><span><i class="dot-ate"></i>אכלתי</span><span><i class="dot-chg"></i>שיניתי</span><span><i class="dot-skip"></i>דילגתי</span><span><i class="dot-none"></i>אין רישום</span></div>
+    ${chDots(seriesMeals(daysBack(Math.min(metRange,14),0)))}</div></div>`;
+
+  /* The decisions come after the pictures, not before them. He asked to look
+     at charts rather than read, so the reading is at the bottom for whoever
+     wants it. */
+  const rv=weeklyReview(today());
+  h+=`<section class="card z-food" style="margin-bottom:12px">
+    <div class="zone-tag">${ic('utensils')}מה התוכנית מחליטה השבוע</div>
+    ${rv.decisions.map((x,i)=>`
+      <div style="padding:12px 0;border-bottom:1px solid var(--z2-line)">
+        <div style="font-size:15.5px;font-weight:700;line-height:1.3">${x.title}</div>
+        <div class="anchor-sub" style="margin-top:4px">${x.why}</div>
+        ${x.act?`<button class="btn btn-sage" data-act="applyDec" data-i="${i}"
+           style="height:38px;margin-top:8px;padding:0 16px;font-size:13.5px">החל</button>`:''}
+      </div>`).join('')}
+  </section>`;
+
+  const ins=insights(daysBack(7,0));
+  if(ins.length) h+=`<div class="card"><div style="font-size:12.5px;font-weight:700;color:var(--ink-3);margin-bottom:4px">תובנות השבוע</div>
+    ${ins.map(i=>`<div class="insight"><div>${i}</div></div>`).join('')}</div>`;
+  return h;
+}
+
 /* ---------- פרק ----------
    The axis is the interval between two blood panels, because that is the only
    window in which eating and a lab value are causally connected. Upper floor:
@@ -2638,7 +2917,7 @@ function lastMetric(k){
 }
 
 /* ---------- views ---------- */
-let view='today', weekOff=0, monthOff=0;
+let view='today';
 
 /* ---------------------------------------------------------------------------
    Test mode.
@@ -3894,17 +4173,12 @@ function legacyBody(r){
 /* The third tab: everything the app holds about him in one place, because a
    plan you cannot audit is a plan you have to take on faith. */
 const FILE_BANDS=[['sum','סיכומים'],['labs','בדיקות דם'],['metrics','מדדים'],
-                  ['meds','תרופות'],['pro','אנשי מקצוע'],['plan','הנחיות פעילות'],
+                  ['meds','תרופות'],['pro','רופא ודיאטנית'],['plan','הנחיות פעילות'],
                   ['shots','תמונות ארוחות'],['out','ייצוא'],['reset','איפוס']];
 let fileBand='sum';
-/* Bring the tab you are on into view. Without this the strip keeps whatever
-   position it had and the active tab can sit outside the screen entirely. */
-function showBand(){
-  requestAnimationFrame(()=>{
-    const t=document.querySelector('.tab.on');
-    if(t&&t.scrollIntoView) try{ t.scrollIntoView({inline:'center',block:'nearest'}); }catch(e){}
-  });
-}
+/* The strip wraps now, so every band is already in view and there is nothing
+   to scroll to. Kept as a no-op because several call sites invoke it. */
+function showBand(){}
 function vFile(){
   let h=`<div class="tabs scroll" style="margin-bottom:12px">${FILE_BANDS.map(([k,n])=>
     `<button class="tab${fileBand===k?' on':''}" data-act="fileBand" data-k="${k}">${n}</button>`).join('')}</div>`;
@@ -3973,7 +4247,7 @@ function vFile(){
       :`<div class="card z-measure"><div class="empty">אין בדיקות דם.</div>
         <button class="btn btn-sage" data-act="addLab" style="width:100%;margin-top:12px">הזן בדיקה</button></div>`;
   }
-  if(fileBand==='metrics') h+=vWeek()+vMonth();
+  if(fileBand==='metrics') h+=vMetrics();
   /* What a real dietitian, cardiologist or trainer said. It used to be
      reachable only from the introductory appointment, which disappears once
      that appointment is finished: a summary from a visit six months from now
@@ -3982,8 +4256,8 @@ function vFile(){
     const src=[...((S.intake&&S.intake.sources)||[])].sort((a,b)=>(a.date||'')<(b.date||'')?1:-1);
     h+=`<div class="card z-measure" style="margin-bottom:10px">
       <div class="z-head">${ic('heart')}מה נאמר לך בפגישה אמיתית</div>
-      <div class="anchor-sub">ההנחיות שלהם גוברות על כל מה שהאפליקציה מחשבת לבד.</div>
-      <button class="btn btn-sage" data-act="inSources" style="width:100%;margin-top:12px">הוסף סיכום מפגישה</button>
+      <div class="anchor-sub">סיכום של ביקור אצל רופא, דיאטנית, קרדיולוג, פיזיותרפיסט או מאמן. ההנחיות שלהם גוברות על כל מה שהאפליקציה מחשבת לבד.</div>
+      <button class="btn btn-sage" data-act="inSources" style="width:100%;margin-top:12px">הוסף סיכום ביקור</button>
     </div>`;
     h+=src.length?src.map(x=>{
       const keys=Object.entries(x.rx||{}).filter(([k,v])=>v!=null&&v!==''&&!(Array.isArray(v)&&!v.length));
@@ -4461,6 +4735,21 @@ function chSteps(st){
     <div class="hint" style="margin-top:6px">${st.doneN} מתוך ${st.total} שלבים</div>`;
 }
 
+/* Entering what a real clinician said had one door, a band in the file, and
+   he reported the feature as missing. This is that same door, placed where
+   the question arises: at the top of an app visit, and beside the record. */
+function srcDoor(sub){
+  const n=((S.intake&&S.intake.sources)||[]).length;
+  return `<button class="card z-measure" data-act="inSources"
+    style="width:100%;text-align:start;display:block;border:1px dashed var(--z1-ink)">
+    <div class="row" style="align-items:center">
+      <div class="k" style="flex:1">היית אצל רופא, דיאטנית או מאמן?</div>
+      <span style="display:inline-flex;opacity:.6">${chev(17)}</span></div>
+    <div class="anchor-sub" style="margin-top:6px">${sub||
+      (n?`רשומים כאן ${n===1?'סיכום אחד':n+' סיכומים'}. מה שהם אמרו גובר על כל מה שאני מחשב.`
+        :'כתוב כאן מה אמרו לך. זה גובר על כל מה שאני מחשב לבד.')}</div>
+  </button>`;
+}
 function vVisit(){
   const v=visitState(), qs=visitQuestions(), rv=weeklyReview(today());
   const days=Math.max(1,Math.round((new Date(today())-new Date(v.from))/864e5));
@@ -4485,7 +4774,8 @@ function vVisit(){
         <button class="btn btn-sage" data-act="visitGo" style="flex:1">בוא נתחיל</button></div>
       <button class="btn btn-soft" data-act="visitAuto" style="width:100%;margin-top:8px">רק תגיד לי מה לעשות</button>
       <div class="hint">${qs.length} שאלות, בערך שלוש דקות. אפשר לצאת באמצע ולחזור.</div>
-    </div>`;
+    </div>
+    ${srcDoor()}`;
   }
 
   /* act two, one question to a screen */
@@ -4518,44 +4808,6 @@ function vVisit(){
 
 function vHistory(){ return vFile(); }
 
-function vWeek(){
-  const ds=daysBack(7,weekOff), rhr=seriesRHR(ds), sl=seriesSleep(ds);
-  const got=rhr.filter(r=>r.v!=null).map(r=>r.v);
-  const base=avg(got), out=got.filter(v=>base&&v>base+4).length;
-  let h=`<div class="pager"><button data-act="wk" data-v="1" aria-label="שבוע קודם" style="transform:scaleX(-1)">${chev(20)}</button>
-    <div class="t">${heShort(ds[0])} עד ${heShort(ds[6])}</div>
-    <button data-act="wk" data-v="-1" aria-label="שבוע הבא" ${weekOff===0?'style="opacity:.3"':''}>${chev(20)}</button></div>`;
-
-  if(weekOff===0){
-    const rv=weeklyReview(today());
-    h+=`<section class="card z-food" style="margin-bottom:16px">
-      <div class="zone-tag">${ic('utensils')}מה התוכנית מחליטה השבוע</div>
-      ${rv.decisions.map((x,i)=>`
-        <div style="padding:12px 0;border-bottom:1px solid var(--z2-line)">
-          <div style="font-size:15.5px;font-weight:700;line-height:1.3">${x.title}</div>
-          <div class="anchor-sub" style="margin-top:4px">${x.why}</div>
-          ${x.act?`<button class="btn btn-sage" data-act="applyDec" data-i="${i}"
-             style="height:38px;margin-top:8px;padding:0 16px;font-size:13.5px">החל</button>`:''}
-        </div>`).join('')}
-      <div class="hint">כל החלטה כאן נגזרה מהנתונים שלך בשבוע האחרון. אפשר להתווכח איתן, לכן כתוב מה הוליד כל אחת.</div>
-    </section>`;
-  }
-  h+=`<div class="zone z-measure"><div class="z-head">דופק מנוחה מול הטווח האישי</div>
-    <div class="inner">${chRHR(rhr)}
-    <div class="grid3" style="margin-top:8px">
-      <div class="stat"><div class="v">${base?round(base):'<span class="na-inline">אין</span>'}</div><div class="l">ממוצע</div></div>
-      <div class="stat"><div class="v">${got.length?out:'<span class="na-inline">אין</span>'}</div><div class="l">ימים מעל הטווח</div></div>
-      <div class="stat"><div class="v">${ds.reduce((a,d)=>a+(S.days[d]?.symptoms?.length||0),0)}</div><div class="l">תסמינים</div></div>
-    </div></div></div>`;
-  h+=`<div class="zone z-food"><div class="z-head">עמידה בעוגני האוכל</div><div class="inner">
-    <div class="legend"><span><i class="dot-ate"></i>אכלתי</span><span><i class="dot-chg"></i>שיניתי</span><span><i class="dot-skip"></i>דילגתי</span><span><i class="dot-none"></i>אין רישום</span></div>
-    ${chDots(seriesMeals(ds))}</div></div>`;
-
-  const ins=insights(ds);
-  h+=`<div class="card"><div style="font-size:12.5px;font-weight:700;color:var(--ink-3);margin-bottom:4px">תובנות השבוע</div>
-    ${ins.length?ins.map(i=>`<div class="insight"><div>${i}</div></div>`).join(''):'<div class="empty">צריך עוד כמה ימי נתונים כדי לזהות דפוס</div>'}</div>`;
-  return h;
-}
 function insights(ds){
   const out=[];
   const rhr=ds.map(d=>S.days[d]?.metrics?.rhr).filter(v=>v!=null);
@@ -4573,45 +4825,6 @@ function insights(ds){
   return out;
 }
 
-function vMonth(){
-  const ds=daysBack(30,monthOff), rhr=seriesRHR(ds);
-  const got=rhr.filter(r=>r.v!=null).map(r=>r.v);
-  const mealsOk=ds.filter(d=>{const m=S.days[d]?.meals||{};return Object.values(m).filter(v=>v==='ate').length>=2;}).length;
-  let h=`<div class="pager"><button data-act="mo" data-v="1" aria-label="חודש קודם" style="transform:scaleX(-1)">${chev(20)}</button>
-    <div class="t">${heShort(ds[0])} עד ${heShort(ds[29])}</div>
-    <button data-act="mo" data-v="-1" aria-label="חודש הבא" ${monthOff===0?'style="opacity:.3"':''}>${chev(20)}</button></div>`;
-  h+=`<div class="zone z-measure"><div class="z-head">דופק מנוחה · 30 יום</div><div class="inner">${chRHR(rhr,160)}
-    <div class="grid3" style="margin-top:8px">
-      <div class="stat"><div class="v">${got.length?round(avg(got)):'<span class="na-inline">אין</span>'}</div><div class="l">ממוצע חודשי</div></div>
-      <div class="stat"><div class="v">${got.length?Math.min(...got):'<span class="na-inline">אין</span>'}</div><div class="l">הנמוך ביותר</div></div>
-      <div class="stat"><div class="v">${got.length?Math.max(...got):'<span class="na-inline">אין</span>'}</div><div class="l">הגבוה ביותר</div></div>
-    </div></div></div>`;
-  h+=`<div class="grid2">
-    <div class="zone z-food" style="margin:0"><div class="z-head">אוכל ומים</div>
-      <div style="font-size:21px;font-weight:600">${mealsOk} מתוך 30</div>
-      <div style="font-size:12px;color:var(--green-deep);margin-top:4px">ימים עם לפחות 2 ארוחות</div></div>
-    <div class="zone z-move" style="margin:0"><div class="z-head">תנועה</div>
-      <div style="font-size:21px;font-weight:600">${S.directive.kind==='unset'?'—':S.directive.kind==='rest'?'מנוחה':ds.filter(d=>S.days[d]?.move==='done').length+' מתוך 30'}</div>
-      <div style="font-size:12px;color:var(--terra-deep);margin-top:4px">${S.directive.kind==='unset'?'אין הנחיה':S.directive.kind==='rest'?'לפי ההנחיה הפעילה':'ימים שבוצעו'}</div></div>
-  </div>`;
-
-  h+=`<div class="sec">בדיקות דם</div>`;
-  if(!S.labs.length){
-    h+=`<div class="card"><div class="empty">אין נתונים<br>העלה או הזן בדיקה כדי להתחיל לעקוב אחרי היעדים</div>
-      <div class="btns"><button class="btn btn-slate" data-act="addLab" style="flex:1">הזן בדיקת דם</button></div></div>`;
-  } else {
-    h+=`<div class="card" style="margin-bottom:8px">
-      <div class="ttl" style="font-size:15px;margin-bottom:4px">כל המדדים מול היעד שלהם</div>
-      <div class="hint" style="margin-top:0">ככל שהנקודה שמאלה יותר, רחוקה יותר מהיעד. הטבעת החיוורת היא הבדיקה הקודמת.</div>
-      ${chLabGrid()}</div>`;
-    h+=`<div class="btns"><button class="btn" data-act="addLab" style="flex:1">הזן בדיקה חדשה</button>
-      <button class="btn" data-act="targets" style="flex:1">הגדר יעדים</button></div>`;
-  }
-  const f4=fib4();
-  if(f4!=null) h+=`<div class="card" style="margin-top:8px"><div class="row"><div class="k">FIB-4</div><div class="v2" style="font-weight:600">${f4}</div></div>
-    <div class="hint">מחושב מגיל, AST, ALT וטסיות. מדד מעקב אחרי פיברוזיס בכבד, בלי בדיקה נוספת.</div></div>`;
-  return h;
-}
 function fib4(){
   if(!S.profile.birthYear) return null;
   const last=[...S.labs].sort((a,b)=>a.date<b.date?1:-1)[0]; if(!last) return null;
@@ -6805,15 +7018,47 @@ async function connScan(){
   if(H){
     try{ r.avail=await H.isAvailable(); }catch(e){ r.avail={available:false,reason:String(e&&e.message||e)}; }
     try{ const st=await H.checkAuthorization({read:READ_TYPES});
-      r.auth={granted:(st.readAuthorized||[]).length, asked:READ_TYPES.length}; }
+      r.auth={granted:(st.readAuthorized||[]).length, asked:READ_TYPES.length,
+              list:(st.readAuthorized||[])}; }
     catch(e){ r.auth=null; r.authErr=String(e&&e.message||e); }
   }
   CONN=r; return r;
 }
-/* Each step: where it stands, what it means, and the one thing to press. */
+/* Which of the read types the engine actually needs. Health Connect asks for
+   all sixteen, but ten of them are a bonus: a device with no blood-pressure
+   cuff and no VO2 estimate will never grant them and nothing here depends on
+   them. Demanding all sixteen was the reason this screen said the connection
+   was broken while data was arriving. */
+const CORE_TYPES = ['heartRate','restingHeartRate','sleep','steps','weight','bodyFat'];
+/* Which day records carry something only the watch writes. Weight is left out
+   on purpose: it can be typed by hand, so it is not evidence of a watch. */
+const WATCH_MARKS = {rhr:'דופק מנוחה', sleep:'שינה', steps:'צעדים', hrv:'שונות הדופק', spo2:'חמצן בדם'};
+/* What the record itself says, which is the only evidence that does not
+   depend on any device answering a question correctly. */
+function watchEvidence(){
+  const out={newest:null, days:0, kinds:[], fresh:null};
+  const keys=Object.keys(WATCH_MARKS);
+  const ds=Object.keys(S.days||{}).sort();
+  const seen=new Set();
+  ds.forEach(d=>{
+    const m=(S.days[d]||{}).metrics||{};
+    const hit=keys.filter(k=>m[k]!=null);
+    if(!hit.length) return;
+    out.days++;
+    if(!out.newest||d>out.newest) out.newest=d;
+    hit.forEach(k=>seen.add(k));
+  });
+  out.kinds=Array.from(seen).map(k=>WATCH_MARKS[k]);
+  if(out.newest) out.fresh=Math.floor((new Date(today())-new Date(out.newest))/864e5);
+  return out;
+}
+/* Each step: where it stands, what it means, and the one thing to press.
+   A step reports what is true, not what would be true if everything were
+   perfect, and a step that cannot be checked says so instead of failing. */
 function connSteps(){
   const c=CONN, sy=S.sync||{};
   const tot=sy.counts?Object.values(sy.counts).reduce((a,b)=>a+(b||0),0):null;
+  const ev=watchEvidence();
   const unknown={ok:null,note:'עוד לא נבדק'};
   if(!c) return [{n:'בדיקה',...unknown,act:null}];
 
@@ -6835,28 +7080,60 @@ function connSteps(){
                   :{m:'installHealthConnect',n:'התקן מחנות Play'}});
   if(!hcThere) return steps;
 
-  const a=c.auth;
-  steps.push(a&&a.granted>=a.asked
-    ? {n:'הרשאות קריאה', ok:true, note:`כל ${a.asked} הסוגים אושרו.`}
-    : {n:'הרשאות קריאה', ok:false,
-       note:a?`אושרו ${a.granted} מתוך ${a.asked}. חסרות הרשאות, ומה שלא אושר פשוט לא נקרא.`
-             :'לא הצלחתי לבדוק. אפשר לאשר ידנית במסך של Health Connect.',
-       act:{m:'openPermissions',n:'פתח את מסך ההרשאות'}, also:{a:'nativeAuth',n:'בקש מתוך האפליקציה'}});
-  if(!(a&&a.granted>=a.asked)) return steps;
+  /* Permissions. The question is whether the six the engine runs on were
+     granted, not whether all sixteen were. The other ten are listed as a
+     bonus when they are missing, because a missing bonus is not a fault. */
+  const a=c.auth, got=(a&&a.list)||[];
+  const coreMiss=CORE_TYPES.filter(t=>!got.includes(t));
+  const extraMiss=READ_TYPES.filter(t=>!CORE_TYPES.includes(t)&&!got.includes(t));
+  if(!a){
+    /* Unable to ask is not the same as denied, and saying "missing
+       permissions" when the check itself failed sent him to fix a screen
+       that was already correct. */
+    steps.push({n:'הרשאות קריאה', ok:ev.days?true:null,
+      note:ev.days?'לא הצלחתי לבדוק את ההרשאות, אבל נתונים מגיעים, אז הן בסדר.'
+                  :'לא הצלחתי לבדוק. אפשר לאשר ידנית במסך של Health Connect.',
+      act:{m:'openPermissions',n:'פתח את מסך ההרשאות'}, also:{a:'nativeAuth',n:'בקש מתוך האפליקציה'}});
+  } else if(!coreMiss.length){
+    steps.push({n:'הרשאות קריאה', ok:true,
+      note:extraMiss.length
+        ? `כל מה שהמנוע צריך אושר. ${extraMiss.length} סוגים נוספים לא אושרו, וזה בסדר: הם בונוס, ורובם בכלל לא קיימים במכשיר.`
+        : `כל ${READ_TYPES.length} הסוגים אושרו.`});
+  } else {
+    steps.push({n:'הרשאות קריאה', ok:false,
+      note:`חסרות הרשאות למה שהמנוע באמת צריך: ${coreMiss.join(', ')}. מה שלא אושר פשוט לא נקרא.`,
+      act:{m:'openPermissions',n:'פתח את מסך ההרשאות'}, also:{a:'nativeAuth',n:'בקש מתוך האפליקציה'}});
+  }
+  /* The chain used to stop here on a partial grant, which is why the screen
+     never got as far as saying that data was arriving. It carries on now:
+     what actually landed in the record is the better answer anyway. */
 
   const sam=c.info&&c.info.samsungHealth;
   steps.push(sam
-    ? {n:'סמסונג הלת\' מזינה את Health Connect', ok:tot===null?null:tot>0,
-       note:tot===null?'עוד לא משכנו, אז אי אפשר לדעת.'
+    ? {n:'סמסונג הלת\' מזינה את Health Connect', ok:ev.days?true:(tot===null?null:tot>0),
+       note:ev.days?'מגיעים נתונים.'
+            :tot===null?'עוד לא משכנו, אז אי אפשר לדעת.'
             :tot>0?'מגיעים נתונים.'
             :'ההרשאות בסדר אבל Health Connect ריק, כלומר סמסונג הלת\' לא מעלה אליו. בתוך סמסונג הלת\': הגדרות, Health Connect, להפעיל ולסמן דופק, שינה, צעדים ומשקל.',
-       act:tot===0?{m:'openSamsungHealth',n:'פתח את סמסונג הלת\''}:null}
+       act:(!ev.days&&tot===0)?{m:'openSamsungHealth',n:'פתח את סמסונג הלת\''}:null}
     : {n:'אפליקציית השעון', ok:false,
        note:'סמסונג הלת\' לא מותקנת. בלעדיה השעון לא כותב לשום מקום שאפשר לקרוא ממנו.'});
 
-  steps.push({n:'משיכה', ok:tot==null?null:tot>0, note:tot==null?'עוד לא משכנו.':tot>0
-    ? `בסנכרון האחרון: דופק ${sy.counts.hr}, שינה ${sy.counts.sleep}, צעדים ${sy.counts.steps}, משקל ${sy.counts.weight}.`
-    : 'עוד לא הגיע כלום.', also:{a:'nativeSync',n:'משוך עכשיו'}});
+  /* The last step is the only one that matters, so it reports the record
+     rather than the last call: how many days hold watch data, what kinds, and
+     how old the newest of it is. A sync that succeeded a minute ago and
+     brought nothing newer than last week is not a working connection. */
+  steps.push({n:'מה באמת הגיע',
+    ok: ev.days ? (ev.fresh<=2?true:false) : (tot==null?null:false),
+    note: !ev.days
+      ? (tot==null?'עוד לא משכנו.':'המשיכה רצה אבל שום מדידה לא נשמרה.')
+      : `${ev.days===1?'יום אחד':ev.days+' ימים'} עם נתוני שעון · ${ev.kinds.join(', ')}. `
+        + (ev.fresh===0?'העדכני ביותר הוא היום.'
+          :ev.fresh===1?'העדכני ביותר הוא אתמול.'
+          :ev.fresh<=2?`העדכני ביותר מלפני ${ev.fresh} ימים.`
+          :`העדכני ביותר מלפני ${ev.fresh} ימים, כלומר הזרימה נעצרה. כדאי למשוך שוב, ואם זה לא עוזר לפתוח את סמסונג הלת\' פעם אחת כדי שתעלה ל-Health Connect.`)
+        + (sy.last?` הסנכרון האחרון: ${sy.last}.`:''),
+    also:{a:'nativeSync',n:'משוך עכשיו'}});
   return steps;
 }
 function connView(){
@@ -7891,8 +8168,7 @@ async function act(ds,el){
       (navigator.clipboard?navigator.clipboard.writeText(t.value):Promise.reject())
         .then(()=>toast('הועתק')).catch(()=>{try{document.execCommand('copy');toast('הועתק');}catch(e){toast('סמן והעתק ידנית');}});
       break;}
-    case 'wk': weekOff=Math.max(0,weekOff+(+ds.v)); render(); break;
-    case 'mo': monthOff=Math.max(0,monthOff+(+ds.v)); render(); break;
+    case 'metRange': metRange=+ds.n; render(); window.scrollTo(0,0); break;
   }
 }
 
