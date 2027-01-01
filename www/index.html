@@ -1713,7 +1713,12 @@ function refuse(errs){
 
 function calib(){
   const haveLab=(S.labs||[]).length>0;
-  const haveWeight=medianMetric('weight',60)!=null;
+  /* Presence, not a median. medianMetric returns null below four readings,
+     which is correct for a trend and wrong as a question about whether any
+     weight exists at all: one weight entered was reported as none, and the
+     plan refused to build. bodyKg() has always used latestMetric, so the
+     engine could compute while the gate said it could not. */
+  const haveWeight=latestMetric('weight',60)!=null;
   const haveAge=!!(S.profile&&S.profile.birthYear&&S.profile.sex);
   const haveIntake=!!(S.intake&&S.intake.done);
   const miss=[];
@@ -3203,7 +3208,9 @@ function writeSummary(kind){
     });
   } else seen.push('אין בדיקת דם במערכת');
 
-  const w=medianMetric('weight',60);
+  /* The letter states the weight on record. Below four readings the median is
+     null, so the letter silently omitted a weight he had entered. */
+  const w=medianMetric('weight',60) ?? bodyKg();
   if(w!=null) seen.push(`משקל ${w} ק״ג`);
   const bp=lastMetric('sys'), bpd=lastMetric('dia');
   if(bp!=null) seen.push(`לחץ דם ${bp}/${bpd!=null?bpd:'?'}`);
@@ -7051,8 +7058,25 @@ async function act(ds,el){
       }
       const pr=parseLabText(d.text);
       if(!pr.keys.length){
-        say('קראתי את הקובץ אבל לא זיהיתי בו ערכים מוכרים. אפשר להדביק את הטבלה ידנית למטה.');
-        const ta=$('#lpIn'); if(ta && d.how!=='ocr' && d.how!=='scan') ta.value=d.text.slice(0,4000);
+        /* "I read the file but recognised no known values" was true and
+           useless: it gave him nothing to act on and hid the real cause. The
+           recogniser on the phone reads Latin script only, so a screenshot of
+           a Hebrew results table returns the digits and little else, and no
+           amount of widening the name table fixes that. Say which of the two
+           it is, and show what was actually read so a miss can be diagnosed
+           instead of guessed at. */
+        const img=(d.how==='ocr'||d.how==='scan');
+        const heb=(d.text.match(/[\u0590-\u05ff]/g)||[]).length;
+        const got=String(d.text||'').replace(/\s+/g,' ').trim();
+        say(img && heb<12
+          ? 'זיהוי הטקסט מתמונה קורא אותיות לטיניות בלבד, ולכן טבלה בעברית כמעט לא נקראת ממנה. עדיף PDF עם שכבת טקסט, או להדביק את הטבלה למטה.'
+          : 'קראתי את הקובץ אבל לא זיהיתי בו אף שם בדיקה שאני מכיר. מה שנקרא מופיע למטה, ואפשר לתקן או להדביק ידנית.');
+        const ta=$('#lpIn'); if(ta) ta.value=got.slice(0,4000);
+        const el=$('#lpOut');
+        if(el) el.innerHTML=`<div class="grp first">מה שנקרא מהקובץ</div>
+          <div class="hint">${got?`${got.length} תווים${heb?`, מתוכם ${heb} אותיות עבריות`:', בלי אף אות עברית'}.`:'לא נקרא טקסט כלל.'}</div>
+          <div class="inner" style="margin-top:8px;max-height:180px;overflow:auto">
+            <div class="ltr" style="font-size:11px;line-height:1.5;white-space:pre-wrap">${esc(got.slice(0,1200))||'(ריק)'}</div></div>`;
         return; }
       lpPending=Object.assign({},pr,{docId:d.docId});
       const from={pdf:'מהקובץ',scan:'מהסריקה',ocr:'מהצילום',text:'מהקובץ'}[d.how]||'מהקובץ';
@@ -7065,7 +7089,16 @@ async function act(ds,el){
       if(mp.layout==='columns' && mp.panels.length>1){ lpMulti=mp; lpShowMulti(mp); break; }
       const r=parseLabText(raw);
       const el=$('#lpOut'); if(!el) break;
-      if(!r.keys.length){ el.innerHTML='<div class="hint">לא זוהה אף ערך. אפשר להזין ידנית.</div>'; break; }
+      if(!r.keys.length){
+        /* Same as the file route: show what was read, and how much of it was
+           Hebrew, so a miss can be diagnosed rather than guessed at. */
+        const got=String(raw||'').replace(/\s+/g,' ').trim();
+        const heb=(raw.match(/[\u0590-\u05ff]/g)||[]).length;
+        el.innerHTML=`<div class="grp first">לא זוהה אף שם בדיקה</div>
+          <div class="hint">${got?`${got.length} תווים${heb?`, מתוכם ${heb} אותיות עבריות`:', בלי אף אות עברית'}. אם שמות הבדיקות נראים תקינים כאן, חסר לי השם הזה בטבלה ושווה לשלוח לי אותו.`:'לא הודבק טקסט.'}</div>
+          <div class="inner" style="margin-top:8px;max-height:180px;overflow:auto">
+            <div class="ltr" style="font-size:11px;line-height:1.5;white-space:pre-wrap">${esc(got.slice(0,1200))||'(ריק)'}</div></div>`;
+        break; }
       lpPending=r; lpShow(r); break;}
     case 'mpSave':{
       if(!lpMulti||!lpMulti.panels.length){ toast('אין מה לשמור'); break; }
