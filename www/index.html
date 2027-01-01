@@ -5621,6 +5621,221 @@ function shDate(v){
   const d=new Date(s); return isNaN(+d)?null:iso(d);
 }
 /* Reads one exported file. Returns how many day values it set. */
+/* ===================================================================
+   READING THE SAMSUNG EXPORT
+
+   What "Download personal data" actually hands over is a folder, usually
+   delivered as one archive, holding a large number of files named after the
+   data type in reverse domain form: com.samsung.shealth.tracker.heart_rate
+   and so on. Some are CSV and some are JSON, in the same export. Samsung
+   publishes no description of any of it; their own staff say on their forum
+   that no public data dictionary exists. So this reader is written to be
+   forgiving rather than exact, and to say what it found before it writes
+   anything.
+
+   He tried this and could not finish: the download produced many JSON files
+   and picking one was answered with "unrecognised file". That answer was
+   correct and useless. The reader took CSV only, and the file chooser was
+   limited to .csv, so the JSON half of his own export was unreadable by
+   construction.
+   =================================================================== */
+
+/* A ZIP reader, because the export arrives as an archive and asking him to
+   unpack forty files on a phone and feed them in one at a time is the reason
+   he gave up. No library: the archive format is a directory of entries, and
+   the browser already inflates. */
+async function shUnzip(buf){
+  const dv=new DataView(buf), u8=new Uint8Array(buf);
+  /* the end-of-central-directory record, found by scanning back for its
+     signature; it may be followed by a comment up to 64k */
+  let eo=-1;
+  for(let i=buf.byteLength-22;i>=Math.max(0,buf.byteLength-66000);i--){
+    if(dv.getUint32(i,true)===0x06054b50){ eo=i; break; } }
+  if(eo<0) throw new Error('not-zip');
+  const count=dv.getUint16(eo+10,true);
+  let p=dv.getUint32(eo+16,true);
+  const out=[];
+  for(let i=0;i<count && p+46<=buf.byteLength;i++){
+    if(dv.getUint32(p,true)!==0x02014b50) break;
+    const method=dv.getUint16(p+10,true);
+    const csize=dv.getUint32(p+20,true);
+    const nlen=dv.getUint16(p+28,true), elen=dv.getUint16(p+30,true), clen=dv.getUint16(p+32,true);
+    const lho=dv.getUint32(p+42,true);
+    const name=new TextDecoder().decode(u8.subarray(p+46,p+46+nlen));
+    p+=46+nlen+elen+clen;
+    if(/\/$/.test(name)) continue;                       // a directory entry
+    if(!/\.(csv|json|txt)$/i.test(name)) continue;        // images and the rest
+    if(dv.getUint32(lho,true)!==0x04034b50) continue;
+    const lnlen=dv.getUint16(lho+26,true), lelen=dv.getUint16(lho+28,true);
+    const start=lho+30+lnlen+lelen;
+    const raw=u8.subarray(start,start+csize);
+    out.push({name, method, raw});
+  }
+  /* inflate outside the walk, so one bad entry does not lose the rest */
+  const files=[];
+  for(const e of out){
+    try{
+      let bytes;
+      if(e.method===0) bytes=e.raw;
+      else if(e.method===8){
+        const ds=new DecompressionStream('deflate-raw');
+        const ab=await new Response(new Blob([e.raw]).stream().pipeThrough(ds)).arrayBuffer();
+        bytes=new Uint8Array(ab);
+      } else continue;                                    // a method we do not do
+      files.push({name:e.name.split('/').pop(), text:new TextDecoder('utf-8').decode(bytes)});
+    }catch(err){ /* a single unreadable entry is not a failed import */ }
+  }
+  return files;
+}
+
+/* Which of our keys Health Connect already carries. For those the live feed
+   wins and the export only fills gaps; for the rest the export is the sole
+   source and it writes. This is the difference between merging and
+   overwriting, and it is the whole reason the export is worth having. */
+const SH_HC_HAS=new Set(['rhr','sleep','steps','weight','fat','spo2','sys','dia','bmr','tdee','resp','vo2','temp']);
+
+/* Reading a file, of either kind, into a flat list of day values. Nothing is
+   written here: he sees what was found first. */
+function shCollect(txt,name){
+  const t=String(txt||'').trim();
+  if(!t) return {name,kind:null,vals:[],bad:0};
+  if(t[0]==='{'||t[0]==='[') return shCollectJSON(t,name);
+  return shCollectCSV(t,name);
+}
+
+function shCollectCSV(txt,name){
+  const vals=[]; let bad=0;
+  let rows=parseCSV(txt);
+  if(rows.length<2) return {name,kind:null,vals,bad};
+  if(rows[0].length<=2 && /^com\.samsung\.[a-z0-9_.]+$/i.test((rows[0][0]||'').trim())
+     && /^\d+$/.test((rows[0][1]||'0').trim())) rows=rows.slice(1);
+  const head=rows[0].map(shStrip);
+  const dateIdx=['start_time','day_time','create_time','update_time','date','time']
+    .map(k=>head.indexOf(k)).find(i=>i>=0);
+  if(dateIdx==null||dateIdx<0) return {name,kind:null,vals,bad};
+  const cols=head.map((h,i)=>({i,k:SHC[h]})).filter(x=>x.k);
+  if(!cols.length) return {name,kind:null,vals,bad};
+  const daily=head.indexOf('day_time')>=0;
+  for(let r=1;r<rows.length;r++){
+    const d=shDate(rows[r][dateIdx]); if(!d||d>today()) continue;
+    cols.forEach(c=>{
+      const raw=rows[r][c.i]; if(raw===''||raw==null) return;
+      const v=parseFloat(String(raw).replace(',','.')); if(!isFinite(v)||v<=0) return;
+      vals.push({d,k:c.k,v,daily});
+    });
+  }
+  return {name,kind:cols.map(c=>c.k)[0]||null,vals,bad};
+}
+
+/* The JSON half. There is no schema to follow, so this walks whatever it is
+   given looking for objects that carry both a time and something we know how
+   to name, and ignores everything else. A file of raw sensor traces simply
+   yields nothing, which is the right outcome. */
+function shCollectJSON(txt,name){
+  const vals=[]; let bad=0, obj;
+  try{ obj=JSON.parse(txt); }catch(e){
+    /* some of these files are one JSON object per line rather than one array */
+    const lines=String(txt).split('\n').map(z=>z.trim()).filter(z=>z&&(z[0]==='{'));
+    if(!lines.length) return {name,kind:null,vals,bad};
+    obj=lines.map(z=>{ try{ return JSON.parse(z); }catch(e2){ return null; } }).filter(Boolean);
+  }
+  const DATE_K=['start_time','day_time','create_time','update_time','date','time','start','timestamp'];
+  const seen=new Set();
+  let depth=0;
+  const walk=node=>{
+    if(node==null||depth>6) return;
+    if(Array.isArray(node)){ depth++; node.forEach(walk); depth--; return; }
+    if(typeof node!=='object') return;
+    const keys=Object.keys(node);
+    /* does this object look like a record: a time, and a value we can name */
+    let dk=null;
+    for(const k of keys){ if(DATE_K.includes(shStrip(k))){ dk=k; break; } }
+    const hits=keys.map(k=>({k, m:SHC[shStrip(k)]})).filter(x=>x.m && typeof node[x.k]!=='object');
+    if(dk && hits.length){
+      const d=shDate(node[dk]);
+      if(d && d<=today()){
+        hits.forEach(hh=>{
+          const v=parseFloat(String(node[hh.k]).replace(',','.'));
+          if(isFinite(v)&&v>0){ vals.push({d,k:hh.m,v,daily:shStrip(dk)==='day_time'}); seen.add(hh.m); }
+        });
+      }
+    }
+    depth++;
+    keys.forEach(k=>{ const c=node[k]; if(c&&typeof c==='object') walk(c); });
+    depth--;
+  };
+  walk(obj);
+  return {name,kind:Array.from(seen)[0]||null,vals,bad};
+}
+
+/* What the whole export amounts to, before a single value is written: which
+   measures, how many days, and between which two dates. */
+function shScan(files){
+  const per={};            // our key -> {n, days:Set}
+  let from=null, to=null, read=0, skipped=[];
+  files.forEach(f=>{
+    const r=shCollect(f.text,f.name);
+    if(!r.vals.length){ skipped.push(f.name); return; }
+    read++;
+    r.vals.forEach(x=>{
+      const p=per[x.k]=per[x.k]||{n:0,days:new Set(),vals:[]};
+      p.n++; p.days.add(x.d); p.vals.push(x);
+      if(!from||x.d<from) from=x.d;
+      if(!to||x.d>to) to=x.d;
+    });
+  });
+  return {per, from, to, read, files:files.length, skipped};
+}
+
+/* Writing, once he has seen what it is. Per day and per measure: the value is
+   averaged across the day, or the last of the day where averaging makes no
+   sense, exactly as the single-file reader did. What is new is that a measure
+   Health Connect also carries will not tread on a value already there. */
+function shApply(scan){
+  let wrote=0, kept=0, bad=0; const kinds=new Set();
+  Object.keys(scan.per).forEach(k=>{
+    const byDay={};
+    scan.per[k].vals.forEach(x=>{ const a=byDay[x.d]=byDay[x.d]||{sum:0,n:0,last:null,daily:x.daily};
+      a.sum+=x.v; a.n++; a.last=x.v; });
+    Object.keys(byDay).forEach(d=>{
+      const a=byDay[d], x=day(d);
+      let v = SH_POINT.has(k) ? a.last : (a.sum/a.n);
+      if(k==='steps') v = a.daily ? a.last : a.sum;
+      if(k==='sleep_min'){
+        let hrs=v/60;
+        if(hrs>48) hrs=v/60000;
+        if(hrs>48) hrs=v/3600;
+        if(hrs<=0||hrs>24){ bad++; return; }
+        if(x.metrics.sleep!=null){ kept++; return; }
+        x.metrics.sleep=+hrs.toFixed(1); wrote++; kinds.add('שינה'); return; }
+      if(k==='hr_mean'){
+        if(x.metrics.rhr==null && v>=30 && v<=120){ x.metrics.rhr=Math.round(v); wrote++; kinds.add('דופק'); }
+        else kept++;
+        return; }
+      const t=SH_TARGET[k]; if(!t) return;
+      if(checkNum(t,v)){ bad++; return; }
+      /* the live feed owns what the live feed carries */
+      if(SH_HC_HAS.has(k) && x.metrics[t]!=null){ kept++; return; }
+      x.metrics[t]=(k==='weight'||k==='fat'||k==='tbw'||k==='smm'||k==='ffm'||k==='fat_mass'||k==='muscle')
+        ? +v.toFixed(1) : Math.round(v);
+      wrote++; kinds.add(k);
+    });
+  });
+  if(wrote){ S.sync=S.sync||{}; S.sync.shLast=today(); save(); }
+  return {wrote, kept, bad, kinds:Array.from(kinds)};
+}
+
+/* Hebrew names for the preview, so it reads as a list of measures rather than
+   a list of column names. */
+const SH_HE={rhr:'דופק מנוחה', hr_mean:'דופק', hrv:'שונות הדופק', hrv_sdnn:'שונות הדופק SDNN',
+  stress:'מדד לחץ', spo2:'חמצן בדם', sleep_min:'שינה', sleep_eff:'יעילות שינה',
+  steps:'צעדים', weight:'משקל', fat:'אחוז שומן', fat_mass:'מסת שומן',
+  smm:'מסת שריר שלד', smm_pct:'אחוז שריר שלד', muscle:'מסת שריר', ffm:'מסה רזה',
+  ffm_pct:'אחוז מסה רזה', tbw:'מים בגוף', bmr:'מטבוליזם במנוחה', tdee:'קלוריות ביום',
+  kcal_active:'קלוריות בפעילות', temp:'חום גוף', skin_temp:'חום עור',
+  sys:'לחץ דם עליון', dia:'לחץ דם תחתון', resp:'קצב נשימה', vo2:'VO2max'};
+
+/* The single-file reader, kept because the paste box still uses it. */
 function importSamsungFile(txt){
   let bad=0;
   let rows=parseCSV(txt);
@@ -5695,18 +5910,58 @@ function importSamsungExport(txt){
   if(n) save();
   return {n, bad, files, kinds:Array.from(kinds)};
 }
+/* What he has to do on the phone, in the order he does it, because the part
+   that defeated him was the download and not the file. */
+let SH_SCAN=null;
 function sheetSamsung(){
-  openSheet(`<h3>ייבוא מהייצוא של סמסונג</h3>
-    <div class="sub">פעם אחת, כדי למלא את ההיסטוריה. בסמסונג הלת': My page, הגדרות, הורדת נתונים אישיים. הקבצים נוחתים ב-Downloads, בתיקייה Samsung Health.</div>
-    <div class="hint">אפשר להדביק כמה קבצים אחד אחרי השני. הקבצים שמחזיקים את מה ש-Health Connect לא מעביר הם אלה של HRV, סטרס והרכב הגוף.</div>
-    <input type="file" id="shF" accept=".csv,text/csv,text/plain" style="display:none">
+  SH_SCAN=null;
+  openSheet(`<h3>ייבוא מסמסונג הלת׳</h3>
+    <div class="sub">פעם אחת כדי למלא את ההיסטוריה, ואחר כך פעם בחודש. זה מביא את מה ש-Health Connect לא מעביר לעולם: שונות הדופק, מדד הלחץ והרכב הגוף.</div>
+
+    <div class="grp first">איך מוציאים את הקובץ</div>
+    <div class="stp-how">
+      <div>1. בסמסונג הלת׳: שלוש הנקודות למעלה, הגדרות, ואז הורדת נתונים אישיים.</div>
+      <div style="margin-top:8px">2. לאשר, ולהתחבר לחשבון סמסונג כשהוא מבקש. זה השלב שנתקע הכי הרבה.</div>
+      <div style="margin-top:8px">3. ההורדה באה בשני חלקים, והשני ארוך. להשאיר את המסך דולק ולא לצאת מהאפליקציה.</div>
+      <div style="margin-top:8px">4. הקבצים נוחתים ב: הקבצים שלי, Downloads, Samsung Health.</div>
+    </div>
+    <div class="hint">אם ההורדה נתקעת בחלק השני, אפשר לבקש את אותם נתונים דרך privacy.samsung.com ולקבל אותם משם.</div>
+
+    <div class="grp">מה לבחור כאן</div>
+    <div class="hint" style="margin-top:0">את כל התיקייה כקובץ ZIP אחד, וזה הכי פשוט. אם היא כבר פתוחה אצלך, אפשר גם קובץ בודד, CSV או JSON. אין צורך לבחור את הקובץ הנכון: אני קורא את כולם ומתעלם ממה שלא מוכר.</div>
+    <input type="file" id="shF" accept=".zip,.csv,.json,.txt,application/zip,text/csv,application/json,text/plain" style="display:none">
     <div class="btns" style="margin-bottom:4px">
-      <button class="btn btn-sage" data-act="shPick" style="flex:1">בחר קובץ מהייצוא</button></div>
-    <div class="hint" id="shFile">אפשר לבחור את קבצי ה-CSV אחד אחרי השני, או להדביק את תוכנם למטה.</div>
-    <textarea id="shPaste" style="min-height:200px;direction:ltr" placeholder="הדבק כאן את תוכן קובץ ה-CSV"></textarea>
-    <div class="btns" style="margin-top:12px">
-      <button class="btn btn-sage" data-act="shGo" style="flex:1">ייבא</button></div>
+      <button class="btn btn-sage" data-act="shPick" style="flex:1">בחר את הקובץ</button></div>
+    <div class="hint" id="shFile">שום דבר לא נשמר לפני שתראה מה נמצא.</div>
+    <div id="shPrev"></div>
+
+    <details class="card" style="margin-top:14px"><summary style="min-height:44px;display:flex;align-items:center;cursor:pointer;font-size:13.5px;font-weight:600;color:var(--ink-2)">להדביק תוכן של קובץ במקום</summary>
+      <textarea id="shPaste" style="min-height:160px;direction:ltr" placeholder="הדבק כאן את תוכן הקובץ"></textarea>
+      <div class="btns" style="margin-top:10px">
+        <button class="btn btn-soft" data-act="shGo" style="flex:1">קרא את מה שהדבקתי</button></div>
+    </details>
     <div class="hint" id="shOut"></div>`);
+}
+/* The preview. Not a file list: a list of measures, how many days each one
+   covers and between which dates, because that is what he is deciding about. */
+function shPreview(){
+  const sc=SH_SCAN;
+  if(!sc) return '';
+  const keys=Object.keys(sc.per).sort((a,b)=>sc.per[b].days.size-sc.per[a].days.size);
+  if(!keys.length) return `<div class="nodata" style="margin-top:12px">
+    <div class="nodata-k">לא נמצא שום מדד מוכר</div>
+    <div class="nodata-v">${sc.files===1?'נקרא קובץ אחד':'נקראו '+sc.files+' קבצים'}. יכול להיות שזה ייצוא של סוג אחר. אפשר לשלוח לי שם של קובץ אחד מהתיקייה ואוסיף אותו.</div></div>`;
+  return `<div class="card z-measure" style="margin-top:12px">
+    <div class="ttl" style="font-size:15px">מה נמצא</div>
+    <div class="hint" style="margin-top:2px">${sc.files===1
+      ? (sc.read?'הקובץ מכיל נתונים':'הקובץ לא מכיל נתונים')
+      : `${sc.read===1?'קובץ אחד':sc.read+' קבצים'} מתוך ${sc.files} הכילו נתונים`}, מ-${heFull(sc.from)} עד ${heFull(sc.to)}.</div>
+    ${keys.map(k=>`<div class="due-r"><div class="k">${SH_HE[k]||k}</div>
+      <div class="v2"><span class="ltr">${sc.per[k].days.size}</span> ימים</div></div>`).join('')}
+    <div class="hint" style="margin-top:10px">מה שכבר הגיע מהשעון יישאר כפי שהוא. הייבוא ממלא רק מה שחסר, חוץ מהמדדים שרק כאן יש אותם.</div>
+    <div class="btns" style="margin-top:12px">
+      <button class="btn btn-sage" data-act="shMerge" style="flex:1">מזג לתיק</button></div>
+  </div>`;
 }
 
 /* ===================================================================
@@ -6274,7 +6529,12 @@ async function readDoc(file, onStep){
   catch(e){ out.why='לא הצלחתי לקרוא את הקובץ.'; return out; }
   const name=file.name||'', type=file.type||'';
   const isPdf=/pdf$/i.test(type)||/\.pdf$/i.test(name);
-  const isText=/^text\//i.test(type)||/\.(csv|txt|tsv)$/i.test(name);
+  /* JSON was missing here, and a .json file reports its type as
+     application/json rather than text/anything, so it fell through to the
+     photo reader and came back "reading photos is only available in the
+     installed app". That is the answer he got when he picked a file out of
+     his own Samsung export, which is mostly JSON. */
+  const isText=/^text\//i.test(type)||/json$/i.test(type)||/\.(csv|txt|tsv|json|ndjson|log)$/i.test(name);
   /* the original is kept whatever happens next, so a value read wrong can be
      checked against the page it came from */
   const id='d'+Date.now();
@@ -7703,16 +7963,40 @@ async function act(ds,el){
     }); break;
     case 'shPick': pickDoc('shF', async file=>{
       const say=h=>{ const e=$('#shFile'); if(e) e.innerHTML=h; };
-      say('קורא את הקובץ...');
-      const d=await readDoc(file, say);
-      if(!d.text){ say(d.why||'לא הצלחתי לקרוא את הקובץ.'); return; }
-      const r=importSamsungExport(d.text);
-      say(r.n ? `נקלטו <span class="ltr">${r.n}</span> ערכים מ-${file.name}.`
-               +(r.bad?` <span class="ltr">${r.bad}</span> נדחו כי הם מחוץ לטווח סביר.`:'')
-               +' אפשר לבחור עוד קובץ.'
-              : `לא זוהה עמוד מוכר ב-${file.name}. נסה קובץ אחר מהתיקייה.`);
-      if(r.n){ S.sync=S.sync||{}; S.sync.shLast=today(); save(); render(); }
+      const draw=()=>{ const e=$('#shPrev'); if(e) e.innerHTML=shPreview(); };
+      say('קורא...');
+      let files=[];
+      try{
+        if(/\.zip$/i.test(file.name)||file.type==='application/zip'){
+          files=await shUnzip(await file.arrayBuffer());
+          if(!files.length){ say('זה קובץ ZIP אבל לא מצאתי בתוכו קבצי CSV או JSON.'); return; }
+        } else {
+          const d=await readDoc(file, say);
+          if(!d.text){ say(d.why||'לא הצלחתי לקרוא את הקובץ.'); return; }
+          files=[{name:file.name,text:d.text}];
+        }
+      }catch(e){
+        say(String(e&&e.message)==='not-zip'
+          ? 'הקובץ נראה כמו ZIP אבל לא הצלחתי לפתוח אותו. אפשר לפתוח אותו בטלפון ולבחור קובץ בודד.'
+          : 'לא הצלחתי לקרוא את הקובץ: '+(e&&e.message||e));
+        return; }
+      SH_SCAN=shScan(files);
+      say(files.length===1?'נקרא קובץ אחד.':`נקראו ${files.length} קבצים.`);
+      draw();
     }); break;
+    case 'shMerge':{
+      if(!SH_SCAN) break;
+      const r=shApply(SH_SCAN);
+      const e=$('#shPrev');
+      if(e) e.innerHTML=`<div class="card z-measure" style="margin-top:12px">
+        <div class="ttl" style="font-size:15px">מוזג</div>
+        <div class="hint" style="margin-top:2px">נכתבו <span class="ltr">${r.wrote}</span> ערכים.${
+          r.kept?` <span class="ltr">${r.kept}</span> נשארו כפי שהשעון הביא אותם.`:''}${
+          r.bad?` <span class="ltr">${r.bad}</span> נדחו כי הם מחוץ לטווח סביר.`:''}</div>
+        <div class="btns" style="margin-top:12px">
+          <button class="btn btn-soft" data-act="closeSheet" style="flex:1">סגור</button></div></div>`;
+      SH_SCAN=null; render();
+      break;}
     case 'inSources': sheetSources(); break;
     case 'addSrc':{ const v=intakeState(); const t=$('#srcText').value.trim(); if(!t) break;
       const num=id=>{const e=$('#'+id); return e&&e.value!==''?+e.value:null;};
@@ -7948,16 +8232,20 @@ async function act(ds,el){
       break;}
     case 'samsungImport': sheetSamsung(); break;
     case 'shGo':{
-      const t=$('#shPaste').value;
-      const r=importSamsungExport(t);
+      /* Pasted text goes through the same reader, the same preview and the
+         same merge as a chosen file. Two import paths with two different
+         answers to "does this overwrite what the watch brought" is how a
+         record ends up with values nobody can account for. */
+      const t=$('#shPaste').value||'';
+      /* several pasted files in one box: a type line starts a new one */
+      const parts=t.split(/\n(?=com\.samsung\.[a-z0-9_.]+,\d+\s*(?:\r?\n|$))/i)
+        .map(z=>z.trim()).filter(Boolean);
+      SH_SCAN=shScan((parts.length?parts:[t]).map((z,i)=>({name:'הדבקה '+(i+1),text:z})));
       const el=$('#shOut');
-      /* Values that were dropped are reported, because an import that silently
-         keeps half of what was pasted reads as an import that kept all of it. */
-      if(el) el.innerHTML = r.n
-        ? `נקלטו <span class="ltr">${r.n}</span> ערכים מתוך <span class="ltr">${r.files}</span> קבצים.`
-          +(r.bad?` <span class="ltr">${r.bad}</span> ערכים נדחו כי הם מחוץ לטווח סביר, כנראה יחידות אחרות.`:'')
-        : 'לא זוהה שום עמוד מוכר. ודא שהדבקת קובץ CSV שלם, כולל שורת הכותרות.';
-      if(r.n){ S.sync.shLast=today(); save(); render(); toast('יובא'); }
+      if(el) el.innerHTML='';
+      const pv=$('#shPrev');
+      if(pv) pv.innerHTML=shPreview();
+      if(pv&&pv.scrollIntoView) try{ pv.scrollIntoView({block:'nearest'}); }catch(e){}
       break;}
     case 'saveSheet': S.sync.sheet=$('#qS').value.trim(); save(); toast('נשמר'); break;
     case 'sheetSync': if($('#qS')) S.sync.sheet=$('#qS').value.trim(); save(); sheetSync(); break;
