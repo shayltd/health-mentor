@@ -237,7 +237,9 @@ header .icon-btn{background:var(--head-btn);border:none;color:var(--head-btn-ink
 .pill-icon.send{background:var(--z1);color:var(--z1-ink)}
 .pill-icon.rec{background:var(--red);color:var(--white);animation:pulse 1.1s infinite}
 @keyframes pulse{50%{opacity:.55}}
-.tabs{display:grid;grid-template-columns:repeat(3,1fr);padding-top:2px}
+/* The grid was pinned at three columns, so adding the measurements tab put
+   the fourth on a line of its own. It counts its own children. */
+.tabs{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;padding-top:2px}
 .tab{flex:0 0 auto;min-height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--line);
   background:var(--surface);color:var(--ink-2);font:600 13px/1 inherit;font-family:inherit;cursor:pointer}
 .tab.on{background:var(--z1-ink);border-color:var(--z1-ink);color:var(--white)}
@@ -245,6 +247,9 @@ header .icon-btn{background:var(--head-btn);border:none;color:var(--head-btn-ink
    off-screen, and a band he never saw is a feature he reported as missing.
    Wrapping costs two rows of height and shows the whole file at once. */
 .tabs.scroll{display:flex;flex-wrap:wrap;gap:8px;padding-bottom:4px}
+/* Five filters across a phone: equal shares of one row, never wrapped. */
+.band-strip{flex-wrap:nowrap;gap:6px}
+.band-strip .tab{flex:1 1 0;min-width:0;padding-inline:4px}
 .tabs.scroll .tab{flex:0 0 auto;padding-inline:12px;white-space:nowrap;min-height:38px;font-size:12.5px}
 .sum>summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;padding:2px}
 .sum>summary::-webkit-details-marker{display:none}
@@ -528,6 +533,7 @@ svg.ch text.he{direction:rtl}
   <div id="dockVoice" style="min-height:50px"></div>
   <nav class="tabs">
     <button class="nv on" data-v="today">היום</button>
+    <button class="nv" data-v="metrics">מדדים</button>
     <button class="nv" data-v="visit">פגישה</button>
     <button class="nv" data-v="history">תיק</button>
   </nav>
@@ -3046,7 +3052,7 @@ function render(){
   const d=today(), x=day(d), now=new Date();
   $('#hdDate').textContent=(view==='today'?HE_D[now.getDay()]+', '+now.getDate()+' ב'+HE_M[now.getMonth()]:
     view==='week'?'סקירה שבועית':view==='month'?'סקירה חודשית':
-    view==='visit'?'פגישה':view==='history'?'תיק רפואי':'ארכיון');
+    view==='visit'?'פגישה':view==='metrics'?'מדדים':view==='history'?'תיק רפואי':'ארכיון');
   const since=(typeof monthsSinceEvent==='function')?monthsSinceEvent():null;
   const tplus=since==null?'':' · שבוע '+(Math.floor(since*30.44/7)+1);
   /* The waking time sets every anchor in the day, and there was no way to
@@ -3068,8 +3074,13 @@ function render(){
     <input id="noteIn" placeholder="הערה קולית או קצרה...">
     <button class="pill-icon send" data-act="note" aria-label="שליחה">${ic('send')}</button>
     <button class="pill-icon flag" data-act="quick" aria-label="דיווח על תסמין">${ic('heart')}</button></div>`:'';
+  /* The measurements band used to live inside the file, which is where a
+     record is kept rather than where a trend is read. It is drawn by the
+     same function, from its own tab. */
+  if(view==='metrics') fileBand='metrics';
   app.innerHTML = view==='today'?vToday()
-    :view==='visit'?(intakeShow?intakePicture():intakeDue()?vIntake():vVisit())
+    :view==='metrics'?vFile()
+    :view==='visit'?(intakeShow?intakePicture():intakeDue()?vIntake():sumDoor()+vVisit())
     :vHistory();
   bind();
 }
@@ -4310,16 +4321,38 @@ function legacyBody(r){
 }
 /* The third tab: everything the app holds about him in one place, because a
    plan you cannot audit is a plan you have to take on faith. */
-const FILE_BANDS=[['sum','סיכומים'],['labs','בדיקות דם'],['metrics','מדדים'],
-                  ['meds','תרופות'],['pro','רופא ודיאטנית'],['plan','הנחיות פעילות'],
-                  ['shots','תמונות ארוחות'],['out','ייצוא'],['reset','איפוס']];
-let fileBand='sum';
+/* Nine bands wrapped to three rows, which is three rows of navigation before
+   any record appears, and four of the nine were not records at all.
+
+   Export and reset are operations on the file, not parts of it, and they are
+   in settings. Measurements are a trend you read rather than a record you
+   keep, and they have a tab. Summaries belong with the appointments that
+   produced them, and they are on the appointment tab.
+
+   What is left is five, which one row holds without wrapping, so the whole
+   file is visible at once instead of five of nine with a fade at the edge.
+   Every band still draws from the same code it always did: this list decides
+   what the strip offers, not what exists. */
+const FILE_BANDS=[['labs','בדיקות'],['meds','תרופות'],['pro','מקצוע'],
+                  ['plan','הנחיות'],['shots','תמונות']];
+/* The chip is a filter and has room for one word. The subject's full name
+   belongs where its content starts, which is also where it is useful. */
+const BAND_FULL={labs:'בדיקות דם',meds:'התרופות שלי',pro:'רופא ודיאטנית',
+                 plan:'הנחיות פעילות',shots:'תמונות ארוחות',
+                 sum:'סיכומי הפגישות',metrics:'מדדים',out:'ייצוא',reset:'איפוס'};
+/* reached from their own tabs and from settings, never from the strip */
+const BAND_OFF=['sum','metrics','out','reset'];
+let fileBand='labs';
 /* The strip wraps now, so every band is already in view and there is nothing
    to scroll to. Kept as a no-op because several call sites invoke it. */
 function showBand(){}
 function vFile(){
-  let h=`<div class="tabs scroll" style="margin-bottom:12px">${FILE_BANDS.map(([k,n])=>
-    `<button class="tab${fileBand===k?' on':''}" data-act="fileBand" data-k="${k}">${n}</button>`).join('')}</div>`;
+  /* A band reached from a tab or from settings has no chip in the strip, so
+     the strip is hidden rather than drawn with nothing selected. */
+  const inStrip=!BAND_OFF.includes(fileBand);
+  let h=inStrip?`<div class="tabs scroll band-strip" style="margin-bottom:10px">${FILE_BANDS.map(([k,n])=>
+    `<button class="tab${fileBand===k?' on':''}" data-act="fileBand" data-k="${k}">${n}</button>`).join('')}</div>
+    <div class="sec" style="margin:0 0 10px">${BAND_FULL[fileBand]||''}</div>`:'';
   const S2=S.summaries||[];
   if(fileBand==='sum'){
     /* The cadence and the reminder are decisions about the follow-up, so they
@@ -4888,6 +4921,22 @@ function srcDoor(sub){
         :'כתוב כאן מה אמרו לך. זה גובר על כל מה שאני מחשב לבד.')}</div>
   </button>`;
 }
+/* A row, not a band: summaries are written at the end of an appointment, so
+   the appointment tab is where anyone goes looking for them. It states the
+   count, because a door with nothing behind it is worth knowing about
+   before you open it. */
+function sumDoor(){
+  const n=(S.summaries||[]).length;
+  return `<button class="card z-measure" data-act="openSums"
+    style="width:100%;text-align:right;display:flex;align-items:center;gap:11px;margin-bottom:12px">
+    <span class="zone-tag" style="min-height:0;border:none;margin:0;padding:0;width:auto">${ic('file')}</span>
+    <span style="flex:1;min-width:0">
+      <span style="display:block;font-size:14px;font-weight:700;color:var(--ink)">סיכומי הפגישות</span>
+      <span style="display:block;font-size:11.5px;color:var(--ink-3);margin-top:2px">${
+        n?heCount(n,'סיכום אחד','סיכומים')+' · האחרון נכתב בסוף פגישה':'הראשון נכתב בסוף פגישת ההיכרות'}</span>
+    </span>${chev(17)}</button>`;
+}
+
 function vVisit(){
   const v=visitState(), qs=visitQuestions(), rv=weeklyReview(today());
   const days=Math.max(1,Math.round((new Date(today())-new Date(v.from))/864e5));
@@ -6916,6 +6965,13 @@ function sheetSettings(focus){
    </div>
 
 
+   <div class="sec" style="margin-top:20px">הקובץ שלך</div>
+   <div class="hint" style="margin-top:0">ייצוא ואיפוס הם פעולות על התיק, לא חלקים ממנו, ולכן הם כאן.</div>
+   <div class="btns" style="margin-top:8px">
+     <button class="btn btn-soft" data-act="openOut" style="flex:1">ייצוא</button>
+     <button class="btn btn-soft" data-act="openReset" style="flex:1">איפוס</button>
+   </div>
+
    <div class="sec" style="margin-top:20px">מצב בדיקה</div>
    <label class="row-chk"><input type="checkbox" id="sDev" ${devOn()?'checked':''}>
      <span>פס הבדיקה למטה: הערות והתחלה מחדש</span></label>
@@ -8001,6 +8057,10 @@ async function act(ds,el){
       S.plan.intake.gear=Array.from(document.querySelectorAll('#gearC .chip.on')).map(b=>b.dataset.g);
       save(); closeSheet(); render(); toast('עודכן'); break;}
     case 'fileBand': fileBand=ds.k; render(); window.scrollTo(0,0); showBand(); break;
+    /* the bands that left the strip keep their one way in */
+    case 'openSums': fileBand='sum'; view='history'; render(); window.scrollTo(0,0); break;
+    case 'openOut':  fileBand='out';  view='history'; closeSheet(); render(); window.scrollTo(0,0); break;
+    case 'openReset':fileBand='reset';view='history'; closeSheet(); render(); window.scrollTo(0,0); break;
     case 'fileExport':{ const el=$('#expOut'); if(el){ el.value=fileText(); el.scrollTop=0; } break;}
     case 'fileCopy':{ const el=$('#expOut');
       if(el&&el.value){ el.select();
