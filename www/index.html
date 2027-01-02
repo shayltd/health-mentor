@@ -2424,6 +2424,8 @@ const MET_RANGES=[[7,'שבוע'],[30,'חודש'],[90,'3 חודשים']];
 let metRange=30;
 /* which row of the measurements list is open, if any */
 let metOpen=null;
+/* which analyte the measure-in-context screen is showing */
+let labFocus=null;
 
 function metSeries(k,ds){ return ds.map(d=>({d,v:S.days[d]?.metrics?.[k]??null})); }
 /* How many of a series actually carry a number. Below two there is no shape
@@ -2621,6 +2623,149 @@ function metRow(key,title,rows,unit,colour,form,note){
     ${pts.length?metSpark(rows,colour,form):'<span style="width:104px;flex:none"></span>'}
     <span style="flex:none;min-width:46px;text-align:start">${val}</span>
   </button>`;
+}
+
+/* ---------------------------------------------------------------------------
+   A measure in context.
+
+   The file can tell him LDL is 141 and the plan can tell him saturated fat
+   is capped at 16 grams, and nowhere did anything say that the second exists
+   because of the first. This screen is that sentence: one analyte, every
+   reading of it, and the levers in his own plan that act on it, each showing
+   whether it is actually being pulled.
+
+   The levers are declared rather than inferred. A guess at which medicine
+   works on which marker is exactly the kind of invention this app is not
+   allowed to make, so a drug appears under a marker only if its name matches
+   a class known to move it, and what is shown is the adherence the record
+   already holds.
+   --------------------------------------------------------------------------- */
+const LEVERS={
+  ldl:    ['satfat','move','statin'],
+  nonhdl: ['satfat','move','statin'],
+  chol:   ['satfat','move','statin'],
+  tg:     ['sugar','alcohol','move'],
+  glu:    ['sugar','move','weight'],
+  a1c:    ['sugar','move','weight'],
+  alt:    ['weight','alcohol'],
+  ua:     ['alcohol','water'],
+  egfr:   ['water','protein'],
+};
+const LEVER_MED={statin:/סטטין|statin|ואסטור|ליפיטור|סימבה|אטורבה|רוסובה/i};
+function leverCard(id,t,sub,state,tone){
+  return `<div class="met-row" style="cursor:default">
+    <span style="flex:1;min-width:0">
+      <span style="display:block;font-size:13.5px;font-weight:600;color:var(--ink)">${esc(t)}</span>
+      <span style="display:block;font-size:11.5px;color:var(--ink-3);margin-top:1px">${esc(sub)}</span>
+    </span>
+    <span style="flex:none;font-size:12px;font-weight:700;color:${tone}">${esc(state)}</span>
+  </div>`;
+}
+function vLab(){
+  const k=labFocus, an=ANALYTES.find(a=>a.k===k);
+  if(!an) return '<div class="card z-measure"><div class="empty">המדד לא נמצא.</div></div>';
+  const hist=(S.labs||[]).filter(p=>p.vals&&p.vals[k]!=null)
+    .map(p=>({d:p.date, v:+p.vals[k]})).sort((a,b)=>a.d<b.d?-1:1);
+  const last=hist[hist.length-1], first=hist[0];
+  const goal=labGoal(k), st=last?labStatus(k,last.v):null;
+  const tone=st==='ok'?'var(--accent)':st==='high'||st==='low'?'var(--terra-2)':'var(--ink-2)';
+  const delta=(hist.length>1)?(last.v-first.v):null;
+
+  let h=`<section class="card z-measure hero" style="margin-bottom:12px">
+    <div class="row" style="align-items:flex-start">
+      <div>
+        <div style="display:flex;align-items:baseline;gap:7px">
+          <span style="font-size:32px;font-weight:700;line-height:1;color:${tone}" class="ltr">${last?last.v:'—'}</span>
+          <span style="font-size:12.5px;color:var(--ink-3)">${esc(an.u||'')}</span>
+        </div>
+        <div style="font-size:12px;color:var(--ink-3);margin-top:4px">${
+          goal!=null?`היעד שנקבע לך: ${an.dir==='up'?'מעל':'עד'} ${goal}`:'לא נקבע לך יעד למדד הזה'}</div>
+      </div>
+      ${delta!=null?`<div style="text-align:start">
+        <div style="font-size:14px;font-weight:700;color:${(an.dir==='down')===(delta<0)?'var(--accent)':'var(--terra-2)'}"
+             class="ltr">${delta>0?'+':''}${Math.round(delta*10)/10}</div>
+        <div style="font-size:11px;color:var(--ink-3);margin-top:2px">מאז ${heShort?heShort(first.d):first.d}</div></div>`:''}
+    </div>
+    ${labBars(hist,goal,an)}
+  </section>`;
+
+  const lv=LEVERS[k]||[];
+  if(lv.length){
+    const t=deriveTargets(), item=c=>((t&&t.items)||[]).find(y=>y.k===c);
+    const rows=[];
+    for(const L of lv){
+      if(L==='satfat'){ const it=item('satfat');
+        rows.push(leverCard(L,'תקרת שומן רווי', it?`${it.value} גרם ביום · ${it.why||''}`.slice(0,70):'עוד לא נקבעה',
+          it?'פעיל':'—', it?'var(--accent)':'var(--ink-3)')); }
+      else if(L==='sugar'){ const it=item('sugar');
+        rows.push(leverCard(L,'תקרת סוכר', it?`${it.value} גרם ביום`:'עוד לא נקבעה', it?'פעיל':'—',
+          it?'var(--accent)':'var(--ink-3)')); }
+      else if(L==='protein'){ const it=item('protein');
+        rows.push(leverCard(L,'יעד חלבון', it?`${it.value} גרם ביום`:'עוד לא נקבע', it?'פעיל':'—',
+          it?'var(--accent)':'var(--ink-3)')); }
+      else if(L==='water'){ const it=item('water');
+        rows.push(leverCard(L,'יעד שתייה', it?`${it.value} מ״ל ביום`:'עוד לא נקבע', it?'פעיל':'—',
+          it?'var(--accent)':'var(--ink-3)')); }
+      else if(L==='move'){ const sp=(typeof sessionsPerWeek==='function')?sessionsPerWeek():0;
+        const ds=daysBack(28,0), stp=metSeries('steps',ds).filter(r=>r.v!=null);
+        const avg=stp.length?Math.round(stp.reduce((a,r)=>a+r.v,0)/stp.length):null;
+        rows.push(leverCard(L,'תנועה', sp?`${heCount(sp,'אימון אחד','אימונים')} בשבוע${avg?` · ${avg.toLocaleString('en')} צעדים ביום בממוצע`:''}`
+          :(avg?`${avg.toLocaleString('en')} צעדים ביום בממוצע`:'אין נתוני תנועה'),
+          avg?'נמדד':'—', avg?'var(--accent)':'var(--ink-3)')); }
+      else if(L==='weight'){ const w=latestMetric('weight',60);
+        rows.push(leverCard(L,'משקל', w?`${Math.round(w*10)/10} ק״ג ברישום האחרון`:'אין משקל ברישום',
+          w?'נמדד':'—', w?'var(--accent)':'var(--ink-3)')); }
+      else if(L==='alcohol'){ rows.push(leverCard(L,'אלכוהול','מדווח ביומן היום','מדווח','var(--ink-2)')); }
+      else if(L==='statin'){
+        const m=(liveMeds()||[]).find(x=>LEVER_MED.statin.test(x.name||''));
+        if(m){ const ds=daysBack(30,0);
+          const took=ds.filter(d=>{const r=S.days[d]; return r&&r.meds&&medSlots(m).some(sl=>r.meds[medKey(m,sl)]);}).length;
+          rows.push(leverCard(L,`${m.name}${m.dose?' '+m.dose:''}`,
+            `${took} מתוך 30 הימים האחרונים`, Math.round(took/30*100)+'%',
+            took>=27?'var(--accent)':'var(--amber-2)')); }
+      }
+    }
+    if(rows.length) h+=`<section class="card z-measure" style="margin-bottom:12px;padding:4px 16px">
+      <div class="sec" style="margin:12px 0 2px">מה בתוכנית עובד על המספר הזה</div>${rows.join('')}</section>`;
+  }
+  return h;
+}
+
+/* Readings months apart are not a series: there is no measurement between
+   two of them and a line would invent one. Columns from zero, newest on the
+   left, with the target drawn across them. */
+function labBars(hist,goal,an){
+  if(!hist.length) return '<div class="empty" style="margin-top:10px">אין עדיין מדידה של המדד הזה.</div>';
+  const W=326,H=132,top=12,base=110;
+  const hi=Math.max(goal||0, ...hist.map(r=>r.v))*1.12 || 1;
+  const Y=v=>base-(v/hi)*(base-top);
+  const take=hist.slice(-5), n=take.length, bw=Math.min(44,(W-40)/n-14);
+  const step=(W-40)/n;
+  const gy=goal!=null?Y(goal):null;
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" style="margin-top:10px;display:block"
+      role="img" aria-label="${esc(an.n)} ב-${heCount(n,'מדידה אחת','מדידות')}">
+    <line x1="0" y1="${base}" x2="${W-36}" y2="${base}" stroke="var(--line)" stroke-width="1"></line>
+    ${gy!=null?`<line x1="0" y1="${gy.toFixed(1)}" x2="${W-36}" y2="${gy.toFixed(1)}" stroke="var(--terra-2)"
+        stroke-width="1" stroke-dasharray="4 3" stroke-opacity=".55"></line>`:''}
+    <text x="${W-30}" y="16" font-size="9.5" fill="var(--ink-3)">${Math.round(hi)}</text>
+    <text x="${W-30}" y="${base+3}" font-size="9.5" fill="var(--ink-3)">0</text>
+    ${take.map((r,i)=>{
+      /* newest on the left: the last reading takes the smallest x */
+      const cx=(W-36)-(step*(i+0.5));
+      const y=Y(r.v), hgt=base-y, newest=i===n-1;
+      const st=labStatus(an.k,r.v);
+      const fill=st==='ok'?'var(--accent)':'var(--terra-2)';
+      return `<rect x="${(cx-bw/2).toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1,hgt).toFixed(1)}"
+          rx="5" fill="${fill}" fill-opacity="${newest?1:(0.35+0.2*i).toFixed(2)}"></rect>
+        <text x="${cx.toFixed(1)}" y="${(y-5).toFixed(1)}" font-size="11" font-weight="700" text-anchor="middle"
+          fill="${newest?'var(--ink)':'var(--ink-3)'}">${r.v}</text>
+        <text x="${cx.toFixed(1)}" y="${H-6}" font-size="9" text-anchor="middle" fill="var(--ink-3)">${esc(((r.d||'').slice(5).split('-').reverse().join('.')))}</text>`;
+    }).join('')}
+  </svg>
+  ${goal!=null?`<div style="display:flex;align-items:center;gap:7px;margin-top:8px">
+    <svg width="18" height="6" viewBox="0 0 18 6" aria-hidden="true" style="flex:none"><line x1="0" y1="3" x2="18" y2="3"
+      stroke="var(--terra-2)" stroke-width="1.4" stroke-dasharray="4 3" stroke-opacity=".7"></line></svg>
+    <span style="font-size:11.5px;color:var(--ink-3)">הקו המקווקו הוא היעד. מדידות בחודשים רחוקים, לכן טורים ולא קו.</span></div>`:''}`;
 }
 
 function metPanel(title,rows,unit,chart,note){
@@ -3136,6 +3281,7 @@ function render(){
   $('#hdDate').textContent=(view==='today'?HE_D[now.getDay()]+', '+now.getDate()+' ב'+HE_M[now.getMonth()]:
     view==='week'?'סקירה שבועית':view==='month'?'סקירה חודשית':
     view==='visit'?'פגישה':view==='metrics'?'מדדים':view==='food'?'אוכל':
+    view==='lab'?((ANALYTES.find(a=>a.k===labFocus)||{}).n||'מדד'):
     view==='history'?'תיק רפואי':'ארכיון');
   const since=(typeof monthsSinceEvent==='function')?monthsSinceEvent():null;
   const tplus=since==null?'':' · שבוע '+(Math.floor(since*30.44/7)+1);
@@ -3150,7 +3296,7 @@ function render(){
   const p=$('#hdPill'); const dk=S.directive.kind;
   p.textContent = dk==='unset'?'לא הוגדר' : dk==='rest'?'מנוחה' : S.directive.text;
   p.className='pill'+(dk==='rest'?' rest':'')+(dk==='unset'?' unset':'');
-  const TAB_OF={food:'today'};
+  const TAB_OF={food:'today',lab:'history'};
   const lit=TAB_OF[view]||view;
   document.querySelectorAll('.nv').forEach(b=>b.classList.toggle('on',b.dataset.v===lit));
   const dv=document.getElementById('dockVoice');
@@ -3167,6 +3313,7 @@ function render(){
   app.innerHTML = view==='today'?vToday()
     :view==='metrics'?vFile()
     :view==='food'?vFood()
+    :view==='lab'?vLab()
     :view==='visit'?(intakeShow?intakePicture():intakeDue()?vIntake():sumDoor()+vVisit())
     :vHistory();
   bind();
@@ -4493,8 +4640,16 @@ function vFile(){
       <div class="ttl" style="font-size:15px;margin-bottom:4px">כל הסמנים מול היעד שלהם</div>${chLabGrid()}</div>`
       +labs.map(p=>`<details class="card z-measure sum" style="margin-bottom:10px">
         <summary><span class="sum-k">פאנל</span><span class="sum-d ltr">${heFull(p.date)}</span>${chev(14)}</summary>
-        ${ANALYTES.filter(a=>p.vals[a.k]!=null).map(a=>`<div class="due-r"><div class="k">${a.n}</div>
-          <div class="v2"><span class="ltr">${p.vals[a.k]}</span> ${a.u||''}</div></div>`).join('')}
+        ${ANALYTES.filter(a=>p.vals[a.k]!=null).map(a=>{
+          const st=labStatus(a.k,+p.vals[a.k]);
+          const col=st==='ok'?'var(--ink)':st?'var(--terra-2)':'var(--ink)';
+          return `<button class="due-r" data-act="openLab" data-k="${a.k}"
+            style="width:100%;text-align:right;background:none;border:none;cursor:pointer">
+            <div class="k">${a.n}</div>
+            <div class="v2" style="display:flex;align-items:center;gap:6px">
+              <span class="ltr" style="color:${col};font-weight:${st&&st!=='ok'?700:600}">${p.vals[a.k]}</span>
+              <span style="color:var(--ink-3)">${a.u||''}</span>${chev(14)}</div></button>`;
+        }).join('')}
         <div class="btns" style="margin-top:12px">
           <button class="btn btn-soft sm" data-act="labEdit" data-d="${p.date}" style="flex:1">תקן</button>
           <button class="btn btn-soft sm" data-act="labDel" data-d="${p.date}" style="flex:1">מחק</button>
@@ -8186,6 +8341,7 @@ async function act(ds,el){
     case 'fileBand': fileBand=ds.k; render(); window.scrollTo(0,0); showBand(); break;
     /* the bands that left the strip keep their one way in */
     case 'metOpen': metOpen = (metOpen===ds.k ? null : ds.k); render(); break;
+    case 'openLab': labFocus=ds.k; view='lab'; render(); window.scrollTo(0,0); break;
     case 'goFood': view='food'; render(); window.scrollTo(0,0); break;
     case 'openSums': fileBand='sum'; view='history'; render(); window.scrollTo(0,0); break;
     case 'openOut':  fileBand='out';  view='history'; closeSheet(); render(); window.scrollTo(0,0); break;
