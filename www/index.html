@@ -178,6 +178,15 @@ header .icon-btn{background:var(--head-btn);border:none;color:var(--head-btn-ink
 .z-move   .zone-tag>svg:first-child,.z-move   .zone-tag>span:first-child>svg{background:var(--z3)}
 .z-food,.z-move{padding:16px}
 .anchor-title{font-size:22px;font-weight:700;letter-spacing:-.02em;color:var(--ink);line-height:1.25}
+/* How far the questionnaire goes, which is the figure that decides whether
+   he carries on or puts the phone down. */
+.in-prog{height:4px;border-radius:2px;background:var(--body);overflow:hidden;margin-top:8px}
+/* scaleX, not width: a width transition lays the page out again on every
+   frame. The origin is the right edge, so it fills the way the text runs. */
+.in-prog>span{display:block;height:100%;border-radius:2px;background:var(--accent);
+  width:100%;transform-origin:right center;transform:scaleX(var(--v));
+  transition:transform var(--dur-short) var(--ease-out)}
+.in-prog-t{font-size:11.5px;color:var(--ink-3);margin-top:8px}
 .anchor-sub{font-size:13.5px;color:var(--ink-2);margin-top:4px;line-height:1.45}
 .actions-row{display:grid;grid-template-columns:1.2fr 1fr;gap:8px;margin-top:16px}
 .actions-row.three{grid-template-columns:1.2fr 1fr 1fr}
@@ -5720,8 +5729,13 @@ function vIntake(){
   if(!q){ v.i=-1; save(); return vIntake(); }
   const cur=v.answers[q.id];
   const answered=cur!=null&&cur!==''&&!(Array.isArray(cur)&&!cur.length);
+  const inCh=vis.length, chN=INTAKE_CH.length;
   return `<div class="card ${c.zone}">
-    <div class="z-head">${ic(c.icon)}${c.n} · שאלה ${v.i+1}</div>
+    <div class="z-head">${ic(c.icon)}${c.n}</div>
+    <div class="in-prog" role="progressbar" aria-valuemin="0" aria-valuemax="${inCh}"
+         aria-valuenow="${v.i+1}" aria-label="שאלה ${v.i+1} מתוך ${inCh}">
+      <span style="--v:${((v.i+1)/inCh).toFixed(3)}"></span></div>
+    <div class="in-prog-t">שאלה ${v.i+1} מתוך ${inCh} · ערוץ ${v.ch+1} מתוך ${chN}</div>
     ${v.i===0?`<div class="anchor-sub" style="margin-bottom:10px">${c.intro}</div>`:''}
     <div class="anchor-title">${q.t}</div>
     ${q.a?intakeChipRow(q,cur):intakeField(q,cur)}
