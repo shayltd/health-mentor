@@ -2873,8 +2873,13 @@ function vMetrics(){
   /* The pulse is the subject of this screen, drawn full: it is the one
      measure with a personal band and a clinician's ceiling on it, and the
      one a bad night shows up in first. */
+  /* What he said measures his pulse belongs on the screen that shows it:
+     a wrist reading and a chest strap are not the same number. */
+  const strapA=((intakeState()||{}).answers||{}).strap;
+  const strapNote=strapA==='גם רצועת חזה'?' נמדד גם ברצועת חזה.'
+                 :strapA==='רק שעון'?' נמדד בשעון בלבד, בשורש כף היד.':'';
   h+=metPanel('דופק מנוחה', rhr, 'פעימות', chRHR(rhr,150),
-    metN(rhr)>1?'הפס הוא הטווח האישי שלך. נקודה כהה היא יום מעליו.':'מגיע מהשעון דרך Health Connect.','rhr',true);
+    (metN(rhr)>1?'הפס הוא הטווח האישי שלך. נקודה כהה היא יום מעליו.':'מגיע מהשעון דרך Health Connect.')+strapNote,'rhr',true);
 
   /* The rest are a list. A row opens into exactly the panel it used to be,
      so nothing is lost and the screen is a screen rather than four. */
@@ -3356,7 +3361,7 @@ function render(){
     view==='week'?'סקירה שבועית':view==='month'?'סקירה חודשית':
     view==='visit'?'פגישה':view==='metrics'?'מדדים':view==='food'?'אוכל':
     view==='lab'?((ANALYTES.find(a=>a.k===labFocus)||{}).n||'מדד'):
-    view==='history'?'תיק רפואי':'ארכיון');
+    view==='history'?'תיק':'תיק');
   const since=(typeof monthsSinceEvent==='function')?monthsSinceEvent():null;
   const tplus=since==null?'':' · שבוע '+(Math.floor(since*30.44/7)+1);
   /* The waking time sets every anchor in the day, and there was no way to
@@ -3529,7 +3534,7 @@ function vToday(){
     ${homeChapter()}
     <div class="linkrow">
       <button data-act="editMetrics">הזן מדידה</button>
-      <button data-act="addLab">הזן בדיקת דם</button>
+      ${homeChapterKey()?'<button data-act="addLab">הזן בדיקת דם</button>':''}
       <button data-act="quick">דיווח על תסמין</button>
     </div>
   </section>`;
@@ -3585,7 +3590,7 @@ function vToday(){
       <div class="anchor-sub">${[!c.haveLab?'בדיקת דם':null,!c.haveWeight?'משקל':null,!c.haveAge?'שנת לידה ומין':null]
         .filter(Boolean).join(', ')} עוד לא הוזנו, ולכן אין עדיין יעדים שאפשר להתאים אליהם תפריט.</div>
       <div class="actions-row" style="margin-top:12px">
-        <button class="btn btn-sage" data-act="goVisit">להקמה</button>
+        <button class="btn btn-sage" data-act="goVisit">לפגישה</button>
         <button class="btn btn-soft" data-act="bank">בנק הארוחות</button>
       </div>`;
   } else {
@@ -3609,7 +3614,7 @@ function vToday(){
       ${shotStrip(d)}`;
   h+=`<div class="water-row">
       <div class="water-info">
-        <div class="water-label"><span>מים</span><span class="ltr">${(x.water/1000).toFixed(1)} / ${(waterGoal()/1000).toFixed(1)}L</span></div>
+        <div class="water-label"><span>מים</span><span><span class="ltr">${(x.water/1000).toFixed(1)} / ${(waterGoal()/1000).toFixed(1)}</span> ליטר</span></div>
         <div class="water-bar"><span style="--v:${Math.min(1,x.water/waterGoal()).toFixed(3)}"></span></div>
       </div>
       <button class="water-btn" data-act="water">חצי ליטר ‎+</button>
@@ -3630,7 +3635,7 @@ function vToday(){
   if(tr.state==='unknown'){
     h+=`<div class="actions-row" style="margin-top:12px">
       <button class="btn btn-sage" data-act="setDirective">מה הרופא אישר</button>
-      <button class="btn btn-soft" data-act="setupOpen">להקמה</button>
+      <button class="btn btn-soft" data-act="setupOpen">מה עוד חסר</button>
     </div>`;
   }
   if(tr.state==='nogear'){
@@ -4366,6 +4371,10 @@ function clinicLetter(kind){
    if(eat.length) o.push(p(eat.join('. ')+'.'));
    if(P.past) o.push(p(`ניסיונות קודמים: ${P.past}.`));
    if(A.before) o.push(p(`רקע של פעילות גופנית: ${A.before}.`));
+   /* He was asked how his pulse is measured and the answer went nowhere. A
+      resting pulse read at the wrist and one read with a chest strap are not
+      the same number, and whoever reads this letter should know which. */
+   if(A.strap) o.push(p(`מדידת דופק: ${A.strap}.`));
    if(!o.length) o.push(p('טרם נמסרו פרטי תזונה ואורח חיים.'));
    sec('5. היסטוריה תזונתית ואורח חיים', o);}
 
@@ -5186,7 +5195,7 @@ function dueStrip(){
   return `<button class="due-strip" data-act="${top.act}">
     <span class="due-dot"></span>
     <span class="due-n">${top.n}</span>
-    ${more?`<span class="due-more-n">${heCount(more,'ועוד אחד','ועוד '+more)}</span>`:''}
+    ${more?`<span class="due-more-n">${more===1?'ועוד אחד':'ועוד '+more}</span>`:''}
     ${chev(15)}
   </button>`;
 }
@@ -5496,7 +5505,13 @@ function sheetGear(){
 }
 function sheetMeds(){
   openSheet(`<h3>התרופות שלי</h3>
-    <div class="sub">נשמרות במכשיר שלך בלבד. הן לא נמצאות בקוד של האפליקציה, שהוא ציבורי.</div>
+    <!-- The button into this sheet counts live medicines and this sheet lists
+         every medicine including the stopped ones, so after one is stopped the
+         door said 2 and the room showed 3 rows. The two numbers are now both
+         stated here, and they reconcile. -->
+    <div class="sub">${(()=>{const L=liveMeds().length,T=MEDS.length;
+      return T>L?`${heCount(L,'תרופה פעילה אחת','תרופות פעילות')}, ו${heCount(T-L,'אחת שהופסקה','שהופסקו')} ברשימה.`
+                :'נשמרות במכשיר שלך בלבד. הן לא נמצאות בקוד של האפליקציה, שהוא ציבורי.';})()}</div>
     ${MEDS.length?MEDS.map(m=>`<div class="list-row">
       <div><div class="k">${m.name}${m.to?' <span class="na">הופסקה</span>':''}</div>
         <div class="v2">${m.dose?m.dose+' · ':''}${medSlotsHe(m)}${(m.startedOn||m.from)?` · מ-${heShort(m.startedOn||m.from)}`:''}${m.to?` · עד ${heShort(m.to)}`:''}</div></div>
@@ -6651,7 +6666,7 @@ function zoneMove(){
     ${directiveUnset()?`<div class="nodata">
         <div class="nodata-k">עוד לא נקבעה הנחיית פעילות</div>
         <div class="nodata-v">לא אמרת לי מה הרופא שלך הרשה, ולכן אני לא מציע תנועה ולא קובע שאסור לך. זה לא איסור, זה חוסר מידע.</div>
-        <div class="nodata-b"><button class="btn sm" data-act="goVisit">להקמה</button>
+        <div class="nodata-b"><button class="btn sm" data-act="goVisit">לפגישה</button>
           <button class="btn sm" data-act="setDirective">הגדר הנחיה</button></div>
       </div>`
     :c.length?c.map(y=>`<div class="list-row"><div><div class="k">${y.n}</div>
@@ -7365,7 +7380,7 @@ function sheetSettings(focus){
    </div>
 
 
-   <div class="sec" style="margin-top:20px">הקובץ שלך</div>
+   <div class="sec" style="margin-top:20px">התיק שלך</div>
    <div class="hint" style="margin-top:0">גיבוי של כל מה שהזנת, לשמירה או כדי לקחת לרופא.</div>
    <button class="btn btn-soft" data-act="openOut" style="width:100%;margin-top:8px">ייצוא</button>
    <!-- These two were twin buttons side by side in the same grey: one keeps
