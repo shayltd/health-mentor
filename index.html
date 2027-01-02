@@ -1023,7 +1023,7 @@ function deriveTargets(){
   /* saturated fat */
   if(ldl && ldl.v>=labGoal('ldl')){
     add('satfat','שומן רווי',Math.round(kcal*0.07/9),'גרם',
-      `ה-LDL שלך ${ldl.v} מ-${heShort(ldl.date)}, והיעד ${labGoal('ldl')}. מעל היעד מהדקים מעשרה אחוז מהקלוריות לשבעה.`,true);
+      `ה-LDL שלך ${ldl.v} מ-${heShort(ldl.date)}, והיעד ${labGoal('ldl')}. כל עוד הוא מעל היעד, תקרת השומן הרווי יורדת מעשרה אחוז מהקלוריות לשבעה.`,true);
   } else {
     add('satfat','שומן רווי',Math.round(kcal*0.10/9),'גרם',
       ldl?`ה-LDL שלך ${ldl.v}, בטווח. התקרה הכללית של עשרה אחוז מהקלוריות.`
@@ -2710,7 +2710,7 @@ function vLab(){
           <span style="font-size:12.5px;color:var(--ink-3)">${esc(an.u||'')}</span>
         </div>
         <div style="font-size:12px;color:var(--ink-3);margin-top:4px">${
-          goal!=null?`היעד שנקבע לך: ${an.dir==='up'?'מעל':'עד'} ${goal}`:'לא נקבע לך יעד למדד הזה'}</div>
+          goal!=null?`יעד: ${an.dir==='up'?'מעל':'עד'} ${goal} · ${goalSrc(k)}`:'לא נקבע יעד למדד הזה'}</div>
       </div>
       ${delta!=null?`<div style="text-align:start">
         <div style="font-size:14px;font-weight:700;color:${(an.dir==='down')===(delta<0)?'var(--accent)':'var(--terra-2)'}"
@@ -2751,9 +2751,18 @@ function vLab(){
         const m=(liveMeds()||[]).find(x=>LEVER_MED.statin.test(x.name||''));
         if(m){ const ds=daysBack(30,0);
           const took=ds.filter(d=>{const r=S.days[d]; return r&&r.meds&&medSlots(m).some(sl=>r.meds[medKey(m,sl)]);}).length;
-          rows.push(leverCard(L,`${m.name}${m.dose?' '+m.dose:''}`,
-            `${took} מתוך 30 הימים האחרונים`, Math.round(took/30*100)+'%',
-            took>=27?'var(--accent)':'var(--amber-2)')); }
+          /* Thirty days of history a new user does not have is not a
+             ninety-percent failure, and telling someone recovering from an
+             event that they missed a month of statin is the worst possible
+             way to be wrong. Adherence is shown once there is enough of a
+             record to mean anything. */
+          const have=ds.filter(d=>S.days[d]).length;
+          rows.push(have>=7
+            ? leverCard(L,`${m.name}${m.dose?' '+m.dose:''}`,
+                `${took} מתוך ${have} הימים שנרשמו`, Math.round(took/have*100)+'%',
+                took/have>=0.9?'var(--accent)':'var(--amber-2)')
+            : leverCard(L,`${m.name}${m.dose?' '+m.dose:''}`,
+                m.dose?'כפי שהזנת אותה':'רשומה אצלך','נרשמה','var(--ink-2)')); }
       }
     }
     if(rows.length) h+=`<section class="card z-measure" style="margin-bottom:12px;padding:4px 16px">
@@ -2852,7 +2861,7 @@ function vMetrics(){
       metN(stp)?'':'מגיעים מהשעון או מהטלפון דרך Health Connect.'),
   };
   openPanel.body=()=> (!metN(wt)&&!metN(fat))
-    ? metPanel('הרכב הגוף', [], 'ק״ג', '', 'משקל מגיע ממשקל חכם או מהזנה ביד. אחוז שומן רק ממשקל שמודד אותו.')
+    ? metPanel('הרכב הגוף', [], 'ק״ג', '', 'משקל מגיע ממשקל חכם או מהזנה ידנית. אחוז שומן רק ממשקל שמודד אותו.')
     : `<div class="zone z-measure" style="margin:0 0 4px">
     <div class="lbl" style="margin:8px 0 0;color:${CH_C.body}">משקל, ק״ג</div>
     ${chLineM(wt,120,CH_C.body,{label:'משקל',maxGap:14})}
@@ -2860,11 +2869,11 @@ function vMetrics(){
     ${chLineM(fat,110,CH_C.body2,{label:'אחוז שומן',maxGap:21})}
   </div>`;
   openPanel.hrv=()=>metPanel('שונות הדופק', hrv, 'מילישניות', chLineM(hrv,130,CH_C.pulse2,{label:'שונות הדופק',maxGap:3}),
-    metN(hrv)?'':'לא עוברת דרך Health Connect. היא מגיעה רק מהייצוא של סמסונג הלת׳.');
+    metN(hrv)?'':'לא עוברת דרך Health Connect. היא מגיעה רק מהייצוא של Samsung Health.');
   openPanel.spo2=()=>metPanel('חמצן בדם', spo2, '%', chSpotM(spo2,120,CH_C.pulse,{floor:95,floorLbl:'95%',label:'חמצן בדם'}),
     metN(spo2)?'מדידות נקודתיות, בלי קו ביניהן.':'נמדד בשעון רק כשמבקשים, או בשינה אם הופעל.');
   openPanel.press=()=>metPanel('לחץ דם', press, 'ממ״כ', chPressM(press,130),
-    press.some(r=>r.v)?'כל מדידה היא הקו בין העליון לתחתון.':'ממד שלא נמדד בשעון. מגיע ממד לחץ דם ביתי שמסונכרן, או מהזנה ביד.');
+    press.some(r=>r.v)?'כל מדידה היא הקו בין העליון לתחתון.':'ממד שלא נמדד בשעון. מגיע ממד לחץ דם ביתי שמסונכרן, או מהזנה ידנית.');
 
   /* Blood pressure is a pair and has no single value to spark, so its row
      carries the count and opens to the chart that can show a pair. */
@@ -2875,11 +2884,11 @@ function vMetrics(){
   h+=`<section class="card z-measure" style="margin-bottom:12px;padding:4px 16px">
     ${row('sleep','שינה',slp,'שעות',CH_C.sleep,'line', metN(slp)?'ללילה':'מהשעון דרך Health Connect')}
     ${row('steps','צעדים',stp,'',CH_C.steps,'col', metN(stp)?'ליום':'מהשעון או מהטלפון')}
-    ${row('body','הרכב הגוף',wt,'ק״ג',CH_C.body,'line', metN(fat)?'משקל ואחוז שומן':'ממשקל חכם או מהזנה ביד')}
-    ${row('hrv','שונות הדופק',hrv,'מ״ש',CH_C.pulse2,'line', metN(hrv)?'':'רק מהייצוא של סמסונג הלת׳')}
+    ${row('body','הרכב הגוף',wt,'ק״ג',CH_C.body,'line', metN(fat)?'משקל ואחוז שומן':'ממשקל חכם או מהזנה ידנית')}
+    ${row('hrv','שונות הדופק',hrv,'מ״ש',CH_C.pulse2,'line', metN(hrv)?'':'רק מהייצוא של Samsung Health')}
     ${row('spo2','חמצן בדם',spo2,'%',CH_C.pulse,'col', metN(spo2)?'מדידות נקודתיות':'נמדד בשעון רק כשמבקשים')}
     ${metRow('press','לחץ דם',pressPts.length?[{d:'',v:pressPts[pressPts.length-1].v.s}]:[],'עליון',CH_C.pulse,'col',
-       pressPts.length?heCount(pressPts.length,'מדידה אחת','מדידות'):'ממד ביתי או הזנה ביד')}
+       pressPts.length?heCount(pressPts.length,'מדידה אחת','מדידות'):'ממד ביתי או הזנה ידנית')}
     ${metOpen==='press'?openPanel.press():''}
   </section>`;
 
@@ -3026,6 +3035,16 @@ const GOAL_WHY={
   tg:'מתחת ל-150 הוא הטווח התקין המקובל.',
   a1c:'מתחת ל-5.7% תקין, 5.7 עד 6.4 טרום-סוכרת, ומ-6.5 טווח של סוכרת.',
   tsh:'הטווח המקובל 0.4 עד 4. המספר כאן הוא הגבול העליון בלבד.'};
+/* Passive voice hid the only thing that matters about a clinical target:
+   who decided it. A default from a guideline and a number a cardiologist
+   wrote down are not the same claim, and a person recovering from an event
+   reads the passive as the second one. */
+function goalSrc(k){
+  const r=(typeof rx==='function')?rx(k):null;
+  if(r) return r.who? `נקבע על ידי ${r.who}` : 'מתוך סיכום של איש מקצוע';
+  if(S.targets && S.targets[k]!=null && S.targets[k]!=='') return 'הזנת אותו בעצמך';
+  return 'ברירת מחדל של האפליקציה, לא של הרופא שלך';
+}
 const DRIVER={ldl:'satfat', tg:'sugar', a1c:'sugar', alt:'energy'};
 const DRIVER_N={satfat:'שומן רווי', sugar:'סוכר', energy:'קלוריות'};
 function chapterSpan(k){
@@ -3338,13 +3357,18 @@ function render(){
   dv.style.visibility = view==='today'?'visible':'hidden';
   dv.innerHTML = view==='today'?`<div class="voice-pill">
     <button class="pill-icon" id="mic" aria-label="הקלטה">${ic('mic')}</button>
-    <input id="noteIn" placeholder="הערה קולית או קצרה...">
+    <input id="noteIn" placeholder="הערה קולית או כתובה...">
     <button class="pill-icon send" data-act="note" aria-label="שליחה">${ic('send')}</button>
     <button class="pill-icon flag" data-act="quick" aria-label="דיווח על תסמין">${ic('heart')}</button></div>`:'';
   /* The measurements band used to live inside the file, which is where a
      record is kept rather than where a trend is read. It is drawn by the
      same function, from its own tab. */
+  /* fileBand is the file's state, and the measurements tab borrows the same
+     renderer. Setting it on the way in and never putting it back meant the
+     file tab afterwards drew the measurements screen, chips and all missing:
+     two of four tabs showing the same thing, which reads as unfinished. */
   if(view==='metrics') fileBand='metrics';
+  else if(fileBand==='metrics') fileBand='labs';
   app.innerHTML = view==='today'?vToday()
     :view==='metrics'?vFile()
     :view==='food'?vFood()
@@ -3535,7 +3559,7 @@ function vToday(){
     const c=calib();
     h+=`<div class="anchor-title">התוכנית עוד לא נבנתה</div>
       <div class="anchor-sub">${[!c.haveLab?'בדיקת דם':null,!c.haveWeight?'משקל':null,!c.haveAge?'שנת לידה ומין':null]
-        .filter(Boolean).join(', ')} עוד לא הוזנו, ולכן אין לי יעדים שלך להתאים אליהם תפריט.</div>
+        .filter(Boolean).join(', ')} עוד לא הוזנו, ולכן אין עדיין יעדים שאפשר להתאים אליהם תפריט.</div>
       <div class="actions-row" style="margin-top:12px">
         <button class="btn btn-sage" data-act="goVisit">להקמה</button>
         <button class="btn btn-soft" data-act="bank">בנק הארוחות</button>
@@ -3564,7 +3588,7 @@ function vToday(){
         <div class="water-label"><span>מים</span><span class="ltr">${(x.water/1000).toFixed(1)} / ${(waterGoal()/1000).toFixed(1)}L</span></div>
         <div class="water-bar"><span style="--v:${Math.min(1,x.water/waterGoal()).toFixed(3)}"></span></div>
       </div>
-      <button class="water-btn ltr" data-act="water">+0.5L</button>
+      <button class="water-btn" data-act="water">חצי ליטר ‎+</button>
     </div>
     <button class="btn btn-soft sm" data-act="goFood" style="width:100%;margin-top:12px">
       תכנון האוכל · תפריט, בנק ומרכיבים</button>
@@ -3797,7 +3821,7 @@ function visitQuestions(){
 const SETUP=[
   {k:'intake', n:'פגישת ההיכרות', icon:'utensils', zone:'z-food',
    why:'שאלות לשלושה אנשי מקצוע. זה מה שהופך תפריט סביר לתפריט שאתה באמת תאכל, וזה מה שמייצר את הסיכום הראשון.',
-   how:'אפשר לעצור באמצע, התשובות נשמרות. אם יש לך סיכומים מרופא, דיאטנית או פיזיותרפיסט אמיתיים, יש שם מקום להדביק אותם.',
+   how:'אפשר לעצור באמצע. התשובות נשמרות. אם יש לך סיכומים מרופא, דיאטנית או פיזיותרפיסט אמיתיים, יש שם מקום להדביק אותם.',
    act:'setupIntake', btn:'התחל פגישה',
    /* Answering all of them is finishing it; requiring the closing button too
       left a step open for someone who had in fact done the work. */
@@ -3810,7 +3834,7 @@ const SETUP=[
 
   {k:'lab', n:'בדיקות הדם', icon:'heart', zone:'z-measure',
    why:'זה הדבר היחיד שהופך את יעדי השומן הרווי, הסיבים והסוכר ליעדים שלך. בלי זה הם תקרות כלליות.',
-   how:'הדרך המהירה היא צילום מסך של טבלת התוצאות באתר קופת החולים: אם יש בטבלה כמה תאריכים, כל אחד ייקרא כבדיקה נפרדת, ובצילום אחד נכנסת כל ההיסטוריה. אפשר גם PDF, ואפשר להקליד. מספיק LDL, טריגליצרידים, A1C ו-ALT כדי להתחיל.',
+   how:'הדרך המהירה היא צילום מסך של טבלת התוצאות באתר קופת החולים: אם יש בטבלה כמה תאריכים, כל אחד ייקרא כבדיקה נפרדת, ובצילום אחד נכנסת כל ההיסטוריה. אפשר גם קובץ PDF, ואפשר להקליד. מספיק LDL, טריגליצרידים, HbA1c ו-ALT כדי להתחיל.',
    act:'addLab', btn:'צלם או בחר קובץ', skip:true, skipLabel:'אין לי בדיקה עדכנית',
    done:()=>(S.labs||[]).length>0 || !!(S.setup&&S.setup.skipped&&S.setup.skipped.lab)},
 
@@ -4953,7 +4977,7 @@ function labEscalation(){
 
   /* Three panels in a row moving the same way is a trend, and it was being
      missed because the rule only ever compared the last two and wanted a
-     jump. A1C of 6.1, 6.3 and 6.4 under metformin never triggered anything. */
+     jump. HbA1c of 6.1, 6.3 and 6.4 under metformin never triggered anything. */
   if(labs.length>=3){
     const trend=ANALYTES.filter(a=>{
       if(a.dir==='flat') return false;
@@ -5044,7 +5068,7 @@ function dueList(){
   const labAge=labs[0]?dayN(labs[0].date):null;
   if(labs.length && labAge>=120)
     push(1,'lab','בדיקת דם חדשה',
-      `הפאנל האחרון מלפני ${Math.round(labAge/30)} חודשים. כשמשנים תזונה, שלושה עד ארבעה חודשים זה המרווח שבו רואים אם זה עבד. בקש LDL, טריגליצרידים, A1C ו-ALT.`,
+      `הפאנל האחרון מלפני ${Math.round(labAge/30)} חודשים. כשמשנים תזונה, שלושה עד ארבעה חודשים זה המרווח שבו רואים אם זה עבד. בקש LDL, טריגליצרידים, HbA1c ו-ALT.`,
       'addLab');
 
   /* the cardiac gate: a rest window that has passed and tests nobody ordered */
@@ -5124,7 +5148,7 @@ function dueStrip(){
   return `<button class="due-strip" data-act="${top.act}">
     <span class="due-dot"></span>
     <span class="due-n">${top.n}</span>
-    ${more?`<span class="due-more-n">ועוד ${more}</span>`:''}
+    ${more?`<span class="due-more-n">${heCount(more,'ועוד אחד','ועוד '+more)}</span>`:''}
     ${chev(15)}
   </button>`;
 }
@@ -5286,7 +5310,7 @@ function vVisit(){
   if(v.step<=qs.length){
     const q=qs[v.step-1];
     return `<div class="card z-food">
-      <div class="z-head">${ic('utensils')}שאלה ${v.step} מתוך ${qs.length}</div>
+      <div class="z-head">${ic('utensils')}שאלה ${v.step} מתוך ${qs.length} בסקירה</div>
       <div class="anchor-title">${q.t}</div>
       <div class="chips" style="margin-top:16px">
         ${q.a.map(a=>`<button class="chip${v.answers[q.id]===a?' on':''}" data-act="visitAns" data-q="${q.id}" data-a="${a}">${a}</button>`).join('')}
@@ -5745,6 +5769,7 @@ function vIntake(){
           <div class="v2">${srcN?`${srcN} סיכומים`:'מה שהדיאטנית, הקרדיולוג או המאמן שלך כבר אמרו'}</div></div>
         <span style="display:inline-flex">${chev(17)}</span></button>
       <div class="hint">${Math.min(intakeAnswered(),intakeShown())} מתוך ${intakeShown()} שאלות נענו.</div>
+      <!-- the list and the question screen now count the same questions -->
       ${intakeAnswered()>=8?`<button class="btn btn-sage" data-act="inFinish" style="width:100%;margin-top:14px">סיים והרכב תמונה</button>`
         :`<div class="hint" style="margin-top:10px">צריך לפחות שמונה תשובות כדי שהתמונה תהיה שווה משהו.</div>`}
       ${v.done?`<button class="btn btn-soft" data-act="inView" style="width:100%;margin-top:8px">הצג את התמונה</button>`:''}
@@ -5755,13 +5780,21 @@ function vIntake(){
   if(!q){ v.i=-1; save(); return vIntake(); }
   const cur=v.answers[q.id];
   const answered=cur!=null&&cur!==''&&!(Array.isArray(cur)&&!cur.length);
+  /* Position in the whole questionnaire, not in this channel. Three screens
+     said "שאלה X מתוך Y" with Y of 11, 10 and 21: the questions visible in
+     this channel, a different flow's count, and the core questions across
+     all three. Each was true and together they were unusable. The only one
+     that answers "how much is left" is the last. */
   const inCh=vis.length, chN=INTAKE_CH.length;
+  const before=INTAKE_CH.reduce((n,c,ci)=>n+(ci<v.ch?qList(ci).length:0),0);
+  const allQ=INTAKE_CH.reduce((n,c,ci)=>n+qList(ci).length,0);
+  const atQ=before+v.i+1;
   return `<div class="card ${c.zone}">
     <div class="z-head">${ic(c.icon)}${c.n}</div>
-    <div class="in-prog" role="progressbar" aria-valuemin="0" aria-valuemax="${inCh}"
-         aria-valuenow="${v.i+1}" aria-label="שאלה ${v.i+1} מתוך ${inCh}">
-      <span style="--v:${((v.i+1)/inCh).toFixed(3)}"></span></div>
-    <div class="in-prog-t">שאלה ${v.i+1} מתוך ${inCh} · ערוץ ${v.ch+1} מתוך ${chN}</div>
+    <div class="in-prog" role="progressbar" aria-valuemin="0" aria-valuemax="${allQ}"
+         aria-valuenow="${atQ}" aria-label="שאלה ${atQ} מתוך ${allQ}">
+      <span style="--v:${(atQ/allQ).toFixed(3)}"></span></div>
+    <div class="in-prog-t">שאלה ${atQ} מתוך ${allQ} · חלק ${v.ch+1} מתוך ${chN}</div>
     ${v.i===0?`<div class="anchor-sub" style="margin-bottom:10px">${c.intro}</div>`:''}
     <div class="anchor-title">${q.t}</div>
     ${q.a?intakeChipRow(q,cur):intakeField(q,cur)}
@@ -6376,12 +6409,12 @@ function importSamsungExport(txt){
 let SH_SCAN=null;
 function sheetSamsung(){
   SH_SCAN=null;
-  openSheet(`<h3>ייבוא מסמסונג הלת׳</h3>
+  openSheet(`<h3>ייבוא מSamsung Health</h3>
     <div class="sub">פעם אחת כדי למלא את ההיסטוריה, ואחר כך פעם בחודש. זה מביא את מה ש-Health Connect לא מעביר לעולם: שונות הדופק, מדד הלחץ והרכב הגוף.</div>
 
     <div class="grp first">איך מוציאים את הקובץ</div>
     <div class="stp-how">
-      <div>1. בסמסונג הלת׳: שלוש הנקודות למעלה, הגדרות, ואז הורדת נתונים אישיים.</div>
+      <div>1. בSamsung Health: שלוש הנקודות למעלה, הגדרות, ואז הורדת נתונים אישיים.</div>
       <div style="margin-top:8px">2. לאשר, ולהתחבר לחשבון סמסונג כשהוא מבקש. זה השלב שנתקע הכי הרבה.</div>
       <div style="margin-top:8px">3. ההורדה באה בשני חלקים, והשני ארוך. להשאיר את המסך דולק ולא לצאת מהאפליקציה.</div>
       <div style="margin-top:8px">4. הקבצים נוחתים ב: הקבצים שלי, Downloads, Samsung Health.</div>
@@ -7282,13 +7315,16 @@ function sheetSettings(focus){
    <div class="inner" style="margin-top:16px">
      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
        <div style="font-size:14px;font-weight:600;min-width:0">גרסה <span class="ltr">${BUILD}</span></div>
-       <button class="btn sm" data-act="checkUpd" style="flex:none">בדוק עדכון</button></div>
-     <div class="hint" id="updLine">${NATIVE?'':'בדפדפן אין צורך בעדכון, הדף תמיד עדכני.'}</div>
+       <!-- There is nothing to check for in a browser, and the line beneath
+            this one already says so; offering the button anyway made the
+            screen argue with itself. -->
+       ${NATIVE?'<button class="btn sm" data-act="checkUpd" style="flex:none">בדוק עדכון</button>':''}</div>
+     <div class="hint" id="updLine">${NATIVE?'':'בדפדפן הגרסה תמיד עדכנית.'}</div>
    </div>
 
 
    <div class="sec" style="margin-top:20px">הקובץ שלך</div>
-   <div class="hint" style="margin-top:0">ייצוא ואיפוס הם פעולות על התיק, לא חלקים ממנו, ולכן הם כאן.</div>
+   <div class="hint" style="margin-top:0">גיבוי של כל המידע, או מחיקה שלו.</div>
    <div class="btns" style="margin-top:8px">
      <button class="btn btn-soft" data-act="openOut" style="flex:1">ייצוא</button>
      <button class="btn btn-soft" data-act="openReset" style="flex:1">איפוס</button>
@@ -7300,7 +7336,7 @@ function sheetSettings(focus){
    <div class="hint" style="margin-top:0">שימושי בשבועות הראשונים. אפשר לכבות כשזה כבר לא נחוץ.</div>
 
    <div class="sec" style="margin-top:20px">מה שנוגע לך</div>
-   <div class="hint" style="margin-top:0">שעת היקיצה הרגילה, מה שאתה רוצה מהתוכנית, שנת לידה, גובה, מין, אבחנות, מאכלים שלא נכנסים לתפריט ומספר הקרדיולוג הם תשובות עליך, לא הגדרות של האפליקציה. כולם נשאלים בפגישת ההיכרות ומשתנים שם.</div>
+   <div class="hint" style="margin-top:0">שעת היקיצה הרגילה, מה שאתה רוצה מהתוכנית, שנת לידה, גובה, מין, אבחנות, מאכלים שלא נכנסים לתפריט ומספר הקרדיולוג אלה תשובות עליך, לא הגדרות של האפליקציה. כולן נשאלות בפגישת ההיכרות ושם גם משנים אותן.</div>
    <button class="btn btn-soft" data-act="inReopen" style="width:100%">פגישת ההיכרות (${intakeAnswered()} מתוך ${intakeTotal()})</button>
    <button class="btn btn-soft" data-act="meds" style="width:100%;margin-top:8px">התרופות שלי (${liveMeds().length})</button>
    `}
