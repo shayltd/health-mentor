@@ -291,6 +291,8 @@ header .icon-btn{background:var(--head-btn);border:none;color:var(--head-btn-ink
    is a list. A bullet's reason sits beneath it, quieter, so the eye can run
    down the bold items alone and stop where it wants to. */
 .letter{padding-top:4px}
+.let-foot{margin-top:20px;padding-top:12px;border-top:1px solid var(--line);
+  font-size:11px;line-height:1.55;color:var(--ink-3)}
 /* The letter's opening. Sixteen numbered sections is what a clinician writes
    and what nobody reads on a phone, so the letter now opens with the four
    figures it is all about and folds the rest into four acts. */
@@ -2808,7 +2810,28 @@ function labBars(hist,goal,an){
     <span style="font-size:11.5px;color:var(--ink-3)">הקו המקווקו הוא היעד. מדידות בחודשים רחוקים, לכן טורים ולא קו.</span></div>`:''}`;
 }
 
-function metPanel(title,rows,unit,chart,note){
+/* An empty measure explained where its number would come from and then
+   offered no way to go and get it. The explanation without the action is the
+   worst of both: he now knows exactly what he cannot do from here.
+
+   Which button depends on how that measure actually arrives. The watch writes
+   most of them to Health Connect, so there the action is a sync, and only in
+   the installed app, since in a browser there is no watch to ask. Variability
+   never passes through Health Connect at all, so there the action is the
+   Samsung export. Typing it in by hand works for every one of them, because
+   the morning sheet has a field for each, so that one is always offered. */
+const PANEL_HC={sleep:'sleep',steps:'steps',rhr:'rhr',spo2:'spo2',body:'weight',press:'sys'};
+function metFill(key){
+  if(!key) return '';
+  const b=[];
+  if(key==='hrv') b.push(['samsungImport','ייבוא קובץ']);
+  else if(NATIVE && SH_HC_HAS.has(PANEL_HC[key]||key)) b.push(['nativeSync','משוך מהשעון']);
+  b.push(['editMetrics','הזנה ידנית']);
+  return `<div class="btns" style="margin-top:10px">${b.map(([a,t],i)=>
+    `<button class="btn sm ${i===0?'btn-sage':'btn-soft'}" data-act="${a}" style="flex:1">${t}</button>`).join('')}</div>`;
+}
+
+function metPanel(title,rows,unit,chart,note,key,solo){
   const pts=rows.filter(r=>r.v!=null);
   const last=pts[pts.length-1];
   /* A measure with nothing in it keeps its panel, because a panel that
@@ -2817,11 +2840,12 @@ function metPanel(title,rows,unit,chart,note){
      of empty chart under it makes the screen read as broken rather than as
      waiting. */
   if(!pts.length) return `<div class="zone z-measure" style="margin-bottom:8px;padding:13px 16px">
-    <div class="row" style="align-items:baseline">
+    ${solo?`<div class="row" style="align-items:baseline">
       <div class="z-head" style="margin:0;opacity:.72">${title}</div>
       <div class="na-inline" style="font-size:13.5px">אין נתונים</div>
-    </div>
-    ${note?`<div class="hint" style="margin-top:4px">${note}</div>`:''}
+    </div>`:''}
+    ${note?`<div class="hint" style="margin-top:${solo?4:0}px">${note}</div>`:''}
+    ${metFill(key)}
   </div>`;
   const val=typeof last.v==='object'?last.v.s+'/'+last.v.d:last.v;
   return `<div class="zone z-measure" style="margin-bottom:12px">
@@ -2850,18 +2874,18 @@ function vMetrics(){
      measure with a personal band and a clinician's ceiling on it, and the
      one a bad night shows up in first. */
   h+=metPanel('דופק מנוחה', rhr, 'פעימות', chRHR(rhr,150),
-    metN(rhr)>1?'הפס הוא הטווח האישי שלך. נקודה כהה היא יום מעליו.':'מגיע מהשעון דרך Health Connect.');
+    metN(rhr)>1?'הפס הוא הטווח האישי שלך. נקודה כהה היא יום מעליו.':'מגיע מהשעון דרך Health Connect.','rhr',true);
 
   /* The rest are a list. A row opens into exactly the panel it used to be,
      so nothing is lost and the screen is a screen rather than four. */
   const openPanel={
     sleep:()=>metPanel('שינה', slp, 'שעות', chColM(slp,140,CH_C.sleep,{target:7,targetLbl:'7 שעות',label:'שעות שינה ללילה'}),
-      metN(slp)?'':'מגיעה מהשעון דרך Health Connect.'),
+      metN(slp)?'':'מגיעה מהשעון דרך Health Connect.','sleep'),
     steps:()=>metPanel('צעדים', stp, 'ביום', chColM(stp,140,CH_C.steps,{target:6000,targetLbl:'6,000',label:'צעדים ליום'}),
-      metN(stp)?'':'מגיעים מהשעון או מהטלפון דרך Health Connect.'),
+      metN(stp)?'':'מגיעים מהשעון או מהטלפון דרך Health Connect.','steps'),
   };
   openPanel.body=()=> (!metN(wt)&&!metN(fat))
-    ? metPanel('הרכב הגוף', [], 'ק״ג', '', 'משקל מגיע ממשקל חכם או מהזנה ידנית. אחוז שומן רק ממשקל שמודד אותו.')
+    ? metPanel('הרכב הגוף', [], 'ק״ג', '', 'משקל מגיע ממשקל חכם או מהזנה ידנית. אחוז שומן רק ממשקל שמודד אותו.','body')
     : `<div class="zone z-measure" style="margin:0 0 4px">
     <div class="lbl" style="margin:8px 0 0;color:${CH_C.body}">משקל, ק״ג</div>
     ${chLineM(wt,120,CH_C.body,{label:'משקל',maxGap:14})}
@@ -2869,11 +2893,11 @@ function vMetrics(){
     ${chLineM(fat,110,CH_C.body2,{label:'אחוז שומן',maxGap:21})}
   </div>`;
   openPanel.hrv=()=>metPanel('שונות הדופק', hrv, 'מילישניות', chLineM(hrv,130,CH_C.pulse2,{label:'שונות הדופק',maxGap:3}),
-    metN(hrv)?'':'לא עוברת דרך Health Connect. היא מגיעה רק מהייצוא של Samsung Health.');
+    metN(hrv)?'':'לא עוברת דרך Health Connect. היא מגיעה רק מהייצוא של Samsung Health.','hrv');
   openPanel.spo2=()=>metPanel('חמצן בדם', spo2, '%', chSpotM(spo2,120,CH_C.pulse,{floor:95,floorLbl:'95%',label:'חמצן בדם'}),
-    metN(spo2)?'מדידות נקודתיות, בלי קו ביניהן.':'נמדד בשעון רק כשמבקשים, או בשינה אם הופעל.');
+    metN(spo2)?'מדידות נקודתיות, בלי קו ביניהן.':'נמדד בשעון רק כשמבקשים, או בשינה אם הופעל.','spo2');
   openPanel.press=()=>metPanel('לחץ דם', press, 'ממ״כ', chPressM(press,130),
-    press.some(r=>r.v)?'כל מדידה היא הקו בין העליון לתחתון.':'ממד שלא נמדד בשעון. מגיע ממד לחץ דם ביתי שמסונכרן, או מהזנה ידנית.');
+    press.some(r=>r.v)?'כל מדידה היא הקו בין העליון לתחתון.':'ממד שלא נמדד בשעון. מגיע ממד לחץ דם ביתי שמסונכרן, או מהזנה ידנית.','press');
 
   /* Blood pressure is a pair and has no single value to spark, so its row
      carries the count and opens to the chart that can show a pair. */
@@ -4536,6 +4560,16 @@ function clinicPlan(ctx){
 }
 function buildLetter(kind){ const ctx=clinicLetter(kind); return clinicPlan(ctx); }
 
+/* What this app is and is not. It said this once, inside the export screen,
+   which only someone already exporting would ever reach. It is the same
+   sentence everywhere now, and it appears where the app comes closest to
+   sounding like a clinician: at the foot of the letter, at the foot of the
+   plan that sets his numbers, and in the settings as a statement of its own.
+   Not a banner on every screen, which is read once and then never again. */
+const DISCLAIM='זהו תיעוד אישי שאתה מנהל לעצמך, ולא רשומה רפואית ולא אבחנה. היעדים כאן מחושבים מהנתונים שהזנת ומהנחיות כלליות, ואין להם ערך של ייעוץ רפואי. מה שרופא, דיאטנית או פיזיותרפיסט אמרו לך גובר תמיד. בכל שינוי בתרופות, באבחנה או בפעילות, ההחלטה היא של המטפל שלך.';
+/* The short form, for the foot of a document that leaves the app. */
+const DISCLAIM_DOC='המכתב הזה הופק מאפליקציה אישית, מהנתונים שהוזנו בה. הוא אינו אבחנה ואינו רשומה רפואית, ואינו תחליף לרופא או לדיאטנית.';
+
 /* The sixteen sections, gathered into the four questions they answer. The
    grouping reads the number each heading already carries, so a letter written
    before this lands the same way without being rewritten. */
@@ -4584,6 +4618,10 @@ function sumCard(r,i){
       ${rest.map(secBlock).join('')}</details>`;
     body=letHead(r)+body;
   } else body=legacyBody(r);
+  /* In the document, not beside it: this letter is written in the form of a
+     clinic letter and is meant to be printed and handed over, so the line
+     saying who wrote it has to be printed with it. */
+  body+=`<div class="let-foot">${DISCLAIM_DOC}</div>`;
   return `<details class="card z-measure sum"${i===0?' open':''} style="margin-bottom:10px">
     <summary><span class="sum-k">${SUM_KIND[r.kind]||'פגישה'}</span>
       <span class="sum-d ltr">${heFull(r.date)}</span>${chev(14)}</summary>
@@ -4833,7 +4871,7 @@ function vFile(){
     h+=sumWarn();
     h+=`<div class="card z-measure" style="margin-bottom:10px">
       <div class="z-head">${ic('bulb')}מה התיק הזה הוא ומה הוא לא</div>
-      <div class="anchor-sub">זהו תיעוד אישי שאתה מנהל לעצמך, ולא רשומה רפואית ולא אבחנה. היעדים כאן מחושבים מהנתונים שהזנת ומהנחיות כלליות, ואין להם ערך של ייעוץ רפואי. מה שרופא, דיאטנית או פיזיותרפיסט אמרו לך גובר תמיד. בכל שינוי בתרופות, באבחנה או בפעילות, ההחלטה היא של המטפל שלך.</div>
+      <div class="anchor-sub">${DISCLAIM}</div>
     </div>`;
     const sh=sumHealth();
     h+=`<div class="card z-measure">
@@ -5241,6 +5279,9 @@ function sumDoor(){
    above them, because that is what you decide by. */
 function vFood(){
   const d=today(), x=day(d), t=deriveTargets();
+  /* The numbers on this screen are the closest the app comes to prescribing,
+     so it says at the foot whose numbers they are. goalSrc() names the source
+     of each individual goal; this names the source of the whole screen. */
   const eaten=(x.ate||[]).reduce((a,m)=>a+(+m.kcal||0),0);
   const prot =(x.ate||[]).reduce((a,m)=>a+(+m.protein||0),0);
   const sat  =(x.ate||[]).reduce((a,m)=>a+(+m.satfat||0),0);
@@ -5274,7 +5315,8 @@ function vFood(){
       <button class="btn btn-soft" data-act="bank" style="width:100%">בנק הארוחות</button>
       <button class="btn btn-soft" data-act="shop" style="width:100%">מרכיבים לשבוע</button>
     </div>
-  </section>`;
+  </section>
+  <div class="let-foot" style="margin:14px 2px 0">${DISCLAIM}</div>`;
   return h;
 }
 
@@ -7324,11 +7366,17 @@ function sheetSettings(focus){
 
 
    <div class="sec" style="margin-top:20px">הקובץ שלך</div>
-   <div class="hint" style="margin-top:0">גיבוי של כל המידע, או מחיקה שלו.</div>
-   <div class="btns" style="margin-top:8px">
-     <button class="btn btn-soft" data-act="openOut" style="flex:1">ייצוא</button>
-     <button class="btn btn-soft" data-act="openReset" style="flex:1">איפוס</button>
-   </div>
+   <div class="hint" style="margin-top:0">גיבוי של כל מה שהזנת, לשמירה או כדי לקחת לרופא.</div>
+   <button class="btn btn-soft" data-act="openOut" style="width:100%;margin-top:8px">ייצוא</button>
+   <!-- These two were twin buttons side by side in the same grey: one keeps
+        the record and one destroys it, and at thumb speed they were the same
+        button. They are no longer a pair, the destructive one says what it
+        destroys, and it is the only thing on this screen in that colour. -->
+   <button class="btn btn-wipe" data-act="openReset" style="width:100%;margin-top:16px">מחיקת נתונים</button>
+   <div class="hint" style="margin-top:6px">אפשר למחוק חלק אחד או את הכול. למחיקה אין ביטול, אז כדאי לייצא קודם.</div>
+
+   <div class="sec" style="margin-top:20px">מה האפליקציה הזאת היא ומה היא לא</div>
+   <div class="hint" style="margin-top:0">${DISCLAIM}</div>
 
    <div class="sec" style="margin-top:20px">מצב בדיקה</div>
    <label class="row-chk"><input type="checkbox" id="sDev" ${devOn()?'checked':''}>
