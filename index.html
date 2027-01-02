@@ -65,7 +65,13 @@ body{
   font-variant-numeric:tabular-nums;transition:background .4s,color .4s;
 }
 .wrap{width:100%;max-width:430px;min-height:100dvh;background:var(--bg);
-  display:flex;flex-direction:column;position:relative;padding:20px 16px 152px;gap:16px}
+  display:flex;flex-direction:column;position:relative;gap:16px;
+  /* The dock is fixed, so the page has to end above it. 152px was the height
+     of a dock holding the tabs and the voice row. Turning the test bar on
+     adds a row, and the page went on ending where it always had, so the last
+     card on every screen sat behind the bar. Measured now, with the old
+     figure as the value before the first measurement lands. */
+  padding:20px 16px calc(var(--dock-h,128px) + 24px)}
 h1,h2,h3{font-weight:700}
 button{font-family:inherit;color:inherit;cursor:pointer;border:none;background:none}
 .ltr{direction:ltr;unicode-bidi:isolate;display:inline-block}
@@ -189,8 +195,8 @@ header{display:flex;align-items:flex-start;justify-content:space-between;padding
 /* These wrap rather than scroll. Scrolling kept five of the nine bands
    off-screen, and a band he never saw is a feature he reported as missing.
    Wrapping costs two rows of height and shows the whole file at once. */
-.tabs.scroll{display:flex;flex-wrap:wrap;gap:6px;padding-bottom:4px}
-.tabs.scroll .tab{flex:0 0 auto;padding-inline:13px;white-space:nowrap;min-height:38px;font-size:12.5px}
+.tabs.scroll{display:flex;flex-wrap:wrap;gap:8px;padding-bottom:4px}
+.tabs.scroll .tab{flex:0 0 auto;padding-inline:12px;white-space:nowrap;min-height:38px;font-size:12.5px}
 .sum>summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;padding:2px}
 .sum>summary::-webkit-details-marker{display:none}
 .sum-k{font-size:14px;font-weight:700;color:var(--ink);flex:1}
@@ -206,10 +212,10 @@ header{display:flex;align-items:flex-start;justify-content:space-between;padding
 /* The letter's opening. Sixteen numbered sections is what a clinician writes
    and what nobody reads on a phone, so the letter now opens with the four
    figures it is all about and folds the rest into four acts. */
-.let-top{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:10px 0 4px}
-.let-t{background:var(--bg);border-radius:var(--r-s);padding:11px 12px}
+.let-top{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:8px 0 4px}
+.let-t{background:var(--bg);border-radius:var(--r-s);padding:12px}
 .let-t .v{font-size:20px;font-weight:700;letter-spacing:-.02em;line-height:1.2}
-.let-t .l{font-size:11.5px;color:var(--ink-3);margin-top:3px;line-height:1.35}
+.let-t .l{font-size:11.5px;color:var(--ink-3);margin-top:4px;line-height:1.35}
 .let-aim{font-size:14.5px;line-height:1.5;color:var(--ink-2);margin:12px 0 2px}
 .let-act{border-top:1px solid var(--z2-line)}
 .let-act>summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;
@@ -227,7 +233,7 @@ header{display:flex;align-items:flex-start;justify-content:space-between;padding
 /* The test bar. Quieter than anything it sits under, because it is
    scaffolding and not part of the app he is judging, but still at the 44px
    every other target uses. */
-.devbar{display:flex;gap:6px;padding:6px 14px 2px}
+.devbar{display:flex;gap:8px;padding:8px 12px 4px}
 .dev-b{flex:1;min-height:44px;padding:0 8px;font-size:12.5px;font-weight:600;
   color:var(--ink-2);background:var(--z2-bg2);border:1px dashed var(--z2-line);
   border-radius:10px;cursor:pointer}
