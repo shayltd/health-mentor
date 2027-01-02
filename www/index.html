@@ -29,7 +29,11 @@
   --z1:#ECF1F5; --z1-line:#D9E2EA; --z1-ink:#3A5568; --z1-track:#D3DEE7;
   --z2:#EBF4EE; --z2-line:#D4E4D9; --z2-ink:#47745A; --z2-track:#D5E4DA;
   --z3:#F7EEE8; --z3-line:#E8D7CC; --z3-ink:#BC6A49;
-  --amber:#C4832F; --red:#A8554B;
+  --amber:#C4832F; --red:#A8554B; --sage:#5B8468;
+  /* A tone between --ink and --ink-2, and the soft fill the zone-2 family
+     uses for a placeholder, a disabled control and the test bar. Both were
+     being read by real rules while declared nowhere. */
+  --ink-1:#37434E; --z2-bg2:#E3EDE6;
   /* status, and nothing else: no zone and no category may use these */
   --st-flag:#9C6B2F; --st-calm:#5E7385;
   --blue:#3A5568; --green:#47745A; --terra:#BC6A49; --green-deep:#35573F; --terra-deep:#8E4F36;
@@ -164,7 +168,7 @@ header{display:flex;align-items:flex-start;justify-content:space-between;padding
 
 .dock{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:430px;
   padding:0 16px calc(env(safe-area-inset-bottom,0px) + 8px);z-index:40;
-  background:linear-gradient(to top,var(--bg) 72%,transparent);display:flex;flex-direction:column;gap:8px}
+  background:linear-gradient(to top,var(--bg) calc(100% - 16px),transparent);display:flex;flex-direction:column;gap:8px}
 .voice-pill{height:50px;background:var(--surface);border:none;border-radius:999px;
   box-shadow:var(--sh-f);display:flex;align-items:center;padding:0 8px 0 8px;gap:8px}
 .voice-pill input{flex:1;border:none;outline:none;background:transparent;font-family:inherit;
@@ -303,6 +307,11 @@ header{display:flex;align-items:flex-start;justify-content:space-between;padding
 .sheet .pair{display:flex;align-items:center;gap:8px}
 .sheet .pair input{flex:1;min-width:0}
 .sheet .pair-sep{color:var(--ink-3);font-size:17px}
+/* The label was only ever declared inside a sheet, so the same class used on
+   a screen (the two plots in the body-composition panel) rendered at body
+   size and competed with the panel's own heading. The scoped rule still
+   wins inside a sheet; this one catches everywhere else. */
+.lbl{font-size:13px;color:var(--ink-2);font-weight:600;margin:16px 0 8px}
 .sheet .lbl{font-size:13px;color:var(--ink-2);font-weight:600;margin:16px 0 8px}
 /* Seven days of four dish names ran as a wall of prose. One day is open, the
    rest show the day and its first meal and open on a tap. */
@@ -2269,7 +2278,9 @@ function chRHR(rows,h=150){
   const base=avg(pts.map(p=>p.v));
   const lo=Math.min(...pts.map(p=>p.v)), hi=Math.max(...pts.map(p=>p.v));
   const yMin=Math.floor(Math.min(lo,base-6)-2), yMax=Math.ceil(Math.max(hi,base+6)+2);
-  const L=34,R=10,T=10,B=20, pw=CW-L-R, ph=h-T-B;
+  /* Same margins as chFrame, so the value scale lands on the right edge
+     where every other panel on this screen puts it. */
+  const L=12,R=40,T=10,B=20, pw=CW-L-R, ph=h-T-B;
   const X=i=>L+pw-(i/(rows.length-1))*pw;
   const Y=v=>T+ph-((v-yMin)/(yMax-yMin))*ph;
   const bandT=Y(base+4), bandB=Y(base-4);
@@ -2285,7 +2296,7 @@ function chRHR(rows,h=150){
   let dots=pts.map(p=>{const idx=rows.indexOf(p);const out=p.v>base+4;
     return `<circle cx="${X(idx).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="${out?4.5:3}" fill="${out?'var(--st-flag)':'var(--z1-ink)'}"/>`;}).join('');
   let ticks=[yMin,Math.round((yMin+yMax)/2),yMax].map(v=>
-    `<text x="${L-6}" y="${(Y(v)+4).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--ink-3)">${v}</text>
+    `<text x="${CW-R+6}" y="${(Y(v)+4).toFixed(1)}" text-anchor="start" font-size="10.5" fill="var(--ink-3)">${v}</text>
      <line x1="${L}" x2="${CW-R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="var(--line)" stroke-width="1"/>`).join('');
   const cap=S.directive.hrCeiling;
   let capLine='';
