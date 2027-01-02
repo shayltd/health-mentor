@@ -248,7 +248,7 @@ header .icon-btn{background:var(--head-btn);border:none;color:var(--head-btn-ink
    Wrapping costs two rows of height and shows the whole file at once. */
 .tabs.scroll{display:flex;flex-wrap:wrap;gap:8px;padding-bottom:4px}
 /* Five filters across a phone: equal shares of one row, never wrapped. */
-.band-strip{flex-wrap:nowrap;gap:6px}
+.band-strip{flex-wrap:nowrap;gap:4px}
 .band-strip .tab{flex:1 1 0;min-width:0;padding-inline:4px}
 .tabs.scroll .tab{flex:0 0 auto;padding-inline:12px;white-space:nowrap;min-height:38px;font-size:12.5px}
 .sum>summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;padding:2px}
@@ -3052,7 +3052,8 @@ function render(){
   const d=today(), x=day(d), now=new Date();
   $('#hdDate').textContent=(view==='today'?HE_D[now.getDay()]+', '+now.getDate()+' ב'+HE_M[now.getMonth()]:
     view==='week'?'סקירה שבועית':view==='month'?'סקירה חודשית':
-    view==='visit'?'פגישה':view==='metrics'?'מדדים':view==='history'?'תיק רפואי':'ארכיון');
+    view==='visit'?'פגישה':view==='metrics'?'מדדים':view==='food'?'אוכל':
+    view==='history'?'תיק רפואי':'ארכיון');
   const since=(typeof monthsSinceEvent==='function')?monthsSinceEvent():null;
   const tplus=since==null?'':' · שבוע '+(Math.floor(since*30.44/7)+1);
   /* The waking time sets every anchor in the day, and there was no way to
@@ -3066,7 +3067,9 @@ function render(){
   const p=$('#hdPill'); const dk=S.directive.kind;
   p.textContent = dk==='unset'?'לא הוגדר' : dk==='rest'?'מנוחה' : S.directive.text;
   p.className='pill'+(dk==='rest'?' rest':'')+(dk==='unset'?' unset':'');
-  document.querySelectorAll('.nv').forEach(b=>b.classList.toggle('on',b.dataset.v===view));
+  const TAB_OF={food:'today'};
+  const lit=TAB_OF[view]||view;
+  document.querySelectorAll('.nv').forEach(b=>b.classList.toggle('on',b.dataset.v===lit));
   const dv=document.getElementById('dockVoice');
   dv.style.visibility = view==='today'?'visible':'hidden';
   dv.innerHTML = view==='today'?`<div class="voice-pill">
@@ -3080,6 +3083,7 @@ function render(){
   if(view==='metrics') fileBand='metrics';
   app.innerHTML = view==='today'?vToday()
     :view==='metrics'?vFile()
+    :view==='food'?vFood()
     :view==='visit'?(intakeShow?intakePicture():intakeDue()?vIntake():sumDoor()+vVisit())
     :vHistory();
   bind();
@@ -3297,11 +3301,8 @@ function vToday(){
       </div>
       <button class="water-btn ltr" data-act="water">+0.5L</button>
     </div>
-    <div class="linkrow">
-      <button data-act="menu">תפריט השבוע</button>
-      <button data-act="bank">בנק הארוחות</button>
-      <button data-act="shop">מרכיבים לשבוע</button>
-    </div>
+    <button class="btn btn-soft sm" data-act="goFood" style="width:100%;margin-top:12px">
+      תכנון האוכל · תפריט, בנק ומרכיבים</button>
   </section>`;
 
   h+=duoHtml;
@@ -4935,6 +4936,48 @@ function sumDoor(){
       <span style="display:block;font-size:11.5px;color:var(--ink-3);margin-top:2px">${
         n?heCount(n,'סיכום אחד','סיכומים')+' · האחרון נכתב בסוף פגישה':'הראשון נכתב בסוף פגישת ההיכרות'}</span>
     </span>${chev(17)}</button>`;
+}
+
+/* The food-planning screen. Nothing new: the three screens that used to be
+   links at the foot of the day's meal card, with the day's remaining budget
+   above them, because that is what you decide by. */
+function vFood(){
+  const d=today(), x=day(d), t=deriveTargets();
+  const eaten=(x.ate||[]).reduce((a,m)=>a+(+m.kcal||0),0);
+  const prot =(x.ate||[]).reduce((a,m)=>a+(+m.protein||0),0);
+  const sat  =(x.ate||[]).reduce((a,m)=>a+(+m.satfat||0),0);
+  const bar=(name,have,goal,unit,tone)=>{
+    if(!goal) return '';
+    const pct=Math.max(0,Math.min(1,have/goal));
+    return `<div style="margin-top:12px">
+      <div class="water-label"><span>${name}</span>
+        <span class="ltr"><b>${Math.round(have)}</b> / ${Math.round(goal)} ${unit}</span></div>
+      <div class="water-bar" style="margin-top:6px"><span style="--v:${pct.toFixed(3)};background:${tone}"></span></div>
+    </div>`;
+  };
+  /* deriveTargets hands back an object: items, flags, attn and energy.
+     Calories are energy; the rest are items keyed by k, holding value. */
+  const g=k=>{ const r=((t&&t.items)||[]).find(y=>y.k===k); return r?+r.value||0:0; };
+  const kcalGoal=(t&&t.energy&&(t.energy.target||t.energy.kcal))||0;
+  let h=`<section class="card z-food hero" style="margin-bottom:12px">
+    <button class="zone-tag" data-act="zone" data-z="food" style="width:100%;justify-content:space-between">
+      <span style="display:inline-flex;align-items:center;gap:8px">${ic('utensils')}תכנון האוכל</span>
+      <span style="display:inline-flex">${chev(17)}</span></button>
+    <div class="sec" style="margin:8px 0 0">נאכל היום</div>
+    ${bar('קלוריות',eaten,kcalGoal,'',"var(--accent)")}
+    ${bar('חלבון',prot,g('protein'),'גרם',"var(--z1-ink)")}
+    ${bar('שומן רווי',sat,g('satfat'),'גרם',"var(--amber-2)")}
+    ${kcalGoal||g('protein')?'':'<div class="hint" style="margin-top:10px">היעדים ייקבעו אחרי שיוזן משקל ובדיקת דם.</div>'}
+  </section>
+  <section class="card z-food">
+    <div class="sec" style="margin:0 0 10px">לאן ללכת</div>
+    <div class="btns" style="flex-direction:column;gap:8px">
+      <button class="btn btn-soft" data-act="menu" style="width:100%">תפריט השבוע</button>
+      <button class="btn btn-soft" data-act="bank" style="width:100%">בנק הארוחות</button>
+      <button class="btn btn-soft" data-act="shop" style="width:100%">מרכיבים לשבוע</button>
+    </div>
+  </section>`;
+  return h;
 }
 
 function vVisit(){
@@ -8058,6 +8101,7 @@ async function act(ds,el){
       save(); closeSheet(); render(); toast('עודכן'); break;}
     case 'fileBand': fileBand=ds.k; render(); window.scrollTo(0,0); showBand(); break;
     /* the bands that left the strip keep their one way in */
+    case 'goFood': view='food'; render(); window.scrollTo(0,0); break;
     case 'openSums': fileBand='sum'; view='history'; render(); window.scrollTo(0,0); break;
     case 'openOut':  fileBand='out';  view='history'; closeSheet(); render(); window.scrollTo(0,0); break;
     case 'openReset':fileBand='reset';view='history'; closeSheet(); render(); window.scrollTo(0,0); break;
