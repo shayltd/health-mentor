@@ -282,6 +282,15 @@ header .icon-btn{background:var(--head-btn);border:none;color:var(--head-btn-ink
 .let-act>summary::-webkit-details-marker{display:none}
 .let-act>summary .n{font-size:11.5px;font-weight:600;color:var(--ink-3);margin-inline-start:auto}
 .let-act>summary svg{transition:transform var(--dur-short) var(--ease-out);flex:none}
+/* The act's own tile, the same 34px square the cards use, so a reader
+   scanning the four finds the one he wants by its mark. */
+.act-i{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;
+  border-radius:var(--r-ctl);flex:none}
+.act-i svg{width:16px;height:16px;transition:none}
+.let-act[open]>summary .act-i svg{transform:none}
+.act-z1 .act-i{background:var(--z1);color:var(--z1-ink)}
+.act-z2 .act-i{background:var(--z2);color:var(--z2-ink)}
+.act-z3 .act-i{background:var(--z3);color:var(--terra-deep)}
 .let-act[open]>summary svg{transform:rotate(-90deg)}
 .let-act .let-h:first-child{margin-top:4px}
 .let-h{font-size:12px;font-weight:700;color:var(--ink-1);margin:24px 0 12px;
@@ -4325,10 +4334,10 @@ function buildLetter(kind){ const ctx=clinicLetter(kind); return clinicPlan(ctx)
    grouping reads the number each heading already carries, so a letter written
    before this lands the same way without being rewritten. */
 const LET_ACTS=[
-  {n:'הרקע',          t:'מי אתה ומה הביא אותך',        from:1,  to:6},
-  {n:'המספרים',       t:'מה הבדיקות והיעדים אומרים',   from:7,  to:8},
-  {n:'התוכנית',       t:'מה עושים מחר בבוקר',          from:9,  to:13},
-  {n:'הרגלים ומעקב',  t:'מה לחזק, מה להפחית, ומתי נפגשים', from:14, to:99}
+  {n:'הרקע',          t:'מי אתה ומה הביא אותך',        from:1,  to:6,  i:'standing', z:'z1'},
+  {n:'המספרים',       t:'מה הבדיקות והיעדים אומרים',   from:7,  to:8,  i:'dia',      z:'z3'},
+  {n:'התוכנית',       t:'מה עושים מחר בבוקר',          from:9,  to:13, i:'utensils', z:'z2'},
+  {n:'הרגלים ומעקב',  t:'מה לחזק, מה להפחית, ומתי נפגשים', from:14, to:99, i:'heart', z:'z2'}
 ];
 function letActOf(h){ const m=/^\s*(\d+)\./.exec(String(h||'')); return m?+m[1]:0; }
 /* The four figures the whole letter is about, so there is something to read
@@ -4357,8 +4366,9 @@ function sumCard(r,i){
       const secs=r.L.filter(x=>{const n=letActOf(x.h); return n>=act.from&&n<=act.to;});
       secs.forEach(x=>used.add(x));
       if(!secs.length) return '';
-      return `<details class="let-act"${ai===0?' open':''}>
-        <summary>${chev(14)}<span>${act.n}</span><span class="n">${act.t}</span></summary>
+      return `<details class="let-act act-${act.z||'z1'}"${ai===0?' open':''}>
+        <summary>${chev(14)}<span class="act-i">${ic(act.i||'standing')}</span>
+          <span>${act.n}</span><span class="n">${act.t}</span></summary>
         ${secs.map(secBlock).join('')}</details>`;
     }).join('');
     /* Anything the grouping did not claim still has to appear. A section that
