@@ -51,13 +51,35 @@ public class UpdaterPlugin extends Plugin {
                     if (code != 200) throw new Exception("server answered " + code);
                     break;
                 }
+                /* The app is about 50 MB and is usually fetched over mobile data.
+                   When the connection drops mid-transfer the stream simply ends:
+                   no exception is thrown, read returns -1, and the loop exits
+                   happily holding a truncated file. The only check here was that
+                   the file exceeded 100 KB, which half an app passes without
+                   difficulty, so the cut-off file went straight to the installer
+                   and Android answered "there was a problem parsing the package".
+                   The fault looked like a broken build and was a broken download.
+
+                   So: ask how many bytes were promised, and refuse anything else. */
+                long expected = c.getContentLengthLong();
                 long total = 0;
                 try (InputStream in = c.getInputStream(); FileOutputStream fo = new FileOutputStream(out)) {
                     byte[] buf = new byte[65536];
                     int n;
-                    while ((n = in.read(buf)) > 0) { fo.write(buf, 0, n); total += n; }
+                    /* >= 0, not > 0: a stream is allowed to hand back an empty
+                       read without being finished, and -1 is the only end. */
+                    while ((n = in.read(buf)) >= 0) { if (n > 0) { fo.write(buf, 0, n); total += n; } }
+                    fo.getFD().sync();
                 }
-                if (total < 100000) throw new Exception("the download is too small to be an app");
+                if (total < 100000) { out.delete(); throw new Exception("the download is too small to be an app"); }
+                if (expected > 0 && total != expected) {
+                    /* Delete it. A truncated apk left on disk is one the user can
+                       still tap from their downloads and be told the app is
+                       corrupt, long after the cause is forgotten. */
+                    out.delete();
+                    throw new Exception("ההורדה נקטעה: התקבלו " + (total / 1048576)
+                        + " מתוך " + (expected / 1048576) + " מגה. נסה שוב, עדיף ברשת אלחוטית");
+                }
 
                 Uri uri = FileProvider.getUriForFile(
                     getContext(), getContext().getPackageName() + ".fileprovider", out);

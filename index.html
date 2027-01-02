@@ -7192,7 +7192,7 @@ async function openApk(){
     say('מוריד את העדכון…');
     try{
       await U.installFrom({url:APK_URL});
-      say('ההורדה הסתיימה. אשר את ההתקנה במסך שנפתח.');
+      say('ההורדה הסתיימה ונבדקה במלואה. אשר את ההתקנה במסך שנפתח.');
       return;
     }catch(e){
       say(`ההורדה נכשלה (${e&&e.message?e.message:'שגיאה'}).
