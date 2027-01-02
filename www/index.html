@@ -145,7 +145,7 @@ header .icon-btn{background:var(--head-btn);border:none;color:var(--head-btn-ink
 .gauge-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
   justify-content:flex-end;padding-bottom:4px}
 .hr-value{font-size:26px;font-weight:700;letter-spacing:-.02em;color:var(--ink);line-height:1}
-.hr-unit{font-size:12px;font-weight:500;color:var(--ink-2);margin-inline-start:2px}
+.hr-unit{font-size:11px;font-weight:500;color:var(--ink-2);margin-inline-start:4px}
 .hr-limit{font-size:11px;color:var(--z1-ink);font-weight:600;margin-top:4px}
 .hr-limit.alert{color:var(--st-flag)}
 .hr-caption{font-size:12px;color:var(--ink-2);margin-top:8px;text-align:center;line-height:1.35}
@@ -3511,7 +3511,7 @@ function vToday(){
     ${m.rhr!=null?`<div class="gauge-wrap">
       ${gauge(m.rhr)}
       <div class="gauge-center">
-        <div class="hr-value ltr">${m.rhr}<span class="hr-unit">bpm</span></div>
+        <div class="hr-value ltr">${m.rhr}<span class="hr-unit">פעימות</span></div>
         ${base!=null?`<div class="hr-limit">בסיס <span class="ltr">${Math.round(base)}</span></div>`
              :(cap?`<div class="hr-limit">תקרת מאמץ <span class="ltr">${cap}</span></div>`:'')}
         ${ageTag('rhr')}
@@ -3562,7 +3562,7 @@ function vToday(){
 
   h+=`<section class="card z-food">
     <button class="zone-tag" data-act="zone" data-z="food" style="width:100%;justify-content:space-between">
-      <span style="display:inline-flex;align-items:center;gap:8px">${ic(cur.kind==='meds'?'pill':'utensils')}${cur.kind==='meds'?'תרופות':'אוכל ומים'} · ${when}</span>
+      <span style="display:inline-flex;align-items:center;gap:8px">${ic(cur.kind==='meds'?'pill':'utensils')}אוכל ומים · ${when}</span>
       <span style="display:inline-flex">${chev(17)}</span></button>`;
 
   if(inWindow){
@@ -3608,10 +3608,7 @@ function vToday(){
   }
   /* Always here, whatever the card above says, and whether or not a plan
      exists. The slot is worked out when it is pressed. */
-  h+=`<input type="file" id="mealF" accept="image/*" capture="environment" style="display:none">
-      <div class="btns" style="margin-top:14px">
-        <button class="btn btn-soft sm" data-act="mealShot" style="flex:1">צלם את הארוחה</button></div>
-      ${shotStrip(d)}`;
+  h+=`<input type="file" id="mealF" accept="image/*" capture="environment" style="display:none">`;
   h+=`<div class="water-row">
       <div class="water-info">
         <div class="water-label"><span>מים</span><span><span class="ltr">${(x.water/1000).toFixed(1)} / ${(waterGoal()/1000).toFixed(1)}</span> ליטר</span></div>
@@ -3619,6 +3616,9 @@ function vToday(){
       </div>
       <button class="water-btn" data-act="water">חצי ליטר ‎+</button>
     </div>
+    <div class="btns" style="margin-top:14px">
+      <button class="btn btn-soft sm" data-act="mealShot" style="flex:1">צלם את הארוחה</button></div>
+    ${shotStrip(d)}
     <button class="btn btn-soft sm" data-act="goFood" style="width:100%;margin-top:12px">
       תכנון האוכל · תפריט, בנק ומרכיבים</button>
   </section>`;
