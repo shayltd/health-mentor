@@ -199,7 +199,11 @@ header .icon-btn{background:var(--head-btn);border:none;color:var(--head-btn-ink
 .btn:active{transform:scale(.975)}
 .btn-sage{background:var(--accent);color:var(--white)}
 .btn-terra{background:var(--terra-deep);color:var(--white)}
-.btn-slate{background:var(--z1-ink);color:var(--white)}
+/* btn-slate is gone. It was doing two opposite jobs: four cancels and seven
+   saves, which meant a solid dark block sometimes meant "go" and sometimes
+   meant "don't". A cancel is the quiet button beside the green one, and a
+   save is the green one. btn-terra keeps only what it is for, which here is
+   one emergency call. */
 .btn-soft{background:var(--surface);color:var(--ink);border:1px solid var(--line)}
 .btn-sage[disabled]{background:var(--body);color:var(--ink-2)}
 /* Destructive: the app's own terracotta, outlined rather than filled, so it is
@@ -3555,13 +3559,13 @@ function vToday(){
 
   if(tr.state==='unknown'){
     h+=`<div class="actions-row" style="margin-top:12px">
-      <button class="btn btn-terra" data-act="setDirective">מה הרופא אישר</button>
+      <button class="btn btn-sage" data-act="setDirective">מה הרופא אישר</button>
       <button class="btn btn-soft" data-act="setupOpen">להקמה</button>
     </div>`;
   }
   if(tr.state==='nogear'){
     h+=`<div class="actions-row" style="margin-top:12px">
-      <button class="btn btn-terra" data-act="gearEdit">למה יש לי גישה</button>
+      <button class="btn btn-sage" data-act="gearEdit">למה יש לי גישה</button>
     </div>`;
   }
   if(tr.noGear||tr.noMove) h+=`<div class="hint">${[tr.noGear?`${tr.noGear} בגלל גישה שאין לך`:'',
@@ -5280,7 +5284,7 @@ function vVisit(){
         <div class="anchor-sub" style="margin-top:4px">${d.why}</div>
         <button data-act="visitVeto" data-i="${i}" style="font-size:13px;color:var(--z3-ink);min-height:44px;padding-inline:4px;text-decoration:underline">${(v.veto||[]).includes(i)?'בוטל, החזר':'זה לא יעבוד לי'}</button>
       </div>`).join(''):'<div class="sub">שום דבר לא חרג מספיק כדי לשנות את התוכנית. זו תשובה טובה.</div>'}
-    <button class="btn btn-terra" data-act="visitClose" style="width:100%;margin-top:16px">זה מה שנעשה</button>
+    <button class="btn btn-sage" data-act="visitClose" style="width:100%;margin-top:16px">זה מה שנעשה</button>
   </div>`;
 }
 
@@ -6690,13 +6694,13 @@ function sheetMetrics(){
      <input type="number" inputmode="numeric" id="mBD" value="${m.dia??''}" placeholder="דיאסטולי">
    </div>
    ${f('mAL','משקאות אלכוהוליים היום',x.alcohol,'השאר ריק אם לא נשאלת')}
-   <div class="btns" style="margin-top:16px"><button class="btn btn-slate" data-act="saveMetrics" style="flex:1">שמור</button></div>`);
+   <div class="btns" style="margin-top:16px"><button class="btn btn-sage" data-act="saveMetrics" style="flex:1">שמור</button></div>`);
 }
 function sheetWake(){
   const x=day(today());
   openSheet(`<h3>שעת יקיצה</h3><div class="sub">כל העוגנים של היום מחושבים מחדש ממנה</div>
    <div class="lbl">התעוררתי ב</div><input type="time" id="wk" value="${x.wake||S.profile.wakeDefault}">
-   <div class="btns" style="margin-top:16px"><button class="btn btn-slate" data-act="saveWake" style="flex:1">עדכן את היום</button></div>`);
+   <div class="btns" style="margin-top:16px"><button class="btn btn-sage" data-act="saveWake" style="flex:1">עדכן את היום</button></div>`);
 }
 function sheetChange(slot,mslot){
   const pool=FOOD.filter(f=>f.slot===mslot);
@@ -6716,7 +6720,7 @@ function sheetDirective(){
    <div class="lbl">תקרת דופק, אם ניתנה</div><input type="number" id="dh" value="${S.directive.hrCeiling??''}" placeholder="השאר ריק אם אין">
    <div class="lbl">משך מרבי בדקות</div><input type="number" id="dm" value="${S.directive.maxMin||''}" placeholder="0">
    <div class="lbl">תאריך הביקורת הבאה</div><input type="date" id="dr" value="${S.directive.review||''}">
-   <div class="btns" style="margin-top:16px"><button class="btn btn-terra" data-act="saveDirective" style="flex:1">שמור הנחיה</button></div>
+   <div class="btns" style="margin-top:16px"><button class="btn btn-sage" data-act="saveDirective" style="flex:1">שמור הנחיה</button></div>
    <div class="hint">ההנחיה נשמרת עם תאריך. הנחיות קודמות נשמרות ולא נמחקות, כדי שהארכיון ידע מה היה נכון בכל יום.</div>`);
   document.querySelectorAll('#dk .chip').forEach(b=>b.onclick=()=>{
     document.querySelectorAll('#dk .chip').forEach(o=>o.classList.remove('on')); b.classList.add('on');});
@@ -7186,7 +7190,7 @@ function lpShow(r){
     ${(r.dates&&r.dates.length>1)?`<div class="hint" style="margin-top:4px">בדף הזה מופיעים ${r.dates.length} תאריכים: ${r.dates.map(d=>heFull(d)).join(' · ')}. בחרתי את מה שנראה כתאריך הלקיחה, ואם זה לא הוא כדאי לתקן.</div>`:''}
     <div class="hint">${r.keys.length} ערכים. מה שלא זוהה אפשר להשלים אחר כך בעריכה.</div>
     <div class="btns" style="margin-top:12px">
-      <button class="btn btn-slate" data-act="lpSave" style="flex:1">שמור וסיים</button>
+      <button class="btn btn-sage" data-act="lpSave" style="flex:1">שמור וסיים</button>
       <button class="btn btn-sage" data-act="lpSave" data-more="1" style="flex:1">שמור והבא</button></div>`;
 }
 /* Reading a photograph needs the installed app: the recogniser is part of it and
@@ -7234,7 +7238,7 @@ function sheetLab(d){
        <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis">${a.n}</span>
        <span class="unit">${a.u}</span></div>
        <input type="number" inputmode="decimal" step="0.01" id="L_${a.k}" value="${v(a.k)}" style="width:110px" placeholder="אין"></div>`).join('')}`).join('')}
-   <div class="btns" style="margin-top:16px"><button class="btn btn-slate" data-act="saveLab"${ex?` data-d="${ex.date}"`:''} style="flex:1">${ex?'שמור תיקון':'שמור וסיים'}</button>${ex?'':`<button class="btn btn-sage" data-act="saveLab" data-more="1" style="flex:1">שמור והבאה</button>`}</div>
+   <div class="btns" style="margin-top:16px"><button class="btn btn-sage" data-act="saveLab"${ex?` data-d="${ex.date}"`:''} style="flex:1">${ex?'שמור תיקון':'שמור וסיים'}</button>${ex?'':`<button class="btn btn-sage" data-act="saveLab" data-more="1" style="flex:1">שמור והבאה</button>`}</div>
 `);
 }
 function sheetTargets(){
@@ -8110,7 +8114,7 @@ function sheetPasteWatch(){
    <textarea id="pw" style="min-height:170px;direction:ltr" placeholder="2026-12-18,resting_heart_rate,62
 2026-12-18,sleep_duration,7.2
 2026-12-18,steps,1840"></textarea>
-   <div class="btns" style="margin-top:12px"><button class="btn btn-slate" data-act="importWatch" style="flex:1">קלוט</button></div>`);
+   <div class="btns" style="margin-top:12px"><button class="btn btn-sage" data-act="importWatch" style="flex:1">קלוט</button></div>`);
 }
 
 /* ---------- actions ---------- */
@@ -8695,7 +8699,7 @@ async function act(ds,el){
       const rows=Object.keys(d).map(k=>`<div class="list-row"><div class="k">${k}</div><div class="v2" style="text-align:left;direction:ltr">${String(d[k])}</div></div>`).join('');
       openSheet(`<h3>בדיקת חיבור</h3><div class="sub">מה קרה בקריאה האחרונה מ-Health Connect</div>
         ${rows||'<div class="empty">עוד לא רצה קריאה</div>'}
-        <div class="btns" style="margin-top:16px"><button class="btn btn-slate" data-act="nativeAuth" style="flex:1">בקש הרשאות והרץ שוב</button></div>`);
+        <div class="btns" style="margin-top:16px"><button class="btn btn-sage" data-act="nativeAuth" style="flex:1">בקש הרשאות והרץ שוב</button></div>`);
       break;}
     case 'samsungImport': sheetSamsung(); break;
     case 'shGo':{
@@ -8834,7 +8838,7 @@ async function act(ds,el){
         <div class="sub">נשמרת אצלך עם השעה והמסך. נשלחת רק כשתבחר</div>
         <textarea id="dvN" style="min-height:120px" placeholder="מה לא עובד, מה חסר, מה מעצבן"></textarea>
         <div class="btns" style="margin-top:12px">
-          <button class="btn btn-slate" data-act="closeSheet" style="flex:1">ביטול</button>
+          <button class="btn btn-soft" data-act="closeSheet" style="flex:1">ביטול</button>
           <button class="btn btn-sage" data-act="devNoteSave" style="flex:1">שמור</button></div>`,'devnote');
       setTimeout(()=>{ const t=$('#dvN'); if(t) t.focus(); },60);
       break;}
@@ -8874,7 +8878,7 @@ async function act(ds,el){
       openSheet(`<h3>להתחיל מחדש?</h3>
         <div class="sub">הכל נמחק והאפליקציה נפתחת כמו בפעם הראשונה. ההערות שרשמת יישמרו</div>
         <div class="btns" style="margin-top:16px">
-          <button class="btn btn-slate" data-act="closeSheet" style="flex:1">ביטול</button>
+          <button class="btn btn-soft" data-act="closeSheet" style="flex:1">ביטול</button>
           <button class="btn btn-wipe" data-act="devRestartDo" style="flex:1">התחל מחדש</button></div>`,'devrestart');
       break;}
     case 'devRestartDo':{
@@ -8897,7 +8901,7 @@ async function act(ds,el){
           <div class="sub">התיק כולו יימחק והאפליקציה תחזור למצב של פתיחה ראשונה. אין ביטול.</div>
           <div class="hint">זה כולל את הפרופיל, ${heCount((S.labs||[]).length,'פאנל אחד','פאנלים')}, ${heCount((S.meds||[]).length,'תרופה אחת','תרופות')}, ${heCount(Object.keys(S.days||{}).length,'יום אחד','ימים')} ביומן, ${heCount((S.summaries||[]).length,'סיכום אחד','סיכומים')}, ${heCount(Object.keys(SHOTS||{}).length,'תמונה אחת','תמונות')} והתוכנית.</div>
           <div class="btns" style="margin-top:16px">
-            <button class="btn btn-slate" data-act="closeSheet" style="flex:1">ביטול</button>
+            <button class="btn btn-soft" data-act="closeSheet" style="flex:1">ביטול</button>
             <button class="btn btn-wipe" data-act="resetDo" data-k="all" style="flex:1">מחק הכול</button></div>`,'reset');
         break;
       }
@@ -8908,7 +8912,7 @@ async function act(ds,el){
         <div class="lbl">מה נמחק</div><div class="hint" style="margin-top:0">${g.goes}</div>
         <div class="lbl">מה נשאר</div><div class="hint" style="margin-top:0">${g.stays}</div>
         <div class="btns" style="margin-top:16px">
-          <button class="btn btn-slate" data-act="closeSheet" style="flex:1">ביטול</button>
+          <button class="btn btn-soft" data-act="closeSheet" style="flex:1">ביטול</button>
           <button class="btn btn-wipe" data-act="resetDo" data-k="${g.k}" style="flex:1">אפס</button></div>`,'reset');
       break;}
     case 'resetDo':{
@@ -8975,7 +8979,7 @@ async function act(ds,el){
     case 'importAll':
       openSheet(`<h3>שחזור מגיבוי</h3><div class="sub">מדביקים את מה שהעתקתם בייצוא. זה מחליף את כל מה שיש כאן</div>
         <textarea id="imp" style="min-height:200px;direction:ltr" placeholder="{ ... }"></textarea>
-        <div class="btns" style="margin-top:12px"><button class="btn btn-slate" data-act="doImport" style="flex:1">שחזר</button></div>`);
+        <div class="btns" style="margin-top:12px"><button class="btn btn-sage" data-act="doImport" style="flex:1">שחזר</button></div>`);
       break;
     case 'doImport':{
       try{ const o=JSON.parse($('#imp').value); if(!o||typeof o!=='object') throw 0;
@@ -8986,7 +8990,7 @@ async function act(ds,el){
       const txt=JSON.stringify(S,null,2);
       openSheet(`<h3>ייצוא הנתונים</h3><div class="sub">כל מה שנשמר במכשיר, בפורמט אחד. העתק ושמור אצלך</div>
         <textarea id="exp" style="min-height:220px;font-size:12px;direction:ltr" readonly>${txt.replace(/</g,'&lt;')}</textarea>
-        <div class="btns" style="margin-top:12px"><button class="btn btn-slate" data-act="copyExp" style="flex:1">העתק הכל</button></div>`);
+        <div class="btns" style="margin-top:12px"><button class="btn btn-sage" data-act="copyExp" style="flex:1">העתק הכל</button></div>`);
       break;}
     case 'copyExp':{
       const t=$('#exp'); t.select();
