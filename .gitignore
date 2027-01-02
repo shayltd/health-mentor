@@ -10,3 +10,6 @@ Thumbs.db
 
 android/app/libs/*.aar
 aar.txt
+
+# A working brief for review agents. Not tracked: this repository is public.
+BRIEF.md
