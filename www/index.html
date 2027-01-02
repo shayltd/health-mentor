@@ -25,10 +25,10 @@
   --bg:#F2F4F2; --body:#E6EAE7; --surface:#FCFDFE; --line:#E6EAE7;
   --scrim:rgba(20,30,40,.42); --wash:rgba(255,253,248,.85);
   --shot-cap:rgba(20,30,40,.62);   /* caption over a photograph */
-  --ink:#15263A; --ink-2:#4A5A68; --ink-3:#64737F;
+  --ink:#15263A; --ink-2:#4A5A68; --ink-3:#5E6C78;
   --z1:#ECF1F5; --z1-line:#D9E2EA; --z1-ink:#3A5568; --z1-track:#D3DEE7;
   --z2:#EBF4EE; --z2-line:#D4E4D9; --z2-ink:#47745A; --z2-track:#D5E4DA;
-  --z3:#F7EEE8; --z3-line:#E8D7CC; --z3-ink:#BC6A49;
+  --z3:#F7EEE8; --z3-line:#E8D7CC; --z3-ink:#9A4527;
   --amber:#C4832F; --red:#A8554B; --sage:#5B8468;
   /* A tone between --ink and --ink-2, and the soft fill the zone-2 family
      uses for a placeholder, a disabled control and the test bar. Both were
@@ -106,13 +106,20 @@ header .hd-date{color:var(--head-ink)}
 header .hd-sub{color:var(--head-sub)}
 header .pill{background:var(--head-btn);border-color:var(--head-ring);color:var(--head-btn-ink)}
 header .icon-btn{background:var(--head-btn);border:none;color:var(--head-btn-ink)}
+/* Shown only on a screen that was opened from another one. It sits before
+   the title, so the title moves over rather than the button floating. */
+.hd-back{width:44px;height:44px;min-height:44px;padding:0;margin-inline-end:10px;flex:none;
+  border:none;border-radius:999px;background:var(--head-btn);color:var(--head-btn-ink);
+  display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.hd-back[hidden]{display:none}
+.hd-l{display:flex;align-items:center}
 .hd-date{font-size:22px;font-weight:700;letter-spacing:-.01em;line-height:1.15}
 .meta-row{display:flex;align-items:center;gap:8px;margin-top:4px;flex-wrap:wrap}
 .pill{display:inline-flex;align-items:center;gap:4px;background:var(--z2);color:var(--z2-ink);
   border:1px solid var(--z2-line);font-size:12px;font-weight:600;padding:4px 8px;border-radius:999px}
 .pill.rest{background:var(--z1);color:var(--z1-ink);border-color:var(--z1-line)}
 .hd-sub{font-size:12px;color:var(--ink-2);font-weight:500}
-.icon-btn{position:relative;width:40px;height:40px;border-radius:999px;border:1px solid var(--line);
+.icon-btn{position:relative;width:44px;height:44px;border-radius:999px;border:1px solid var(--line);
   background:var(--surface);color:var(--ink-2);display:grid;place-items:center;flex:none}
 .icon-btn svg{width:18px;height:18px}
 .icon-btn::before{content:'';position:absolute;inset:-2px}
@@ -231,7 +238,7 @@ header .icon-btn{background:var(--head-btn);border:none;color:var(--head-btn-ink
 .water-bar{width:100%;height:8px;border-radius:3px;background:var(--z2-track);overflow:hidden}
 .water-bar>span{display:block;height:100%;width:100%;background:var(--z2-ink);border-radius:3px;
   transform-origin:right;transform:scaleX(var(--v,0));transition:transform var(--dur-long) var(--ease-out)}
-.water-btn{height:36px;padding:0 16px;border-radius:999px;background:var(--surface);position:relative;
+.water-btn{min-height:44px;padding:0 16px;border-radius:999px;background:var(--surface);position:relative;
   border:1px solid var(--z2-line);color:var(--ink);font-size:13px;font-weight:600}
 .linkrow{display:flex;flex-wrap:wrap;gap:16px;margin-top:16px}
 .linkrow button{font-size:13px;font-weight:600;color:var(--z2-ink);min-height:44px;padding-inline:4px}
@@ -267,8 +274,11 @@ header .icon-btn{background:var(--head-btn);border:none;color:var(--head-btn-ink
 .tabs.scroll{display:flex;flex-wrap:wrap;gap:8px;padding-bottom:4px}
 /* Five filters across a phone: equal shares of one row, never wrapped. */
 .band-strip{flex-wrap:nowrap;gap:4px}
-.band-strip .tab{flex:1 1 0;min-width:0;padding-inline:4px}
-.tabs.scroll .tab{flex:0 0 auto;padding-inline:12px;white-space:nowrap;min-height:38px;font-size:12.5px}
+.band-strip .tab{flex:1 1 0;min-width:0;padding-inline:4px;min-height:44px}
+/* 38px was set here long before anything had to be tapped with a thumb on a
+   five-across row, and it beat both .tab's 44 and .band-strip's, being the
+   more specific rule written later. Everything that is tapped is 44. */
+.tabs.scroll .tab{flex:0 0 auto;padding-inline:12px;white-space:nowrap;min-height:44px;font-size:12.5px}
 .sum>summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;padding:2px}
 .sum>summary::-webkit-details-marker{display:none}
 .sum-k{font-size:14px;font-weight:700;color:var(--ink);flex:1}
@@ -358,7 +368,9 @@ header .icon-btn{background:var(--head-btn);border:none;color:var(--head-btn-ink
 .due-more{margin-top:12px;border-top:1px solid var(--line);padding-top:4px}
 .due-more>summary{list-style:none;cursor:pointer;font-size:12.5px;color:var(--ink-3);padding:8px 2px}
 .due-more>summary::-webkit-details-marker{display:none}
-.due-r{display:flex;align-items:center;gap:12px;padding:12px 4px;border-top:1px solid var(--line)}
+/* A marker row became a button when it gained its door, and a row that is
+   tapped has to be as tall as anything else that is tapped. */
+.due-r{display:flex;align-items:center;gap:12px;min-height:44px;padding:12px 4px;border-top:1px solid var(--line)}
 .due-r>div:first-child{flex:1;min-width:0}
 .pill.unset{opacity:.7}
 .hd-wake{background:none;border:none;padding:8px 0;font:inherit;color:inherit;min-height:44px;cursor:pointer;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
@@ -540,7 +552,13 @@ svg.ch text.he{direction:rtl}
 <main class="wrap">
   <header>
     <div class="title-group">
-      <div class="hd-date" id="hdDate"></div>
+      <div class="hd-l">
+        <button id="hdBack" class="hd-back" data-act="goBack" aria-label="חזרה" hidden>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"></polyline></svg>
+        </button>
+        <div class="hd-date" id="hdDate"></div>
+      </div>
       <div class="meta-row">
         <span class="pill rest" id="hdPill">מנוחה</span>
         <span class="hd-sub" id="hdSub"></span>
@@ -3309,7 +3327,11 @@ function render(){
   const p=$('#hdPill'); const dk=S.directive.kind;
   p.textContent = dk==='unset'?'לא הוגדר' : dk==='rest'?'מנוחה' : S.directive.text;
   p.className='pill'+(dk==='rest'?' rest':'')+(dk==='unset'?' unset':'');
+  /* Which tab owns each screen: the tab stays lit, and the way back leads
+     there rather than to whatever was rendered last. */
   const TAB_OF={food:'today',lab:'history'};
+  {const bk=document.getElementById('hdBack');
+   if(bk) bk.hidden=!TAB_OF[view];}
   const lit=TAB_OF[view]||view;
   document.querySelectorAll('.nv').forEach(b=>b.classList.toggle('on',b.dataset.v===lit));
   const dv=document.getElementById('dockVoice');
@@ -8360,6 +8382,10 @@ async function act(ds,el){
     /* the bands that left the strip keep their one way in */
     case 'metOpen': metOpen = (metOpen===ds.k ? null : ds.k); render(); break;
     case 'openLab': labFocus=ds.k; view='lab'; render(); window.scrollTo(0,0); break;
+    case 'goBack':{
+      const home={food:'today',lab:'history'}[view];
+      if(home){ view=home; render(); window.scrollTo(0,0); }
+      break;}
     case 'goFood': view='food'; render(); window.scrollTo(0,0); break;
     case 'openSums': fileBand='sum'; view='history'; render(); window.scrollTo(0,0); break;
     case 'openOut':  fileBand='out';  view='history'; closeSheet(); render(); window.scrollTo(0,0); break;
