@@ -158,6 +158,11 @@ header .icon-btn{background:var(--head-btn);border:none;color:var(--head-btn-ink
   min-height:44px;width:100%;padding:0 4px;margin-bottom:4px;background:none;border:none;
   border-bottom:1px solid var(--line);cursor:pointer}
 .zone-tag:active{opacity:.7}
+.met-row{display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 0;
+  background:none;border:none;border-top:1px solid var(--line);cursor:pointer}
+.met-row:first-of-type{border-top:none}
+.met-row.on{border-bottom:none}
+.met-row:active{opacity:.75}
 .zone-tag svg{width:16px;height:16px;flex:none}
 /* The heading keeps the zone's ink and gains the tile, so the colour that
    used to cover 300 square millimetres now covers 34 by 34 and still says
@@ -2408,6 +2413,8 @@ const CH_C={
 };
 const MET_RANGES=[[7,'שבוע'],[30,'חודש'],[90,'3 חודשים']];
 let metRange=30;
+/* which row of the measurements list is open, if any */
+let metOpen=null;
 
 function metSeries(k,ds){ return ds.map(d=>({d,v:S.days[d]?.metrics?.[k]??null})); }
 /* How many of a series actually carry a number. Below two there is no shape
@@ -2555,6 +2562,58 @@ function chPressM(rows,h){
 /* A panel: the measure, its latest reading, and the picture. The number is
    there because one glance often wants only the number; the picture is there
    because a number alone never says whether it is moving. */
+/* ---------------------------------------------------------------------------
+   Seven full panels are about fourteen hundred pixels, so the measure he
+   opened the tab to see is four screens down from where he lands. One is the
+   subject and the rest are a list, each a row he can open.
+
+   A spark is small, so it only has to answer "what shape". The form still
+   follows the measure: a line where the days are continuous and the gaps are
+   short, columns from zero where a value is a count for that day and joining
+   two of them would invent the days between. Oldest on the right, newest on
+   the left, the same direction as every other chart here and as the language
+   it is read in.
+   --------------------------------------------------------------------------- */
+function metSpark(rows,colour,form){
+  const pts=rows.map((r,i)=>({i,v:r.v})).filter(r=>r.v!=null);
+  if(pts.length<2) return '<span style="width:104px;flex:none"></span>';
+  const W=104,H=36,n=rows.length-1||1;
+  const vs=pts.map(p=>p.v), lo=Math.min(...vs), hi=Math.max(...vs), span=(hi-lo)||1;
+  /* x grows leftward: the oldest reading sits at the right edge. */
+  const X=i=>W-(i/n)*W;
+  if(form==='col'){
+    const base=hi>0?hi:1, bw=Math.max(2,Math.min(5,W/rows.length-1.5));
+    return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true" style="flex:none">${
+      pts.map(p=>{ const hgt=Math.max(1,(p.v/base)*(H-3));
+        return `<rect x="${(X(p.i)-bw/2).toFixed(1)}" y="${(H-hgt).toFixed(1)}" width="${bw.toFixed(1)}" height="${hgt.toFixed(1)}" rx="1" fill="${colour}" fill-opacity=".75"></rect>`;
+      }).join('')}</svg>`;
+  }
+  const Y=v=>H-3-((v-lo)/span)*(H-6);
+  return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true" style="flex:none">
+    <polyline fill="none" stroke="${colour}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"
+      points="${pts.map(p=>`${X(p.i).toFixed(1)},${Y(p.v).toFixed(1)}`).join(' ')}"></polyline></svg>`;
+}
+
+/* One row of the list. Open, it hands the floor to the full panel, which is
+   the code that was already here and is unchanged. */
+function metRow(key,title,rows,unit,colour,form,note){
+  const pts=rows.filter(r=>r.v!=null), last=pts[pts.length-1];
+  const open=metOpen===key;
+  const val=last?`<span class="ltr" style="font-size:17px;font-weight:700;color:var(--ink)">${
+      typeof last.v==='number'?(Math.round(last.v*10)/10):last.v}</span>${
+      unit?`<span style="font-size:10.5px;color:var(--ink-3)"> ${unit}</span>`:''}`
+    : '<span class="na-inline" style="font-size:12px">אין נתונים</span>';
+  return `<button class="met-row${open?' on':''}" data-act="metOpen" data-k="${key}"
+      aria-expanded="${open}" style="width:100%;text-align:right">
+    <span style="flex:1;min-width:0">
+      <span style="display:block;font-size:13.5px;font-weight:600;color:var(--ink)">${title}</span>
+      <span style="display:block;font-size:11px;color:var(--ink-3);margin-top:1px">${note||''}</span>
+    </span>
+    ${pts.length?metSpark(rows,colour,form):'<span style="width:104px;flex:none"></span>'}
+    <span style="flex:none;min-width:46px;text-align:start">${val}</span>
+  </button>`;
+}
+
 function metPanel(title,rows,unit,chart,note){
   const pts=rows.filter(r=>r.v!=null);
   const last=pts[pts.length-1];
@@ -2590,44 +2649,59 @@ function vMetrics(){
   const press=ds.map(d=>{const m=S.days[d]?.metrics||{};
     return {d, v:(m.sys!=null&&m.dia!=null)?{s:m.sys,d:m.dia}:null};});
 
-  let h=`<div class="tabs scroll" style="margin-bottom:12px">${MET_RANGES.map(([n,t])=>
+  let h=`<div class="tabs scroll band-strip" style="margin-bottom:12px">${MET_RANGES.map(([n,t])=>
     `<button class="tab${metRange===n?' on':''}" data-act="metRange" data-n="${n}">${t}</button>`).join('')}</div>`;
 
-  /* The pulse keeps the chart it already had: it is the one measure with a
-     personal band and a clinician's ceiling on it, and that is worth more
-     than making every panel look the same. */
+  /* The pulse is the subject of this screen, drawn full: it is the one
+     measure with a personal band and a clinician's ceiling on it, and the
+     one a bad night shows up in first. */
   h+=metPanel('דופק מנוחה', rhr, 'פעימות', chRHR(rhr,150),
     metN(rhr)>1?'הפס הוא הטווח האישי שלך. נקודה כהה היא יום מעליו.':'מגיע מהשעון דרך Health Connect.');
-  h+=metPanel('שינה', slp, 'שעות', chColM(slp,140,CH_C.sleep,{target:7,targetLbl:'7 שעות',label:'שעות שינה ללילה'}),
-    metN(slp)?'':'מגיעה מהשעון דרך Health Connect.');
-  h+=metPanel('צעדים', stp, 'ביום', chColM(stp,140,CH_C.steps,{target:6000,targetLbl:'6,000',label:'צעדים ליום'}),
-    metN(stp)?'':'מגיעים מהשעון או מהטלפון דרך Health Connect.');
 
-  /* Weight and the fat inside it are one subject in two shades, but they are
-     two scales, so they are two plots one above the other rather than one
-     plot with two axes. A second axis makes any two lines cross wherever the
-     scales happen to put them, and the crossing means nothing. */
-  h+= (!metN(wt)&&!metN(fat))
+  /* The rest are a list. A row opens into exactly the panel it used to be,
+     so nothing is lost and the screen is a screen rather than four. */
+  const openPanel={
+    sleep:()=>metPanel('שינה', slp, 'שעות', chColM(slp,140,CH_C.sleep,{target:7,targetLbl:'7 שעות',label:'שעות שינה ללילה'}),
+      metN(slp)?'':'מגיעה מהשעון דרך Health Connect.'),
+    steps:()=>metPanel('צעדים', stp, 'ביום', chColM(stp,140,CH_C.steps,{target:6000,targetLbl:'6,000',label:'צעדים ליום'}),
+      metN(stp)?'':'מגיעים מהשעון או מהטלפון דרך Health Connect.'),
+  };
+  openPanel.body=()=> (!metN(wt)&&!metN(fat))
     ? metPanel('הרכב הגוף', [], 'ק״ג', '', 'משקל מגיע ממשקל חכם או מהזנה ביד. אחוז שומן רק ממשקל שמודד אותו.')
-    : `<div class="zone z-measure" style="margin-bottom:12px">
-    <div class="row" style="align-items:baseline">
-      <div class="z-head" style="margin:0">הרכב הגוף</div>
-      <div class="v2" style="font-weight:700;font-size:16px">${
-        metN(wt)?`<span class="ltr">${wt.filter(r=>r.v!=null).pop().v}</span> <span style="font-weight:400;color:var(--ink-3);font-size:12.5px">ק״ג</span>`
-                :'<span class="na-inline">אין משקל</span>'}</div>
-    </div>
+    : `<div class="zone z-measure" style="margin:0 0 4px">
     <div class="lbl" style="margin:8px 0 0;color:${CH_C.body}">משקל, ק״ג</div>
     ${chLineM(wt,120,CH_C.body,{label:'משקל',maxGap:14})}
     <div class="lbl" style="margin:10px 0 0;color:${CH_C.body2}">אחוז שומן</div>
     ${chLineM(fat,110,CH_C.body2,{label:'אחוז שומן',maxGap:21})}
   </div>`;
-
-  h+=metPanel('שונות הדופק', hrv, 'מילישניות', chLineM(hrv,130,CH_C.pulse2,{label:'שונות הדופק',maxGap:3}),
+  openPanel.hrv=()=>metPanel('שונות הדופק', hrv, 'מילישניות', chLineM(hrv,130,CH_C.pulse2,{label:'שונות הדופק',maxGap:3}),
     metN(hrv)?'':'לא עוברת דרך Health Connect. היא מגיעה רק מהייצוא של סמסונג הלת׳.');
-  h+=metPanel('חמצן בדם', spo2, '%', chSpotM(spo2,120,CH_C.pulse,{floor:95,floorLbl:'95%',label:'חמצן בדם'}),
+  openPanel.spo2=()=>metPanel('חמצן בדם', spo2, '%', chSpotM(spo2,120,CH_C.pulse,{floor:95,floorLbl:'95%',label:'חמצן בדם'}),
     metN(spo2)?'מדידות נקודתיות, בלי קו ביניהן.':'נמדד בשעון רק כשמבקשים, או בשינה אם הופעל.');
-  h+=metPanel('לחץ דם', press, 'ממ״כ', chPressM(press,130),
+  openPanel.press=()=>metPanel('לחץ דם', press, 'ממ״כ', chPressM(press,130),
     press.some(r=>r.v)?'כל מדידה היא הקו בין העליון לתחתון.':'ממד שלא נמדד בשעון. מגיע ממד לחץ דם ביתי שמסונכרן, או מהזנה ביד.');
+
+  /* Blood pressure is a pair and has no single value to spark, so its row
+     carries the count and opens to the chart that can show a pair. */
+  const pressPts=press.filter(r=>r.v);
+  const row=(k,t,rows,unit,col,form,note)=>
+    metRow(k,t,rows,unit,col,form,note)+(metOpen===k?openPanel[k]():'');
+
+  h+=`<section class="card z-measure" style="margin-bottom:12px;padding:4px 16px">
+    ${row('sleep','שינה',slp,'שעות',CH_C.sleep,'line', metN(slp)?'ללילה':'מהשעון דרך Health Connect')}
+    ${row('steps','צעדים',stp,'',CH_C.steps,'col', metN(stp)?'ליום':'מהשעון או מהטלפון')}
+    ${row('body','הרכב הגוף',wt,'ק״ג',CH_C.body,'line', metN(fat)?'משקל ואחוז שומן':'ממשקל חכם או מהזנה ביד')}
+    ${row('hrv','שונות הדופק',hrv,'מ״ש',CH_C.pulse2,'line', metN(hrv)?'':'רק מהייצוא של סמסונג הלת׳')}
+    ${row('spo2','חמצן בדם',spo2,'%',CH_C.pulse,'col', metN(spo2)?'מדידות נקודתיות':'נמדד בשעון רק כשמבקשים')}
+    ${metRow('press','לחץ דם',pressPts.length?[{d:'',v:pressPts[pressPts.length-1].v.s}]:[],'עליון',CH_C.pulse,'col',
+       pressPts.length?heCount(pressPts.length,'מדידה אחת','מדידות'):'ממד ביתי או הזנה ביד')}
+    ${metOpen==='press'?openPanel.press():''}
+  </section>`;
+
+  /* Weight and the fat inside it are one subject in two shades, but they are
+     two scales, so they are two plots one above the other rather than one
+     plot with two axes. A second axis makes any two lines cross wherever the
+     scales happen to put them, and the crossing means nothing. */
 
   /* Eating is not a measurement the watch takes, but it is the row he reads
      next to the measurements, and it is already drawn in a form that fits:
@@ -8101,6 +8175,7 @@ async function act(ds,el){
       save(); closeSheet(); render(); toast('עודכן'); break;}
     case 'fileBand': fileBand=ds.k; render(); window.scrollTo(0,0); showBand(); break;
     /* the bands that left the strip keep their one way in */
+    case 'metOpen': metOpen = (metOpen===ds.k ? null : ds.k); render(); break;
     case 'goFood': view='food'; render(); window.scrollTo(0,0); break;
     case 'openSums': fileBand='sum'; view='history'; render(); window.scrollTo(0,0); break;
     case 'openOut':  fileBand='out';  view='history'; closeSheet(); render(); window.scrollTo(0,0); break;
