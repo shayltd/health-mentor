@@ -26,9 +26,9 @@
   --scrim:rgba(20,30,40,.42); --wash:rgba(255,253,248,.85);
   --shot-cap:rgba(20,30,40,.62);   /* caption over a photograph */
   --ink:#15263A; --ink-2:#4A5A68; --ink-3:#5E6C78;
-  --z1:#ECF1F5; --z1-line:#D9E2EA; --z1-ink:#3A5568; --z1-track:#D3DEE7;
-  --z2:#EBF4EE; --z2-line:#D4E4D9; --z2-ink:#47745A; --z2-track:#D5E4DA;
-  --z3:#F7EEE8; --z3-line:#E8D7CC; --z3-ink:#9A4527;
+  --z1:#DEE8F2; --z1-line:#D9E2EA; --z1-ink:#3A5568; --z1-track:#D3DEE7;
+  --z2:#DCEDE3; --z2-line:#D4E4D9; --z2-ink:#426C53; --z2-track:#D5E4DA;
+  --z3:#F4E6DC; --z3-line:#E8D7CC; --z3-ink:#9A4527;
   --amber:#C4832F; --red:#A8554B; --sage:#5B8468;
   /* A tone between --ink and --ink-2, and the soft fill the zone-2 family
      uses for a placeholder, a disabled control and the test bar. Both were
@@ -162,27 +162,36 @@ header .icon-btn{background:var(--head-btn);border:none;color:var(--head-btn-ink
   transform-origin:right;transform:scaleX(var(--v,0));transition:transform var(--dur-long) var(--ease-out)}
 
 .zone-tag{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;
-  min-height:44px;width:100%;padding:0 4px;margin-bottom:4px;background:none;border:none;
-  border-bottom:1px solid var(--line);cursor:pointer}
+  min-height:44px;width:100%;padding:0 12px;margin-bottom:16px;border:none;
+  border-radius:var(--r-ctl);cursor:pointer}
 .zone-tag:active{opacity:.7}
+/* On a screen that belongs to one zone, the head of the page carries its
+   colour, so you know which world you walked into without every card having
+   to repeat it. */
+body[data-zone="food"]    header{box-shadow:inset 0 -4px 0 var(--z2)}
+body[data-zone="measure"] header{box-shadow:inset 0 -4px 0 var(--z1)}
+body[data-zone="move"]    header{box-shadow:inset 0 -4px 0 var(--z3)}
 .met-row{display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 0;
   background:none;border:none;border-top:1px solid var(--line);cursor:pointer}
 .met-row:first-of-type{border-top:none}
 .met-row.on{border-bottom:none}
 .met-row:active{opacity:.75}
 .zone-tag svg{width:16px;height:16px;flex:none}
-/* The heading keeps the zone's ink and gains the tile, so the colour that
-   used to cover 300 square millimetres now covers 34 by 34 and still says
-   which world the card belongs to. */
-.z-measure .zone-tag{color:var(--z1-ink)}
-.z-food .zone-tag{color:var(--z2-ink)} .z-move .zone-tag{color:var(--z3-ink)}
+/* An earlier note here claimed that moving the zone's colour from the whole
+   card onto a 34 by 34 tile still said which world the card belonged to. On a
+   real screen it did not: three white cards in a row, separated by a tinted
+   square the size of a fingernail. Food, training and the body are three
+   different subjects and the eye should sort them before reading a word.
+   The colour is back as a band across the head of each card, which groups
+   without repainting the card and keeps the page light. */
+.z-measure .zone-tag{color:var(--z1-ink);background:var(--z1)}
+.z-food .zone-tag{color:var(--z2-ink);background:var(--z2)}
+.z-move .zone-tag{color:var(--z3-ink);background:var(--z3)}
 .zone-tag svg{width:16px;height:16px;flex:none}
 /* the leading icon only: the chevron at the far end is not a subject */
 .zone-tag>svg:first-child,.zone-tag>span:first-child>svg{
   box-sizing:content-box;padding:8px;border-radius:var(--r-ctl)}
-.z-measure .zone-tag>svg:first-child,.z-measure .zone-tag>span:first-child>svg{background:var(--z1)}
-.z-food   .zone-tag>svg:first-child,.z-food   .zone-tag>span:first-child>svg{background:var(--z2)}
-.z-move   .zone-tag>svg:first-child,.z-move   .zone-tag>span:first-child>svg{background:var(--z3)}
+.zone-tag>svg:first-child,.zone-tag>span:first-child>svg{background:var(--surface)}
 .z-food,.z-move{padding:16px}
 .anchor-title{font-size:22px;font-weight:700;letter-spacing:-.02em;color:var(--ink);line-height:1.25}
 /* How far the questionnaire goes, which is the figure that decides whether
@@ -3362,6 +3371,8 @@ function render(){
     view==='visit'?'פגישה':view==='metrics'?'מדדים':view==='food'?'אוכל':
     view==='lab'?((ANALYTES.find(a=>a.k===labFocus)||{}).n||'מדד'):
     view==='history'?'תיק':'תיק');
+  document.body.dataset.zone =
+    (view==='food')?'food' : (view==='metrics'||view==='lab')?'measure' : '';
   const since=(typeof monthsSinceEvent==='function')?monthsSinceEvent():null;
   const tplus=since==null?'':' · שבוע '+(Math.floor(since*30.44/7)+1);
   /* The waking time sets every anchor in the day, and there was no way to
@@ -5555,7 +5566,7 @@ function homeChapter(){
   const k=homeChapterKey();
   if(!k){
     const have=CHAPTER_ORDER.filter(a=>chapterSpan(a).need===1).length;
-    return `<section class="card z-measure" style="margin-top:14px">
+    return `<section class="inner" style="margin-top:14px">
       <div class="z-head">${ic('flask',16)}הפרק הנוכחי</div>
       <div class="empty" style="margin-top:4px">${have?'יש בדיקה אחת. אחרי הבאה הפרק נסגר מעצמו ואפשר יהיה לראות מה זז ולמה.'
         :'אין עדיין בדיקות דם. זה הגרף היחיד כאן שהשעון לא יודע לצייר, והוא צריך שתי בדיקות.'}</div>
